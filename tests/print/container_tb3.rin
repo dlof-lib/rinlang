@@ -1,0 +1,21 @@
+// tests/print/container_tb3.rin — #cpp.inline (C++ مضمَّن) و #bench
+@Container.TB(
+    #cpp.inline = "double sq(double x) { return x * x; } long long tri(long long n) { return n * (n + 1) / 2; }";
+    #meta.version = "0.1";
+    #bench "loop" { let s = 0; let i = 0; while (i < 100) { s += i; i += 1; } }
+    @make.Inl
+)
+
+fun check(name, got, want) {
+    if (got == want) { print "OK   " + name; } else { print "FAIL " + name + " got=" + got + " want=" + want; }
+}
+check("bench listed", join(Inl.__tb["bench"], ","), "loop");
+let b = Inl.bench(50);
+check("bench has key", len(keys(b)), 1);
+if (cpp.enabled() and cpp.info().compiler != nil) {
+    check("inline double", Inl.sq(1.5), 2.25);
+    check("inline int64", Inl.tri(10), 55);
+    check("inline functions", join(Inl.__tb["functions"], ","), "sq,tri");
+} else {
+    print "SKIP cpp (set RIN_ALLOW_NATIVE=1)";
+}
