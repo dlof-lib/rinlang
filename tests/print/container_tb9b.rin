@@ -1,0 +1,16 @@
+// tests/print/container_tb9b.rin — globs (* ? **) و --optional في #import (الـ glob بين علامتي اقتباس لأن /* بداية تعليق)
+@Container.TB(
+    [[ #import "./tb_glob/*.rin"; ]];
+    #import --optional ./tb_glob/not_here.rin;
+    #import --optional "./tb_glob/deep/**/*.rin";
+    #import --optional "./nothing_here/*.rin";
+    @make.Gl
+)
+
+fun check(name, got, want) {
+    if (got == want) { print "OK   " + name; } else { print "FAIL " + name + " got=" + got + " want=" + want; }
+}
+check("glob star imports", join(Gl.__tb["imports"], ","), "./tb_glob/a.rin,./tb_glob/b.rin,./tb_glob/deep/c.rin");
+check("glob fn a", Gl.ga(), 1);
+check("glob fn b", Gl.gb(), 2);
+check("glob ** fn c", Gl.gc(), 3);
