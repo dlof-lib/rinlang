@@ -31,6 +31,7 @@
     "core/dsl.zpp",
     "core/film.zpp",
     "core/app.zpp",
-    "core/container.zpp"
+    "core/container.zpp",
+    "core/tool.zpp"
   ]
 }
