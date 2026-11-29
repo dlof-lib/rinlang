@@ -1,0 +1,25 @@
+// مقاطع منسَّقة ومحوِّلات نص ودوال العرض (docs/ESCAPES.md §7-§8)
+fun chk(label, s) { print(label, "=", escape(s, "ascii")); }
+
+chk("span", "\C{red,bold|خطر}|\C{#f80|x}");
+chk("nested", "\C{green|\N{check} \^{ok} \_{DONE}}");
+chk("case", "\^{abc é}\_{ABC É}");
+chk("padR", "[\P{6:ab}][\P{6,.:ab}]");
+chk("padL", "[\p{6:ab}][\p{6,0:42}]");
+chk("center", "[\M{7:ab}][\M{8,*:ab}][\M{2:long}]");
+chk("padwide", "[\P{6:\:rocket:}][\P{6:ب}]");
+chk("bidi", "\>{abc}\<{مرحبا}\A{x}");
+chk("link", "\K{https://example.com|موقع}");
+chk("json", "\J{a\"b\\c\n}|\H{<a href=\"x\">&'}");
+chk("badspan", "\C{nope|x}|\C{red}|\P{x:y}|\M{5}|\K{|x}|\^x|\_|\>{");
+chk("tpl", `[\P{5:${1}}]\C{red|ok}`);
+let box1 = box("سطر\nأطول بكثير", "round");
+print(box1);
+print(box("hi", "ascii"));
+print(box("a\nbb", "double", "red"));
+print(escape(style("t", "red,bold"), "basic"));
+print(displayWidth("abc"), displayWidth("\c{red}abc\c{/}"), displayWidth("مرحبا"), displayWidth("\:rocket:x"), displayWidth("سَلَام"), displayWidth("日本"));
+print(displayWidth(hyperlink("http://x.y", "ab")), displayWidth("‏\:zwj:"));
+print("[" + fit("ab", 6) + "][" + fit("ab", 6, "right") + "][" + fit("ab", 7, "center", ".") + "][" + fit("abcdef", 3) + "]");
+print(escape(bidi("x"), "invisible"), escape(bidi("x", "rtl"), "invisible"), escape(bidi("x", "ltr"), "invisible"));
+print(escape(hyperlink("u", "t"), "basic"));
