@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <cstdlib>
 #include <functional>
+#include <filesystem>
 #include <set>
 
 namespace rin {
@@ -4214,6 +4215,14 @@ StmtPtr Parser::containerTBBlock() {
     std::string toolName, easyKey, mask;
     int makeLine = atTok.line;
     bool userCallHook = false;
+    std::vector<std::pair<std::string, std::string>> metaVars, cppVars;   // (المفتاح، اسم المتغيّر المؤقت)
+    std::vector<std::string> testNames, benchNames;
+    std::vector<std::pair<std::string, std::string>> docVars;   // #doc.key = "..." → (المفتاح، المتغيّر المؤقت)
+    std::vector<std::pair<std::string, std::string>> typeVars;   // #type.name = ""|()|[]|{}|bool|any → (الاسم، النوع: text/number/bool/array/map/any)
+    std::vector<Token> typeToks;
+    std::vector<std::pair<std::string, std::string>> tplVars;   // #template.name = "... {{x}} ..." → (الاسم، المتغيّر المؤقت)
+    std::vector<std::string> linkInfos;   // وصف كل #link كحرفية خريطة Rin → __tb["links"]
+    std::string inlineVar;   // #cpp.inline = "..." (مصدر C++ مضمَّن)
 
     auto addFile = [&](const std::string& path, int line) {
         if (isNativeSrc(path)) { nativeFiles.push_back(path); return; }
@@ -4223,6 +4232,123 @@ StmtPtr Parser::containerTBBlock() {
         st->path = lit; st->line = line;
         front.push_back(st);
         rinFiles.push_back(path);
+    };
+
+
+    // ---- globs: * ? ** في #import (تُوسَّع وقت التحليل نسبةً لمجلد الملف الحالي) ----
+    auto wildMatch = [](const std::string& pat, const std::string& str) {
+        size_t p = 0, t = 0, star = std::string::npos, mark = 0;
+        while (t < str.size()) {
+            if (p < pat.size() && (pat[p] == '?' || pat[p] == str[t])) { ++p; ++t; }
+            else if (p < pat.size() && pat[p] == '*') { star = p++; mark = t; }
+            else if (star != std::string::npos) { p = star + 1; t = ++mark; }
+            else return false;
+        }
+        while (p < pat.size() && pat[p] == '*') ++p;
+        return p == pat.size();
+    };
+    auto expandGlob = [&](const std::string& pattern) {
+        namespace fs = std::filesystem;
+        std::vector<std::string> segs, out;
+        { std::string cur; for (char c : pattern) { if (c == '/') { if (!cur.empty()) segs.push_back(cur); cur.clear(); } else cur += c; } if (!cur.empty()) segs.push_back(cur); }
+        bool abs = !pattern.empty() && pattern[0] == '/';
+        fs::path base = abs ? fs::path("/") : (fs::path(file).has_parent_path() ? fs::path(file).parent_path() : fs::path("."));
+        std::function<void(size_t, fs::path, std::string)> walk = [&](size_t si, fs::path real, std::string disp) {
+            std::error_code ec;
+            if (si == segs.size()) { if (fs::is_regular_file(real, ec)) out.push_back(disp); return; }
+            const std::string& sg = segs[si];
+            auto sub = [&](const std::string& nm) { return disp.empty() ? nm : (disp.back() == '/' ? disp + nm : disp + "/" + nm); };
+            if (sg == "**") {
+                walk(si + 1, real, disp);
+                for (fs::directory_iterator it(real, ec), e; !ec && it != e; it.increment(ec))
+                    if (it->is_directory(ec)) walk(si, it->path(), sub(it->path().filename().string()));
+                return;
+            }
+            if (sg.find_first_of("*?") == std::string::npos) { walk(si + 1, real / sg, sub(sg)); return; }
+            for (fs::directory_iterator it(real, ec), e; !ec && it != e; it.increment(ec)) {
+                std::string nm = it->path().filename().string();
+                if (wildMatch(sg, nm)) walk(si + 1, it->path(), sub(nm));
+            }
+        };
+        walk(0, base, abs ? "/" : "");
+        std::sort(out.begin(), out.end()); out.erase(std::unique(out.begin(), out.end()), out.end());
+        return out;
+    };
+    // علامات الاستيراد:  #import --optional ./x.rin;   (الملف المفقود يُتجاهَل بصمت)
+    auto readFlags = [&](const Token& kw) {
+        bool optional = false;
+        while (!isAtEnd()) {
+            Token t = peek();
+            if (t.line != kw.line) break;
+            bool dd = t.lexeme == "--";
+            bool two = t.lexeme == "-" && current + 1 < tokens.size() && tokens[current + 1].lexeme == "-" && tokens[current + 1].line == t.line && tokens[current + 1].col == t.endCol;
+            if (!dd && !two) break;
+            advance(); if (two) advance();
+            Token fl = peek();
+            if (fl.line != kw.line || fl.type != TokenType::IDENT)
+                throw errRich(diag::Code::E0012_MissingToken, fl, "expected a flag name after `--` in `#import`", "import flags are written `--name` before the path",
+                              "write `#import --optional ./file.rin;`", "a flag name");
+            advance();
+            if (lower(fl.lexeme) == "optional") optional = true;
+            else throw errRich(diag::Code::E0015_UnknownContainer, fl, "unknown `#import` flag `--" + fl.lexeme + "`", "the supported flag is `--optional` (skip the file if it does not exist)",
+                               "use `--optional` or remove the flag", "`--optional`");
+        }
+        return optional;
+    };
+    auto importOne = [&](const Token& kw) {
+        bool optional = readFlags(kw);
+        std::string path = readPath(kw);
+        if (path.find_first_of("*?") != std::string::npos) {
+            auto matches = expandGlob(path);
+            if (matches.empty() && !optional)
+                throw errRich(diag::Code::E0015_UnknownContainer, kw, "`#import " + path + "` matched no files",
+                              "a glob (`*`, `?`, `**`) is expanded relative to this file's folder when the tool is parsed",
+                              "check the pattern, or write `#import --optional " + path + ";` to allow zero matches", "at least one matching file");
+            for (auto& m : matches) addFile(m, kw.line);
+            return;
+        }
+        if (optional) {
+            namespace fs = std::filesystem; std::error_code ec;
+            fs::path base = fs::path(file).has_parent_path() ? fs::path(file).parent_path() : fs::path(".");
+            if (!fs::exists(path[0] == '/' ? fs::path(path) : base / path, ec)) return;
+        }
+        addFile(path, kw.line);
+    };
+
+    auto q0 = [](const std::string& x) { std::string o = "\""; for (char c : x) { if (c == '"' || c == '\\') o += '\\'; o += c; } return o + "\""; };
+    auto parseSnippet = [&](const std::string& src) {
+        auto sStart = g_startStmts; auto sFns = g_endFns; auto sRegs = g_endRegs;   // التحليل الفرعي يمسح هذه المتغيّرات العامة
+        Lexer lx(src, file);
+        Parser sub(lx.scanTokens(), file);
+        auto out = sub.parse();
+        g_startStmts = sStart; g_endFns = sFns; g_endRegs = sRegs;
+        return out;
+    };
+    // علامة النوع: "" نص · () رقم · [] مصفوفة · {} خريطة · bool · any (أو كلمات) — تُستعمل في #type وفي `#token.x : TYPE = v`
+    auto parseTypeMarker = [&](const Token& nm) -> std::string {
+        std::string kind;
+            if (check(TokenType::STRING)) {
+            Token st = advance();
+            if (!st.lexeme.empty()) throw errRich(diag::Code::E0015_UnknownContainer, st, "`#type." + nm.lexeme + "` expects the empty text marker \"\"",
+                                                  "the type marker is the EMPTY literal of the type, not a default value", "use `#token." + nm.lexeme + " = ...;` for the default value", "\"\"");
+            kind = "text";
+        } else if (check(TokenType::LPAREN)) { advance(); consume(TokenType::RPAREN, "Expected ')' — the number marker is ()"); kind = "number"; }
+        else if (check(TokenType::LBRACKET)) { advance(); consume(TokenType::RBRACKET, "Expected ']' — the array marker is []"); kind = "array"; }
+        else if (check(TokenType::LBRACE)) { advance(); consume(TokenType::RBRACE, "Expected '}' — the map marker is {}"); kind = "map"; }
+        else {
+            Token w = advance();
+            std::string lw = lower(w.lexeme);
+            if (lw == "text" || lw == "string" || lw == "str") kind = "text";
+            else if (lw == "number" || lw == "num" || lw == "int" || lw == "float") kind = "number";
+            else if (lw == "bool" || lw == "boolean" || lw == "true" || lw == "false") kind = "bool";
+            else if (lw == "array" || lw == "list") kind = "array";
+            else if (lw == "map" || lw == "object") kind = "map";
+            else if (lw == "any") kind = "any";
+            else throw errRich(diag::Code::E0015_UnknownContainer, w, "unknown type marker `" + w.lexeme + "` in `#type." + nm.lexeme + "`",
+                               "a token type is written as its empty literal or a word",
+                               "use \"\" (text) · () (number) · [] (array) · {} (map) · bool · any", "a type marker");
+        }
+        return kind;
     };
 
     while (!check(TokenType::RPAREN) && !isAtEnd()) {
@@ -4263,6 +4389,17 @@ StmtPtr Parser::containerTBBlock() {
         if (check(TokenType::IDENT) && isHashWord(peek(), "token") && current + 2 < tokens.size() && tokens[current + 1].type == TokenType::DOT) {
             Token kw = advance(); advance();
             Token nm = consume(TokenType::IDENT, "Expected a token name after '#token.'");
+            if (std::find(tokenNames.begin(), tokenNames.end(), nm.lexeme) != tokenNames.end())
+                throw errRich(diag::Code::E0015_UnknownContainer, nm, "`#token." + nm.lexeme + "` is defined twice in @Container.TB",
+                              "each template token has one value, so a second definition would silently overwrite the first",
+                              "remove or rename the duplicate `#token." + nm.lexeme + "`", "a unique token name");
+            if (match({TokenType::COLON})) {   // #token.name : TYPE = value;
+                for (auto& pr : typeVars)
+                    if (pr.first == nm.lexeme)
+                        throw errRich(diag::Code::E0015_UnknownContainer, nm, "`#type." + nm.lexeme + "` is defined twice in @Container.TB",
+                                      "the token already has a type from `#type." + nm.lexeme + "`", "keep one of the two", "a single type");
+                typeVars.push_back({nm.lexeme, parseTypeMarker(nm)}); typeToks.push_back(nm);
+            }
             consume(TokenType::EQUAL, "Expected '=' after '#token.<name>'");
             auto ls = std::make_shared<LetStmt>();
             ls->name = nm.lexeme; ls->initializer = expression(); ls->line = kw.line;
@@ -4270,10 +4407,202 @@ StmtPtr Parser::containerTBBlock() {
             rest.push_back(ls); tokenNames.push_back(nm.lexeme);
             continue;
         }
+        // #meta.key = expr;   (version / description / author / ... → __tb["meta"])
+        // #cpp.key  = expr;   (std / opt / flags / libs / includes / compiler → خيارات ترجمة C++)
+        if (check(TokenType::IDENT) && (isHashWord(peek(), "meta") || isHashWord(peek(), "cpp")) &&
+            current + 2 < tokens.size() && tokens[current + 1].type == TokenType::DOT) {
+            bool isMeta = isHashWord(peek(), "meta");
+            Token kw = advance(); advance();
+            Token nm = consume(TokenType::IDENT, isMeta ? "Expected a key after '#meta.'" : "Expected an option after '#cpp.'");
+            if (!isMeta) {
+                static const char* ok[] = {"std", "opt", "flags", "libs", "includes", "compiler", "inline"};
+                bool good = false; for (const char* o : ok) if (nm.lexeme == o) good = true;
+                if (!good)
+                    throw errRich(diag::Code::E0015_UnknownContainer, nm, "unknown C++ option `#cpp." + nm.lexeme + "`",
+                                  "`#cpp.<key>` sets how the tool's C++ sources are compiled",
+                                  "use one of: std, opt, flags, libs, includes, compiler, inline", "a known C++ option");
+            }
+            auto& vec = isMeta ? metaVars : cppVars;
+            if (!isMeta && nm.lexeme == "inline" && !inlineVar.empty())
+                throw errRich(diag::Code::E0015_UnknownContainer, nm, "`#cpp.inline` is defined twice in @Container.TB",
+                              "a second definition would silently overwrite the first", "join the sources into one string", "a single #cpp.inline");
+            for (auto& pr : vec)
+                if (pr.first == nm.lexeme)
+                    throw errRich(diag::Code::E0015_UnknownContainer, nm, std::string("`") + (isMeta ? "#meta." : "#cpp.") + nm.lexeme + "` is defined twice in @Container.TB",
+                                  "a second definition would silently overwrite the first", "remove the duplicate", "a unique key");
+            consume(TokenType::EQUAL, "Expected '=' after the key");
+            auto ls = std::make_shared<LetStmt>();
+            ls->name = std::string(isMeta ? "__tbm_" : "__tbc_") + nm.lexeme; ls->initializer = expression(); ls->line = kw.line;
+            consume(TokenType::SEMICOLON, "Expected ';' after the value");
+            rest.push_back(ls);
+            if (!isMeta && nm.lexeme == "inline") inlineVar = ls->name;   // مصدر مضمَّن لا خيار ترجمة
+            else vec.push_back({nm.lexeme, ls->name});
+            continue;
+        }
+        // #type.name = "" | () | [] | {} | bool | any   → يقيّد نوع الرمز: "" نص · () رقم · [] مصفوفة · {} خريطة · bool منطقي · any بلا قيد
+        if (check(TokenType::IDENT) && isHashWord(peek(), "type") && current + 2 < tokens.size() && tokens[current + 1].type == TokenType::DOT) {
+            advance(); advance();
+            Token nm = consume(TokenType::IDENT, "Expected a token name after '#type.'");
+            for (auto& pr : typeVars)
+                if (pr.first == nm.lexeme)
+                    throw errRich(diag::Code::E0015_UnknownContainer, nm, "`#type." + nm.lexeme + "` is defined twice in @Container.TB",
+                                  "a second type would silently replace the first", "remove the duplicate", "a unique #type name");
+            consume(TokenType::EQUAL, "Expected '=' after '#type.<name>'");
+            std::string kind = parseTypeMarker(nm);
+            consume(TokenType::SEMICOLON, "Expected ';' after the type marker");
+            typeVars.push_back({nm.lexeme, kind}); typeToks.push_back(nm);
+            continue;
+        }
+        // #env.name [: TYPE] = $VAR [?? default];   |   #env.name = !$VAR;  (إلزامي: خطأ إن لم يُضبط)
+        if (check(TokenType::IDENT) && isHashWord(peek(), "env") && current + 2 < tokens.size() && tokens[current + 1].type == TokenType::DOT) {
+            Token kw = advance(); advance();
+            Token nm = consume(TokenType::IDENT, "Expected a token name after '#env.'");
+            if (std::find(tokenNames.begin(), tokenNames.end(), nm.lexeme) != tokenNames.end())
+                throw errRich(diag::Code::E0015_UnknownContainer, nm, "`#env." + nm.lexeme + "` is defined twice in @Container.TB",
+                              "each template token has one value", "remove or rename the duplicate", "a unique token name");
+            std::string kind;
+            if (match({TokenType::COLON})) { kind = parseTypeMarker(nm); typeVars.push_back({nm.lexeme, kind}); typeToks.push_back(nm); }
+            consume(TokenType::EQUAL, "Expected '=' after '#env.<name>'");
+            bool required = match({TokenType::BANG});
+            if (!check(TokenType::PRINT))
+                throw errRich(diag::Code::E0012_MissingToken, peek(), "expected `$NAME` after `#env." + nm.lexeme + " =`",
+                              "`$NAME` reads the environment variable NAME; `!$NAME` makes it required",
+                              "write `#env." + nm.lexeme + " = $NAME ?? default;` or `= !$NAME;`", "`$NAME`");
+            advance();
+            Token var = consume(TokenType::IDENT, "Expected an environment variable name after '$'");
+            bool hasDefault = false;
+            auto ls = std::make_shared<LetStmt>();
+            ls->name = nm.lexeme; ls->line = kw.line;
+            if (!required && ((check(TokenType::QUESTION) && checkNext(TokenType::QUESTION)) || peek().lexeme == "??")) {
+                if (peek().lexeme == "??") advance(); else { advance(); advance(); }
+                ls->initializer = expression(); hasDefault = true;
+            } else {
+                auto nl = std::make_shared<LiteralExpr>(); nl->kind = LiteralExpr::Kind::NIL; nl->line = kw.line; ls->initializer = nl;
+            }
+            consume(TokenType::SEMICOLON, "Expected ';' after the #env value");
+            rest.push_back(ls); tokenNames.push_back(nm.lexeme);
+            // تعيين القيمة من البيئة (بعد الافتراضي): التحويل بحسب النوع المعلَن أو نوع الافتراضي
+            std::string conv = kind == "number" ? "v = toNumber(v);" : kind == "bool" ? "v = (v == \"true\" or v == \"1\");" :
+                               (kind.empty() && hasDefault) ? "if (type(" + nm.lexeme + ") == \"number\") { v = toNumber(v); } if (type(" + nm.lexeme + ") == \"bool\") { v = (v == \"true\" or v == \"1\"); }" : "";
+            std::string src = required
+                ? "if (Env.has(" + q0(var.lexeme) + ") == false) { fail(\"@Container.TB: required environment variable " + var.lexeme + " (#env." + nm.lexeme + ") is not set\"); }\n"
+                : "";
+            src += "if (Env.has(" + q0(var.lexeme) + ")) { let v = Env.get(" + q0(var.lexeme) + "); " + conv + " " + nm.lexeme + " = v; }\n";
+            for (auto& st : parseSnippet(src)) rest.push_back(st);
+            continue;
+        }
+        // #link Target [--readonly] [--only a,b] [--except a,b] [--prefix p_] [--rename local=name,...];
+        // #link --id "ident";    #link --file "./x.rin" [--as ns];     — ربط حاوية (عادية/Group/Volume/...) حياً بالأداة
+        if (check(TokenType::IDENT) && isHashWord(peek(), "link")) {
+            Token kw = advance();
+            auto ln = std::make_shared<LinkStmt>(); ln->line = kw.line;
+            std::string target, fileAlias; bool hasTarget = false;
+            auto isDD = [&]() { return peek().lexeme == "--" || (peek().lexeme == "-" && current + 1 < tokens.size() && tokens[current + 1].lexeme == "-" && tokens[current + 1].line == peek().line && tokens[current + 1].col == peek().endCol); };
+            auto word = [&](const char* what) -> Token {
+                Token t = advance();
+                bool ok = !t.lexeme.empty() && (std::isalpha((unsigned char)t.lexeme[0]) || t.lexeme[0] == '_' || t.type == TokenType::STRING);
+                if (!ok) throw errRich(diag::Code::E0012_MissingToken, t, std::string("expected ") + what + " in `#link`", "a link option needs a name or value", "check the `#link` syntax", what);
+                return t;
+            };
+            auto nameList = [&](std::vector<std::string>& dst) {
+                dst.push_back(word("a member name").lexeme);
+                while (check(TokenType::COMMA)) { advance(); dst.push_back(word("a member name").lexeme); }
+            };
+            while (!check(TokenType::SEMICOLON) && !check(TokenType::RPAREN) && !isAtEnd()) {
+                if (isDD()) {
+                    if (peek().lexeme == "--") advance(); else { advance(); advance(); }
+                    Token fl = word("an option name"); std::string f = lower(fl.lexeme);
+                    if (f == "readonly") ln->readOnly = true;
+                    else if (f == "id") ln->byId = word("an id string").lexeme;
+                    else if (f == "file") ln->filePath = word("a file path string").lexeme;
+                    else if (f == "as") fileAlias = word("a namespace name").lexeme;
+                    else if (f == "only") nameList(ln->only);
+                    else if (f == "except") nameList(ln->except);
+                    else if (f == "prefix") ln->prefix = word("a prefix").lexeme;
+                    else if (f == "rename") {
+                        do { if (check(TokenType::COMMA)) advance();
+                             std::string loc = word("a local name").lexeme; consume(TokenType::EQUAL, "Expected '=' in --rename local=name");
+                             ln->rename.push_back({loc, word("a target member name").lexeme}); } while (check(TokenType::COMMA));
+                    } else throw errRich(diag::Code::E0015_UnknownContainer, fl, "unknown `#link` option `--" + fl.lexeme + "`",
+                                         "supported: --readonly --only --except --prefix --rename --id --file --as",
+                                         "use one of the supported options", "a `#link` option");
+                } else if (!hasTarget && (check(TokenType::IDENT) || check(TokenType::STRING))) {
+                    Token t = advance(); target = t.lexeme; hasTarget = true;
+                    while (check(TokenType::DOT)) { advance(); target += "." + word("a name after '.'").lexeme; }
+                } else {
+                    throw errRich(diag::Code::E0012_MissingToken, peek(), "unexpected `" + peek().lexeme + "` in `#link`", "a link names one target and `--options`",
+                                  "write `#link Name --readonly;`", "a container name or `--option`");
+                }
+            }
+            consume(TokenType::SEMICOLON, "Expected ';' after #link");
+            int kinds = (hasTarget ? 1 : 0) + (!ln->byId.empty() ? 1 : 0) + (!ln->filePath.empty() ? 1 : 0);
+            if (kinds != 1)
+                throw errRich(diag::Code::E0015_UnknownContainer, kw, "`#link` needs exactly one of: a container name, `--id`, or `--file`",
+                              "it links one thing", "write `#link Name;` or `#link --id \"x\";` or `#link --file \"./x.rin\";`", "one link target");
+            ln->target = target; ln->alias = fileAlias;
+            front.push_back(ln);
+            auto qq = [&](const std::string& x) { return q0(x); };
+            auto arrOf = [&](const std::vector<std::string>& v) { std::string o = "["; for (size_t i = 0; i < v.size(); ++i) o += (i ? ", " : "") + qq(v[i]); return o + "]"; };
+            linkInfos.push_back("{\"target\": " + qq(target) + ", \"id\": " + qq(ln->byId) + ", \"file\": " + qq(ln->filePath) + ", \"readonly\": " + (ln->readOnly ? "true" : "false") +
+                                ", \"only\": " + arrOf(ln->only) + ", \"except\": " + arrOf(ln->except) + ", \"prefix\": " + qq(ln->prefix) + "}");
+            continue;
+        }
+        // #template.name = "... {{token}} ..." ;   قالب نصي يُعرض بقيم الرموز: Tool.render_template("name")
+        if (check(TokenType::IDENT) && (isHashWord(peek(), "template") || isHashWord(peek(), "tmpl")) && current + 2 < tokens.size() && tokens[current + 1].type == TokenType::DOT) {
+            Token kw = advance(); advance();
+            Token nm = consume(TokenType::IDENT, "Expected a template name after '#template.'");
+            for (auto& pr : tplVars)
+                if (pr.first == nm.lexeme)
+                    throw errRich(diag::Code::E0015_UnknownContainer, nm, "`#template." + nm.lexeme + "` is defined twice in @Container.TB",
+                                  "a second template would silently replace the first", "remove the duplicate", "a unique template name");
+            consume(TokenType::EQUAL, "Expected '=' after '#template.<name>'");
+            auto ls = std::make_shared<LetStmt>();
+            ls->name = "__tbt_" + nm.lexeme; ls->initializer = expression(); ls->line = kw.line;
+            consume(TokenType::SEMICOLON, "Expected ';' after the template text");
+            rest.push_back(ls); tplVars.push_back({nm.lexeme, ls->name});
+            continue;
+        }
+        // #doc.key = "text";   (key = tool | اسم رمز | اسم دالة Rin | اسم دالة C++)  → __tb["docs"] وأدوات docs()/lint()
+        if (check(TokenType::IDENT) && isHashWord(peek(), "doc") && current + 2 < tokens.size() && tokens[current + 1].type == TokenType::DOT) {
+            Token kw = advance(); advance();
+            Token nm = consume(TokenType::IDENT, "Expected a name after '#doc.'");
+            for (auto& pr : docVars)
+                if (pr.first == nm.lexeme)
+                    throw errRich(diag::Code::E0015_UnknownContainer, nm, "`#doc." + nm.lexeme + "` is defined twice in @Container.TB",
+                                  "a second definition would silently overwrite the first", "remove the duplicate", "a unique #doc key");
+            consume(TokenType::EQUAL, "Expected '=' after '#doc.<name>'");
+            auto ls = std::make_shared<LetStmt>();
+            ls->name = "__tbd_" + nm.lexeme; ls->initializer = expression(); ls->line = kw.line;
+            consume(TokenType::SEMICOLON, "Expected ';' after the doc text");
+            rest.push_back(ls); docVars.push_back({nm.lexeme, ls->name});
+            continue;
+        }
+        // #bench "name" { ... }  → قياس زمن؛ يُشغَّل بـ Tool.bench(rounds)
+        if (check(TokenType::IDENT) && isHashWord(peek(), "bench")) {
+            Token kw = advance();
+            std::string bn = consumeStaticText("Expected a bench name string after '#bench'").lexeme;
+            consume(TokenType::LBRACE, "Expected '{' to open the #bench body");
+            auto fn = std::make_shared<FunctionStmt>();
+            fn->name = "__tbbench_" + std::to_string(benchNames.size() + 1); fn->line = kw.line;
+            fn->body = block();
+            rest.push_back(fn); benchNames.push_back(bn);
+            continue;
+        }
+        // #test "name" { ... }  → دالة اختبار تُشغَّل بـ Tool.selftest()
+        if (check(TokenType::IDENT) && isHashWord(peek(), "test")) {
+            Token kw = advance();
+            std::string tn = consumeStaticText("Expected a test name string after '#test'").lexeme;
+            consume(TokenType::LBRACE, "Expected '{' to open the #test body");
+            auto fn = std::make_shared<FunctionStmt>();
+            fn->name = "__tbtest_" + std::to_string(testNames.size() + 1); fn->line = kw.line;
+            fn->body = block();
+            rest.push_back(fn); testNames.push_back(tn);
+            continue;
+        }
         // #import ./file;   (مفرد)
         if (check(TokenType::IDENT) && isHashWord(peek(), "import")) {
             Token kw = advance();
-            addFile(readPath(kw), kw.line);
+            importOne(kw);
             match({TokenType::SEMICOLON});
             continue;
         }
@@ -4286,7 +4615,7 @@ StmtPtr Parser::containerTBBlock() {
                                   "the double-bracket list in @Container.TB holds the tool's files: Rin files (executed) and C++ sources (registered)",
                                   "write `#import ./file.rin;` (or `./file.cpp`)", "`#import <path>`");
                 Token kw = advance();
-                addFile(readPath(kw), kw.line);
+                importOne(kw);
                 match({TokenType::SEMICOLON, TokenType::COMMA});
             }
             consume(TokenType::RBRACKET, "Expected ']]' to close the import list");
@@ -4315,6 +4644,11 @@ StmtPtr Parser::containerTBBlock() {
                       "add `@make.<name>` inside the parentheses", "`@make.<name>`");
 
     // بيانات وصفية قابلة للقراءة: __tb = {name, tokens, libs, imports, native}
+    // أسماء خاصة: ما يبدأ أو ينتهي بـ __ (مثل __secret أو cache__) لا يظهر في docs/describe/fn_names/token_map/save_tokens/lint
+    auto isPrivate = [](const std::string& n) { return n.size() >= 2 && (n.compare(0, 2, "__") == 0 || n.compare(n.size() - 2, 2, "__") == 0); };
+    std::vector<std::string> allTokens = tokenNames, privNames;
+    tokenNames.clear();
+    for (auto& t : allTokens) { if (isPrivate(t)) privNames.push_back(t); else tokenNames.push_back(t); }
     auto q = [](const std::string& s) {
         std::string o = "\"";
         for (char c : s) { if (c == '"' || c == '\\') { o += '\\'; o += c; } else if (c == '\n') o += "\\n"; else o += c; }
@@ -4325,18 +4659,332 @@ StmtPtr Parser::containerTBBlock() {
         for (size_t i = 0; i < v.size(); ++i) { if (i) o += ", "; o += q(v[i]); }
         return o + "]";
     };
-    std::string metaSrc = "let __tb = {\"name\": " + q(toolName) + ", \"tokens\": " + arr(tokenNames) + ", \"libs\": " + arr(libKeys) +
-                          ", \"imports\": " + arr(rinFiles) + ", \"native\": " + arr(nativeFiles) + "};\n";
-    // ملفات C++ فعّالة: تحميل (اكتشاف الدوال) + خُطّاف on call يحوّل Tool.fn(...) غير المعرَّفة إلى C++ (ما لم يعرّف المستخدم on call بنفسه)
+    // ملفات C++ فعّالة: تحميل (اكتشاف الدوال) أولاً ليُملأ __tb["functions"]، ثم خُطّاف on call يحوّل Tool.fn(...) غير المعرَّفة إلى C++
+    // (ما لم يعرّف المستخدم on call بنفسه)
+    std::string metaSrc;
     for (auto& nf : nativeFiles) metaSrc += "__tbCppLoad(" + q(toolName) + ", " + q(nf) + ");\n";
-    if (!nativeFiles.empty() && !userCallHook)
+    metaSrc += "let __tb = {\"name\": " + q(toolName) + ", \"tokens\": " + arr(tokenNames) + ", \"libs\": " + arr(libKeys) +
+               ", \"imports\": " + arr(rinFiles) + ", \"native\": " + arr(nativeFiles) +
+               ", \"functions\": " + (nativeFiles.empty() ? std::string("[]") : "__tbCppFns(" + q(toolName) + ")") +
+               ", \"signatures\": " + (nativeFiles.empty() ? std::string("{}") : "__tbCppSigs(" + q(toolName) + ")") +
+               ", \"bench\": " + arr(benchNames) +
+               ", \"tests\": " + arr(testNames) + ", \"meta\": {}, \"links\": [" + [&]{ std::string j; for (size_t i = 0; i < linkInfos.size(); ++i) j += (i ? ", " : "") + linkInfos[i]; return j; }() + "]};\n";
+    if ((!nativeFiles.empty() || !inlineVar.empty()) && !userCallHook)
         metaSrc += "on call(name, args) { return __tbCppCall(" + q(toolName) + ", name, args); }\n";
-    std::vector<StmtPtr> metaStmts;
+    // ذيل الأداة (بعد تنفيذ بقية الجسم): قيم #meta و#cpp + الدوال المولَّدة help/tokens/selftest ما لم يعرّفها المستخدم
+    std::unordered_set<std::string> userFns;
+    for (auto& st : rest) if (auto f = std::dynamic_pointer_cast<FunctionStmt>(st)) userFns.insert(f->name);
+    for (size_t i = 0; i < typeVars.size(); ++i)
+        if (std::find(allTokens.begin(), allTokens.end(), typeVars[i].first) == allTokens.end())
+            throw errRich(diag::Code::E0015_UnknownContainer, typeToks[i], "`#type." + typeVars[i].first + "` refers to no `#token." + typeVars[i].first + "`",
+                          "a type constrains a declared template token", "declare `#token." + typeVars[i].first + " = ...;` or fix the name", "an existing token name");
+    auto typeKind = [&](const std::string& tn) -> std::string { for (auto& tv : typeVars) if (tv.first == tn && tv.second != "any") return tv.second; return ""; };
+    auto rinType = [](const std::string& k) -> std::string { return k == "text" ? "string" : k; };   // اسم النوع كما يُرجعه type()
+    std::string tailSrc;
+    if (!metaVars.empty()) {
+        tailSrc += "__tb[\"meta\"] = {";
+        for (size_t i = 0; i < metaVars.size(); ++i) tailSrc += (i ? ", " : "") + q(metaVars[i].first) + ": " + metaVars[i].second;
+        tailSrc += "};\n";
+    }
+    if (!inlineVar.empty())
+        tailSrc += "__tbCppInline(" + q(toolName) + ", " + inlineVar + ");\n__tb[\"functions\"] = __tbCppFns(" + q(toolName) + ");\n__tb[\"signatures\"] = __tbCppSigs(" + q(toolName) + ");\n__tb[\"native\"] = " + arr(nativeFiles) + ";\n";
+    if (!cppVars.empty()) {
+        tailSrc += "__tbCppOpts(" + q(toolName) + ", {";
+        for (size_t i = 0; i < cppVars.size(); ++i) tailSrc += (i ? ", " : "") + q(cppVars[i].first) + ": " + cppVars[i].second;
+        tailSrc += "});\n";
+    }
+    {
+        auto hasDoc = [&](const std::string& k) { for (auto& d : docVars) if (d.first == k) return true; return false; };
+        std::vector<std::string> ruleFns;   // دوال Rin المعرَّفة من المستخدم (بلا المولَّدة/الداخلية)
+        for (auto& st : rest) if (auto f = std::dynamic_pointer_cast<FunctionStmt>(st))
+            if (f->name.rfind("__tb", 0) != 0) { if (isPrivate(f->name)) privNames.push_back(f->name); else ruleFns.push_back(f->name); }
+        auto line = [&](const std::string& l) { tailSrc += l + "\n"; };
+        // فحص القيم الافتراضية مقابل #type عند بناء الأداة
+        for (auto& tv : typeVars) {
+            if (tv.second == "any") continue;
+            line("if (type(" + tv.first + ") != " + q(rinType(tv.second)) + ") { fail(\"@Container.TB: token `" + tv.first + "` must be " + tv.second +
+                 " (#type." + tv.first + ") but its value is \" + type(" + tv.first + ")); }");
+        }
+        // خريطة التوثيق
+        {
+            std::string m = "__tb[\"docs\"] = {";
+            for (size_t i = 0; i < docVars.size(); ++i) m += (i ? ", " : "") + q(docVars[i].first) + ": " + docVars[i].second;
+            line(m + "};");
+        }
+        line("fun __tbHas(a, x) { for v in a { if (v == x) { return true; } } return false; }");
+        // describe() / describe_json() / docs_save()
+        if (!userFns.count("describe")) {
+            line("fun describe() { return {\"name\": __tb[\"name\"], \"meta\": __tb[\"meta\"], \"docs\": __tb[\"docs\"], \"tokens\": token_map(), \"types\": token_types(), \"rin_functions\": " + arr(ruleFns) +
+                 ", \"cpp_functions\": __tb[\"signatures\"], \"links\": __tb[\"links\"], \"templates\": templates(), \"libs\": __tb[\"libs\"], \"imports\": __tb[\"imports\"], \"tests\": __tb[\"tests\"], \"bench\": __tb[\"bench\"]}; }");
+        }
+        if (!userFns.count("describe_json")) line("fun describe_json() { return json.stringify(describe()); }");
+        // docs(): Markdown كامل
+        if (!userFns.count("docs")) {
+            line("fun docs() {");
+            line("  let nl = \"\\n\";");
+            line("  let d = __tb[\"docs\"];");
+            line("  let o = \"# \" + __tb[\"name\"] + nl + nl;");
+            line("  if (has(d, \"tool\")) { o += d[\"tool\"] + nl + nl; }");
+            line("  let mk = keys(__tb[\"meta\"]);");
+            line("  for k in mk { o += \"- **\" + k + \"**: \" + __tb[\"meta\"][k] + nl; }");
+            line("  if (len(mk) > 0) { o += nl; }");
+            if (!tokenNames.empty()) {
+                line("  o += \"## Tokens\" + nl + nl;");
+                for (auto& t : tokenNames) {
+                    { std::string k = typeKind(t);
+                      line("  o += \"- `" + t + (k.empty() ? std::string() : ": " + k) + "` = \" + " + t + ";"); }
+                    if (hasDoc(t)) line("  o += \" — \" + d[" + q(t) + "];");
+                    line("  o += nl;");
+                }
+                line("  o += nl;");
+            }
+            if (!ruleFns.empty()) {
+                line("  o += \"## Functions\" + nl + nl;");
+                for (auto& fn : ruleFns) {
+                    line("  o += \"- `" + fn + "()`\";");
+                    if (hasDoc(fn)) line("  o += \" — \" + d[" + q(fn) + "];");
+                    line("  o += nl;");
+                }
+                line("  o += nl;");
+            }
+            line("  let sg = __tb[\"signatures\"];");
+            line("  let sk = keys(sg);");
+            line("  if (len(sk) > 0) {");
+            line("    o += \"## C++\" + nl + nl;");
+            line("    for k in sk { o += \"- `\" + k + \"`: `\" + sg[k] + \"`\"; if (has(d, k)) { o += \" — \" + d[k]; } o += nl; }");
+            line("    o += nl;");
+            line("  }");
+            line("  if (len(__tb[\"tests\"]) > 0) { o += \"## Tests\" + nl + nl; for t in __tb[\"tests\"] { o += \"- \" + t + nl; } o += nl; }");
+            line("  if (len(__tb[\"bench\"]) > 0) { o += \"## Bench\" + nl + nl; for t in __tb[\"bench\"] { o += \"- \" + t + nl; } o += nl; }");
+            line("  return o;");
+            line("}");
+        }
+        if (!userFns.count("docs_save")) line("fun docs_save(path) { writeFile(path, docs()); return path; }");
+        // lint(): تحذيرات جودة الأداة
+        if (!userFns.count("lint")) {
+            line("fun lint() {");
+            line("  let w = [];");
+            line("  let d = __tb[\"docs\"];");
+            if (!hasDoc("tool")) line("  push(w, \"no #doc.tool (describe what the tool is for)\");");
+            bool hasVer = false; for (auto& m : metaVars) if (m.first == "version") hasVer = true;
+            if (!hasVer) line("  push(w, \"no #meta.version\");");
+            for (auto& t : tokenNames) if (!hasDoc(t)) line("  push(w, \"token `" + t + "` has no #doc." + t + "\");");
+            for (auto& fn : ruleFns) if (!hasDoc(fn)) line("  push(w, \"function `" + fn + "` has no #doc." + fn + "\");");
+            if (testNames.empty()) line("  push(w, \"no #test (add tests, run with selftest())\");");
+            std::vector<std::string> known = tokenNames; known.insert(known.end(), ruleFns.begin(), ruleFns.end()); known.push_back("tool");
+            line("  let known = " + arr(known) + ";");
+            line("  let sk = keys(__tb[\"signatures\"]);");
+            line("  for k in sk { if (has(d, k) == false) { push(w, \"C++ function `\" + k + \"` has no #doc.\" + k); } }");
+            line("  for k in keys(d) { if (__tbHas(known, k) == false and __tbHas(sk, k) == false) { push(w, \"#doc.\" + k + \" matches no token or function\"); } }");
+            line("  for x in w { print \"WARN \" + x; }");
+            line("  print \"lint: \" + len(w) + \" warning(s)\";");
+            line("  return w;");
+            line("}");
+        }
+        // ---- أدوات الرموز: get/set/with/reset/diff/snapshot/restore ----
+        if (!userFns.count("get_token")) {
+            line("fun get_token(name) {");
+            for (auto& t : allTokens) line("  if (name == " + q(t) + ") { return " + t + "; }");
+            line("  return nil;\n}");
+        }
+        if (!userFns.count("set_token")) {
+            line("fun set_token(name, value) {");
+            for (auto& t : allTokens) {
+                std::string k = typeKind(t);
+                line("  if (name == " + q(t) + ") { " + (k.empty() ? std::string() : "if (type(value) != " + q(rinType(k)) + ") { return false; } ") + t + " = value; return true; }");
+            }
+            line("  return false;\n}");
+        }
+        if (!userFns.count("with_tokens"))
+            line("fun with_tokens(m) { let bad = []; for k in keys(m) { if (set_token(k, m[k]) == false) { push(bad, k); } } return bad; }");
+        if (!userFns.count("reset_tokens")) line("fun reset_tokens() { return with_tokens(__tbDefaults); }");
+        if (!userFns.count("diff_tokens"))
+            line("fun diff_tokens() { let cur = token_map(); let out = {}; for k in keys(cur) { if (cur[k] != __tbDefaults[k]) { out[k] = cur[k]; } } return out; }");
+        if (!userFns.count("snapshot")) line("fun snapshot() { return token_map(); }");
+        if (!userFns.count("restore")) line("fun restore(snap) { return with_tokens(snap); }");
+        // ---- حفظ/تحميل الرموز: JSON وملفات ومتغيّرات البيئة ----
+        if (!userFns.count("tokens_json")) line("fun tokens_json() { return json.stringify(token_map()); }");
+        if (!userFns.count("save_tokens")) line("fun save_tokens(path) { writeFile(path, tokens_json()); return path; }");
+        if (!userFns.count("load_tokens_json")) {
+            line("fun load_tokens_json(blob) {");
+            line("  let m = nil;");
+            line("  try { m = json.parse(blob); } catch (e) { return {\"ok\": false, \"error\": e[\"message\"], \"unknown\": [], \"rejected\": []}; }");
+            line("  if (type(m) != \"map\") { return {\"ok\": false, \"error\": \"expected a JSON object\", \"unknown\": [], \"rejected\": []}; }");
+            line("  let bad = with_tokens(m);");
+            line("  let cur = token_map();");
+            line("  let unknown = [];");
+            line("  let rejected = [];");
+            line("  for k in bad { if (has(cur, k)) { push(rejected, k); } else { push(unknown, k); } }");
+            line("  return {\"ok\": true, \"error\": nil, \"unknown\": unknown, \"rejected\": rejected};");
+            line("}");
+        }
+        if (!userFns.count("load_tokens")) {
+            line("fun load_tokens(path) {");
+            line("  if (fileExists(path) == false) { return {\"ok\": false, \"error\": \"file not found: \" + path, \"unknown\": [], \"rejected\": []}; }");
+            line("  return load_tokens_json(readFile(path));");
+            line("}");
+        }
+        if (!userFns.count("load_env")) {
+            line("fun load_env(prefix) {");
+            line("  let applied = [];");
+            for (auto& t : tokenNames) {
+                std::string up; for (char c : t) up += (char)std::toupper((unsigned char)c);
+                line("  if (Env.has(prefix + " + q(up) + ")) {");
+                line("    let v = Env.get(prefix + " + q(up) + ");");
+                line("    if (type(" + t + ") == \"number\") { v = toNumber(v); }");
+                line("    if (type(" + t + ") == \"bool\") { v = (v == \"true\" or v == \"1\"); }");
+                line("    if (type(v) == type(" + t + ")) { " + t + " = v; push(applied, " + q(t) + "); }");
+                line("  }");
+            }
+            line("  return applied;");
+            line("}");
+        }
+        // ---- القوالب {{ }}: tpl / tpl_with / tpl_strict / render_template / templates / render_all ----
+        line("fun __tbVars() { let v = token_map(); v[\"meta\"] = __tb[\"meta\"]; v[\"tool\"] = __tb[\"name\"]; return v; }");
+        if (!userFns.count("tpl")) line("fun tpl(s) { return __tbRender(s, __tbVars(), false, templates()); }");
+        if (!userFns.count("tpl_strict")) line("fun tpl_strict(s) { return __tbRender(s, __tbVars(), true, templates()); }");
+        if (!userFns.count("tpl_with"))
+            line("fun tpl_with(s, extra) { let v = __tbVars(); for k in keys(extra) { v[k] = extra[k]; } return __tbRender(s, v, false, templates()); }");
+        {
+            std::string m = "fun templates() { return {";
+            for (size_t i = 0; i < tplVars.size(); ++i) m += (i ? ", " : "") + q(tplVars[i].first) + ": " + tplVars[i].second;
+            if (!userFns.count("templates")) line(m + "}; }");
+        }
+        if (!userFns.count("render_template"))
+            line("fun render_template(name) { let t = templates(); if (has(t, name) == false) { fail(\"@Container.TB: no #template.\" + name); } return tpl_strict(t[name]); }");
+        if (!userFns.count("render_template_with"))
+            line("fun render_template_with(name, extra) { let t = templates(); if (has(t, name) == false) { fail(\"@Container.TB: no #template.\" + name); } return tpl_with(t[name], extra); }");
+        if (!userFns.count("render_all"))
+            line("fun render_all() { let t = templates(); let o = {}; for k in keys(t) { o[k] = tpl(t[k]); } return o; }");
+        // ---- tmpl: مرادفات tpl + عرض من/إلى ملفات ----
+        if (!userFns.count("tmpl")) line("fun tmpl(s) { return tpl(s); }");
+        if (!userFns.count("tmpl_strict")) line("fun tmpl_strict(s) { return tpl_strict(s); }");
+        if (!userFns.count("tmpl_with")) line("fun tmpl_with(s, extra) { return tpl_with(s, extra); }");
+        if (!userFns.count("tmpl_file"))
+            line("fun tmpl_file(path) { if (fileExists(path) == false) { fail(\"@Container.TB: template file not found: \" + path); } return tpl_strict(readFile(path)); }");
+        if (!userFns.count("tmpl_file_with"))
+            line("fun tmpl_file_with(path, extra) { if (fileExists(path) == false) { fail(\"@Container.TB: template file not found: \" + path); } return tpl_with(readFile(path), extra); }");
+        if (!userFns.count("render_to"))
+            line("fun render_to(name, path) { writeFile(path, render_template(name)); return path; }");
+        // ---- الروابط: links / linked ----
+        if (!userFns.count("link_list")) line("fun link_list() { return __tb[\"links\"]; }");
+        if (!userFns.count("linked"))
+            line("fun linked(name) { for l in __tb[\"links\"] { if (l[\"target\"] == name or l[\"id\"] == name) { return true; } } return false; }");
+        // ---- الرسم بـ piano / indsin: يتطلب @import "piano"; في البرنامج ----
+        if (!userFns.count("draw")) line("fun draw(w, theme) { return pn_tool_scene([describe()], w, {\"theme\": theme, \"title\": __tb[\"name\"]}); }");
+        if (!userFns.count("draw_graph")) line("fun draw_graph(w, theme) { return pn_tool_scene([describe()], w, {\"theme\": theme, \"title\": __tb[\"name\"], \"graph\": true}); }");
+        if (!userFns.count("draw_uri")) line("fun draw_uri(w, theme) { return pn_data_uri(draw(w, theme)); }");
+        if (!userFns.count("draw_graph_uri")) line("fun draw_graph_uri(w, theme) { return pn_data_uri(draw_graph(w, theme)); }");
+        if (!userFns.count("draw_save")) line("fun draw_save(path) { pn_save(draw_graph(460, \"dark\"), path); return path; }");
+        if (!userFns.count("draw_text")) line("fun draw_text() { return pn_tool_text(describe(), {}); }");
+        if (!userFns.count("draw_print")) line("fun draw_print() { return pn_tool_print([describe()], {}); }");
+        // ---- أنواع الرموز: token_type / token_types / validate ----
+        if (!userFns.count("token_types")) {
+            std::string m = "fun token_types() { return {";
+            for (size_t i = 0; i < tokenNames.size(); ++i) { std::string k = typeKind(tokenNames[i]); m += (i ? ", " : "") + q(tokenNames[i]) + ": " + q(k.empty() ? "any" : k); }
+            line(m + "}; }");
+        }
+        if (!userFns.count("token_type")) line("fun token_type(name) { return token_types()[name]; }");
+        if (!userFns.count("validate")) {
+            line("fun validate() {");
+            line("  let w = [];");
+            for (auto& tv : typeVars) {
+                if (tv.second == "any") continue;
+                line("  if (type(" + tv.first + ") != " + q(rinType(tv.second)) + ") { push(w, \"token `" + tv.first + "` must be " + tv.second + " but is \" + type(" + tv.first + ")); }");
+            }
+            line("  for x in w { print \"INVALID \" + x; }");
+            line("  return w;");
+            line("}");
+        }
+        if (!userFns.count("private_names")) line("fun private_names() { return " + arr(privNames) + "; }");
+        // ---- أدوات الاستكشاف ----
+        if (!userFns.count("fn_names"))
+            line("fun fn_names() { let o = []; for n in " + arr(ruleFns) + " { push(o, n); } for k in keys(__tb[\"signatures\"]) { push(o, k); } return o; }");
+        if (!userFns.count("tool_version")) line("fun tool_version() { return __tb[\"meta\"][\"version\"]; }");
+        if (!userFns.count("tool_info")) {
+            line("fun tool_info() {");
+            line("  let v = __tb[\"meta\"][\"version\"];");
+            line("  if (v == nil) { v = \"?\"; }");
+            line("  return __tb[\"name\"] + \" v\" + v + \" — \" + len(__tb[\"tokens\"]) + \" tokens, \" + " + std::to_string(ruleFns.size()) +
+                 " + \" functions, \" + len(keys(__tb[\"signatures\"])) + \" C++, \" + len(__tb[\"tests\"]) + \" tests\";");
+            line("}");
+        }
+        // ---- ci(): اختبارات + lint في نداء واحد (تُرجع خريطة، ok=false إن فشل اختبار) ----
+        if (!userFns.count("ci")) {
+            line("fun ci() {");
+            line("  let ok = true;");
+            line("  let tr = nil;");
+            if (!testNames.empty() || userFns.count("selftest")) {
+                line("  tr = selftest();");
+                line("  if (tr[\"failed\"] > 0) { ok = false; }");
+            }
+            line("  let vp = validate();");
+            line("  if (len(vp) > 0) { ok = false; }");
+            line("  let w = lint();");
+            line("  print \"ci: \" + (ok ? \"PASS\" : \"FAIL\");");
+            line("  return {\"ok\": ok, \"tests\": tr, \"warnings\": len(w)};");
+            line("}");
+        }
+    }
+    if (!userFns.count("token_map")) {
+        tailSrc += "fun token_map() { return {";
+        for (size_t i = 0; i < tokenNames.size(); ++i) tailSrc += (i ? ", " : "") + q(tokenNames[i]) + ": " + tokenNames[i];
+        tailSrc += "}; }\n";
+    }
+    if (!benchNames.empty() && !userFns.count("bench")) {
+        tailSrc += "fun bench(rounds) {\n  let out = {};\n";
+        for (size_t i = 0; i < benchNames.size(); ++i) {
+            std::string fn = "__tbbench_" + std::to_string(i + 1);
+            tailSrc += "  let t" + std::to_string(i) + " = time.ms();\n  let i" + std::to_string(i) + " = 0;\n  while (i" + std::to_string(i) + " < rounds) { " + fn + "(); i" +
+                       std::to_string(i) + " += 1; }\n  out[" + q(benchNames[i]) + "] = time.ms() - t" + std::to_string(i) + ";\n  print \"BENCH \" + " +
+                       q(benchNames[i]) + " + \": \" + out[" + q(benchNames[i]) + "] + \" ms / \" + rounds + \" rounds\";\n";
+        }
+        tailSrc += "  return out;\n}\n";
+    }
+    if (!userFns.count("help")) {
+        tailSrc += "fun help() {\n  print \"tool \" + __tb[\"name\"];\n"
+                   "  for k in keys(__tb[\"meta\"]) { print \"  \" + k + \": \" + __tb[\"meta\"][k]; }\n"
+                   "  let t = token_map();\n  for k in keys(t) { print \"  #token.\" + k + \" = \" + t[k]; }\n"
+                   "  if (len(__tb[\"libs\"]) > 0) { print \"  libs: \" + join(__tb[\"libs\"], \", \"); }\n"
+                   "  if (len(__tb[\"imports\"]) > 0) { print \"  files: \" + join(__tb[\"imports\"], \", \"); }\n"
+                   "  for k in keys(__tb[\"signatures\"]) { print \"  C++ \" + k + \": \" + __tb[\"signatures\"][k]; }\n"
+                   "  if (len(__tb[\"bench\"]) > 0) { print \"  bench: \" + join(__tb[\"bench\"], \", \"); }\n"
+                   "  if (len(__tb[\"tests\"]) > 0) { print \"  tests: \" + join(__tb[\"tests\"], \", \"); }\n"
+                   "  return nil;\n}\n";
+    }
+    if (!testNames.empty() && !userFns.count("selftest")) {
+        tailSrc += "fun selftest() {\n  let passed = 0;\n  let failures = [];\n";
+        for (size_t i = 0; i < testNames.size(); ++i) {
+            std::string fn = "__tbtest_" + std::to_string(i + 1);
+            tailSrc += "  try { " + fn + "(); passed += 1; print \"OK   \" + " + q(testNames[i]) + "; } "
+                       "catch (e) { push(failures, " + q(testNames[i]) + "); print \"FAIL \" + " + q(testNames[i]) + " + \": \" + e[\"message\"]; }\n";
+        }
+        tailSrc += "  print \"tests: \" + passed + \"/\" + " + std::to_string(testNames.size()) + " + \" passed\";\n";
+        tailSrc += "  return {\"total\": " + std::to_string(testNames.size()) + ", \"passed\": passed, \"failed\": len(failures), \"failures\": failures};\n}\n";
+    }
+    {   // حقول وصفية إضافية لـ __tb (تقرؤها وسوم indsin مثل <ToolView> عبر container.get(name, "__tb"))
+        std::string ty = "{";
+        bool firstTy = true;
+        for (auto& t : tokenNames) { std::string k = typeKind(t); ty += std::string(firstTy ? "" : ", ") + q(t) + ": " + q(k.empty() ? "any" : k); firstTy = false; }
+        ty += "}";
+        std::vector<std::string> pubFns;
+        for (auto& st : rest) if (auto f = std::dynamic_pointer_cast<FunctionStmt>(st))
+            if (f->name.rfind("__tb", 0) != 0 && !isPrivate(f->name)) pubFns.push_back(f->name);
+        tailSrc += "__tb[\"types\"] = " + ty + ";\n__tb[\"rin_functions\"] = " + arr(pubFns) + ";\n";
+        if (!userFns.count("templates") || true) tailSrc += "__tb[\"template_names\"] = keys(templates());\n";
+    }
+    tailSrc += "let __tbDefaults = token_map();\n";   // آخر الذيل: بعد تعريف كل الدوال المولَّدة
+    std::vector<StmtPtr> metaStmts, tailStmts;
     {
         auto sStart = g_startStmts; auto sFns = g_endFns; auto sRegs = g_endRegs; // التحليل الفرعي يمسح هذه المتغيّرات العامة
         Lexer lx(metaSrc, file);
         Parser sub(lx.scanTokens(), file);
         metaStmts = sub.parse();
+        if (!tailSrc.empty()) {
+            Lexer lx2(tailSrc, file);
+            Parser sub2(lx2.scanTokens(), file);
+            tailStmts = sub2.parse();
+        }
         g_startStmts = sStart; g_endFns = sFns; g_endRegs = sRegs;
     }
 
@@ -4346,6 +4994,7 @@ StmtPtr Parser::containerTBBlock() {
     for (auto& x : front) s->body.push_back(x);
     for (auto& x : metaStmts) s->body.push_back(x);
     for (auto& x : rest) s->body.push_back(x);
+    for (auto& x : tailStmts) s->body.push_back(x);
     return s;
 }
 
