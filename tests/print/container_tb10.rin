@@ -1,0 +1,43 @@
+// tests/print/container_tb10.rin — `:` نوع مع الرمز · #env مع $VAR و !$VAR · أسماء خاصة __x و x__
+@Container.TB(
+    #token.count : () = 3;
+    #token.label : "" = "x";
+    #token.__secret = "s3cret";
+    #token.cache__ = 99;
+    #env.home = !$HOME;
+    #env.port : () = $TBX_PORT ?? 8080;
+    #env.mode = $TBX_MODE ?? "dev";
+    #env.debug = $TBX_DEBUG ?? false;
+    fun pub() { return count; }
+    fun __hidden() { return __secret; }
+    fun tail__() { return 1; }
+    @make.Pv
+)
+
+fun check(name, got, want) {
+    if (got == want) { print "OK   " + name; } else { print "FAIL " + name + " got=" + got + " want=" + want; }
+}
+check("colon type number", Pv.token_type("count"), "number");
+check("colon type text", Pv.token_type("label"), "text");
+check("colon type enforced", Pv.set_token("count", "x"), false);
+check("colon type accepts", Pv.set_token("count", 5), true);
+check("env required read", Pv.get_token("home"), Env.get("HOME"));
+check("env default number", Pv.get_token("port"), 8080);
+check("env typed number", Pv.token_type("port"), "number");
+check("env default text", Pv.get_token("mode"), "dev");
+check("env default bool", Pv.get_token("debug"), false);
+check("private token readable by name", Pv.get_token("__secret"), "s3cret");
+check("private token settable", Pv.set_token("cache__", 1), true);
+check("private not in token_map", has(Pv.token_map(), "__secret"), false);
+check("private suffix not in token_map", has(Pv.token_map(), "cache__"), false);
+check("public in token_map", has(Pv.token_map(), "count"), true);
+check("private not in __tb tokens", contains(join(Pv.__tb["tokens"], ","), "__secret"), false);
+check("private fn not listed", contains(join(Pv.fn_names(), ","), "__hidden"), false);
+check("private suffix fn not listed", contains(join(Pv.fn_names(), ","), "tail__"), false);
+check("public fn listed", contains(join(Pv.fn_names(), ","), "pub"), true);
+check("private fn still callable", Pv.__hidden(), "s3cret");
+check("private not saved", contains(Pv.tokens_json(), "s3cret"), false);
+check("private not in docs", contains(Pv.docs(), "__secret"), false);
+check("private not in describe", has(Pv.describe()["tokens"], "__secret"), false);
+check("private_names", join(Pv.private_names(), ","), "__secret,cache__,__hidden,tail__");
+check("private not linted", contains(join(Pv.lint(), "|"), "__hidden"), false);
