@@ -1,0 +1,29 @@
+span = \e[31;1m\u{62E}\u{637}\u{631}\e[0m|\e[38;2;255;136;0mx\e[0m
+nested = \e[32m\u{2713} OK done\e[0m
+case = ABC \u{E9}abc \u{C9}
+padR = [ab    ][ab....]
+padL = [    ab][000042]
+center = [  ab   ][***ab***][long]
+padwide = [\u{1F680}    ][\u{628}     ]
+bidi = \u{2067}abc\u{2069}\u{2066}\u{645}\u{631}\u{62D}\u{628}\u{627}\u{2069}\u{2068}x\u{2069}
+link = \e]8;;https://example.com\e\\\u{645}\u{648}\u{642}\u{639}\e]8;;\e\\
+json = a\\\"b\\\\c\\n|&lt;a href=&quot;x&quot;&gt;&amp;&#39;
+badspan = C{nope|x}|C{red}|P{x:y}|M{5}|K{|x}|^x|_|>{
+tpl = [P{5:1}]\e[31mok\e[0m
+╭────────────╮
+│ سطر        │
+│ أطول بكثير │
+╰────────────╯
++----+
+| hi |
++----+
+[31m╔════╗[0m
+[31m║[0m a  [31m║[0m
+[31m║[0m bb [31m║[0m
+[31m╚════╝[0m
+\e[31;1mt\e[0m
+3 3 5 3 4 4
+2 0
+[ab    ][    ab][..ab...][abcdef]
+\:fsi:x\:pdi: \:rli:x\:pdi: \:lri:x\:pdi:
+\e]8;;u\e\\t\e]8;;\e\\
