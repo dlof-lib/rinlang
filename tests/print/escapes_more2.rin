@@ -1,0 +1,29 @@
+// الجولة 3: تدرّج · التفاف · قصّ · أرقام · عكس · أدوات نص (docs/ESCAPES.md §9)
+fun chk(label, s) { print(label, "=", escape(s, "ascii")); }
+
+chk("grad", "\G{#f00,#00f|abc}");
+chk("grad1", "\G{red,blue|ab c}|\G{bg:#fff,#000|ab}");
+chk("rainbow", "\G{rainbow|abcd}");
+chk("wrap", "\W{9:one two three four}");
+chk("wrapLong", "\W{4:abcdefghij}");
+chk("indent", "\I{3:a\nb}|\I{2,>:x}");
+chk("trunc", "[\T{5:abcdefgh}][\T{5:abc}][\T{6,~:abcdefgh}]");
+chk("truncAr", "\T{4:مرحبا بكم}");
+chk("digAr", "\#{ar|2026-11-29}|\#{fa|123}|\#{en|١٢٣٤}");
+chk("digSep", "\#{sep|1234567}|\#{sep|999}|\#{sep,ar|1234567.891}|\#{sep|12345678 and 4321}");
+chk("strike", "\Z{ab c}");
+chk("fullw", "\F{Ab 1!}");
+chk("rev", "\~{abc}|\~{سَلَام}");
+chk("quote", "\Q{hi}");
+chk("badnew", "\G{nope|x}|\W{x:y}|\#{zzz|1}|\#{1}|\T{a:b}|\I{9");
+print(wrapText("aa bb cc dd ee ff", 5));
+print("---");
+print(indentLines("a\n\nb", 2));
+print(escape(gradient("ab", "#ff0000", "#0000ff"), "basic"));
+print(escape(rainbow("abc"), "basic"));
+print(toArabicDigits("Year 2026"), toArabicDigits("12", "fa"), fromArabicDigits("١٢٣٫٥٦"), groupDigits("1234567"), groupDigits("12345.6789", "'"));
+print(truncateWidth("abcdefgh", 5), truncateWidth("short", 9), escape(truncateWidth("\c{red}abcdefgh\c{/}", 4), "basic"));
+print(reverseText("abc"), fullwidth("Hi"), isRtl("مرحبا hi"), isRtl("hello مر"), isRtl("123"));
+print(escape(stripInvisible("a\:rlm:b\:zwsp:c\:rli:d"), "basic"), stripInvisible("a\:bom:b"));
+print(codepoints("a😀ب"), len(codepoints("")));
+print(displayWidth(wrapText("مرحبا بكم في رين", 8)), len(wrapText("مرحبا بكم في رين", 8)));
