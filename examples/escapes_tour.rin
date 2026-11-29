@@ -1,0 +1,54 @@
+// جولة في رموز الهروب الجديدة — التوثيق: docs/ESCAPES.md
+// شغّلها في طرفية تدعم ANSI:  rin examples/escapes_tour.rin
+
+fun title(t) {
+    print("\c{bold,cyan}\N{box-rtl}\R{38:\N{box-h}}\N{box-rtr}\c{/}");
+    print("\c{bold,cyan}\N{box-v}\c{/} \c{bold}", t, "\c{/}");
+    print("\c{bold,cyan}\N{box-rbl}\R{38:\N{box-h}}\N{box-rbr}\c{/}");
+}
+
+title("١) الأرقام والأسماء");
+print("حرف بالرقم  : العربية   \x41 \U0001F680");
+print("بالاسم      : \N{heart} \:fire: \:camel: \:falafel: \N{euro, pound, yen}");
+print("أعلام       : \:flag-sa: \:flag-eg: \:flag-lb: \:flag-jo: \:flag-ma:");
+print("حروف وتشكيل : \N{alef}\N{lam}\N{lam}\N{fatha}\N{heh}  \N{ar1}\N{ar2}\N{ar3}");
+print("مركّب (ZWJ)  : \u{1F468 200D 1F4BB}   \N{technologist}");
+
+title("٢) الألوان والتنسيق");
+print("\c{red}أحمر\c{/} \c{green}أخضر\c{/} \c{blue}أزرق\c{/} \c{orange}برتقالي\c{/} \c{#ff69b4}وردي\c{/}");
+print("\c{bold}عريض\c{/} \c{italic}مائل\c{/} \c{underline}تحته خط\c{/} \c{strike}مشطوب\c{/}");
+print("\c{bg:blue,white} شريط ملوّن \c{/} \c{bg:#1b5e20,bright-white} نجاح \c{/} \c{bg:crimson,white} خطأ \c{/}");
+
+title("٣) التكرار والفراغ");
+print("\R{20:=}");
+print("\R{5:\:star:} \s{4} \R{3:\N{heart} }");
+let longMsg = "هذا نص طويل يُكتب على عدة أسطر \z
+               لكنه يُطبع في سطر واحد بلا فراغات زائدة.";
+print(longMsg);
+
+title("٤) اتجاه النص (Bidi)");
+print("بداية \:lri:abc\:pdi: نهاية  |  \:rlm:RTL mark\:rlm:");
+
+title("٥) قوالب");
+let name = "رين"; let n = 3;
+print(`\c{bold}${name}\c{/} \N{arrow-right} ${n} \N{check} \$${n * 5}`);
+
+title("٦) وقت التشغيل");
+print(escape("مرحبا‏", "invisible"));
+print(unescape("\\N{rocket} \\u{41}"));
+print("عدد الأسماء المعروفة:", len(charNames()));
+
+title("٧) مقاطع منسَّقة وإطارات");
+print("\C{green,bold|\N{check} تم}  \C{red|\N{cross} فشل}  \^{abc}\_{DEF}");
+print("\P{12:الاسم}\p{8:السعر}");
+print("\P{12:تفاح}\p{8:3.50}");
+print("\K{https://example.com|اضغط هنا}  \A{user@example.com}");
+print(box("مرحباً\nأهلاً بك في Rin", "round", "cyan"));
+print(box("v1.0", "double"));
+
+title("٨) تدرّج وأرقام وأدوات نص");
+print("\G{#00c6ff,#0072ff|\M{30,-: Rin }}   \G{rainbow|قوس قزح}");
+let price = 1234567;
+print(`${toArabicDigits(groupDigits(str(price)))} \N{riyal}   السنة: \#{ar|2026}`);
+print(wrapText("هذا نص طويل جداً يحتاج إلى التفاف على عدة أسطر بعرض الطرفية", 22));
+print("\T{12:نص أطول من المسموح به}  \Z{قديم}  \F{Rin}  \Q{اقتباس}");
