@@ -1,0 +1,6 @@
+@container=Other
+    let tax = 0.15;
+    let region = "EU";
+    let secret = "hidden";
+    fun hello() { return "hi from other"; }
+.end/container
