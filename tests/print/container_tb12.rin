@@ -1,0 +1,55 @@
+// tests/print/container_tb12.rin — رسم أداة TB في piano: pn_tool · pn_tool_graph · pn_tool_scene · draw/draw_uri/draw_text
+@Container.TB(
+    [[ #import ./tb_lib/other.rin; ]];
+    #meta.version = "1.0";
+    #doc.tool = "Pad tool";
+    #token.title : "" = "Hello";
+    #token.count : () = 3;
+    #link Other --readonly --only tax;
+    #tmpl.hi = "Hi {{title}}";
+    #test "count positive" { assert(count > 0); }
+    fun go() { return 1; }
+    @make.Pad
+)
+
+@import "piano";   // بعد كتلة TB (يجب أن تكون أول عبارة)
+
+fun check(name, got, want) {
+    if (got == want) { print "OK   " + name; } else { print "FAIL " + name + " got=" + got + " want=" + want; }
+}
+let svg = pn_svg(Pad.draw(420, "dark"));
+check("svg root", contains(svg, "<svg"), true);
+check("svg has tool name", contains(svg, "Pad"), true);
+check("svg has version badge", contains(svg, "v1.0"), true);
+check("svg has doc line", contains(svg, "Pad tool"), true);
+check("svg has token", contains(svg, "title"), true);
+check("svg has token type", contains(svg, "number"), true);
+check("svg has function", contains(svg, "go()"), true);
+check("svg has link", contains(svg, "Other"), true);
+check("svg has template", contains(svg, "hi"), true);
+let gsvg = pn_svg(Pad.draw_graph(420, "dark"));
+check("graph has link box", contains(gsvg, "Other"), true);
+check("graph larger than card", len(gsvg) > len(svg), true);
+check("themes differ", pn_svg(Pad.draw(420, "ocean")) != svg, true);
+check("draw_uri is data uri", contains(Pad.draw_uri(300, "light"), "data:image/svg+xml"), true);
+check("draw_graph_uri", contains(Pad.draw_graph_uri(300, "light"), "data:image/svg+xml"), true);
+let txt = Pad.draw_text();
+check("text header", contains(txt, "┌ Pad  v1.0"), true);
+check("text token row", contains(txt, "token  count"), true);
+check("text link row", contains(txt, "link   Other  (readonly)"), true);
+check("text tests row", contains(txt, "└ tests 1  bench 0"), true);
+check("draw_save path", Pad.draw_save("/tmp/_tb_pad.svg"), "/tmp/_tb_pad.svg");
+check("draw_save wrote svg", contains(readFile("/tmp/_tb_pad.svg"), "<svg"), true);
+// بلا اعتماد على TB: أي خريطة وصف
+let c = pn_tool_scene([{"name": "Bare"}], 300, {"theme": "light"});
+check("minimal map renders", contains(pn_svg(c), "Bare"), true);
+check("empty list renders", contains(pn_svg(pn_tool_scene([], 300, {})), "svg"), true);
+let two = pn_tool_scene([Pad.describe(), {"name": "Second", "tokens": {"a": 1}}], 360, {"graph": true});
+check("two tools", contains(pn_svg(two), "Second"), true);
+check("pn_tool_print returns text", contains(pn_tool_print(Pad.describe(), {}), "┌ Pad"), true);
+// حقول __tb التي يقرؤها <ToolView> في indsin عبر container.get(name, "__tb")
+check("__tb types", Pad.__tb["types"]["count"], "number");
+check("__tb types text", Pad.__tb["types"]["title"], "text");
+check("__tb rin_functions", join(Pad.__tb["rin_functions"], ","), "go");
+check("__tb template_names", join(Pad.__tb["template_names"], ","), "hi");
+check("__tb readable via container.get", container.get("Pad", "__tb")["name"], "Pad");
