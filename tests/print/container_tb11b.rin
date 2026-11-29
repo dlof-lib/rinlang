@@ -1,0 +1,47 @@
+// tests/print/container_tb11b.rin — tmpl: {{#if}} {{#unless}} {{#each}} {{else}} {{> partial}} · #tmpl · tmpl_file · render_to
+@Container.TB(
+    #token.title = "Rin";
+    #token.items = ["a", "b", "c"];
+    #token.users = [{"name": "Sara", "age": 30}, {"name": "Omar", "age": 41}];
+    #token.opts = {"x": 1, "y": 2};
+    #token.mode = "dev";
+    #token.empty = [];
+    #token.on = true;
+    #tmpl.head = "== {{title | upper}} ==";
+    #tmpl.page = "{{> head}}\n{{#each items}}{{@index}}={{this}}{{#if @last}}.{{else}},{{/if}}{{/each}}";
+    #tmpl.block = "{{#if on}}\nON\n{{else}}\nOFF\n{{/if}}\n{{#each users}}\n- {{name}} ({{age}})\n{{/each}}";
+    @make.Tm
+)
+
+fun check(name, got, want) {
+    if (got == want) { print "OK   " + name; } else { print "FAIL " + name + " got=[" + got + "] want=[" + want + "]"; }
+}
+check("if true", Tm.tmpl("{{#if on}}Y{{/if}}"), "Y");
+check("if false else", Tm.tmpl("{{#if !on}}Y{{else}}N{{/if}}"), "N");
+check("if eq string", Tm.tmpl("{{#if mode == \"dev\"}}D{{else}}P{{/if}}"), "D");
+check("if neq", Tm.tmpl("{{#if mode != \"dev\"}}P{{else}}D{{/if}}"), "D");
+check("if empty array falsy", Tm.tmpl("{{#if empty}}full{{else}}none{{/if}}"), "none");
+check("unless", Tm.tmpl("{{#unless empty}}has-no-items{{/unless}}"), "has-no-items");
+check("each array", Tm.tmpl("{{#each items}}{{this}}-{{/each}}"), "a-b-c-");
+check("each index", Tm.tmpl("{{#each items}}{{@index}}{{this}} {{/each}}"), "0a 1b 2c ");
+check("each first last", Tm.tmpl("{{#each items}}{{#if @first}}[{{/if}}{{this}}{{#if @last}}]{{/if}}{{/each}}"), "[abc]");
+check("each objects", Tm.tmpl("{{#each users}}{{name}}:{{age}};{{/each}}"), "Sara:30;Omar:41;");
+check("each map key", Tm.tmpl("{{#each opts}}{{@key}}={{this}};{{/each}}"), "x=1;y=2;");
+check("each else", Tm.tmpl("{{#each empty}}x{{else}}nothing{{/each}}"), "nothing");
+check("nested each+if", Tm.tmpl("{{#each users}}{{#if age == 41}}{{name}}{{/if}}{{/each}}"), "Omar");
+check("root var inside each", Tm.tmpl("{{#each items}}{{title}}{{/each}}"), "RinRinRin");
+check("partial", Tm.tmpl("{{> head}}!"), "== RIN ==!");
+check("partial in named template", Tm.render_template("page"), "== RIN ==\n0=a,1=b,2=c.");
+check("standalone block lines", Tm.render_template("block"), "ON\n- Sara (30)\n- Omar (41)\n");
+check("tmpl_with", Tm.tmpl_with("{{#if extra}}E{{/if}}{{title}}", {"extra": true}), "ERin");
+let p = Tm.render_to("head", "/tmp/_tb_tm_out.txt");
+check("render_to path", p, "/tmp/_tb_tm_out.txt");
+check("render_to content", readFile("/tmp/_tb_tm_out.txt"), "== RIN ==");
+writeFile("/tmp/_tb_tm_in.txt", "T={{title}} {{#if on}}ON{{/if}}");
+check("tmpl_file", Tm.tmpl_file("/tmp/_tb_tm_in.txt"), "T=Rin ON");
+let e1 = ""; try { Tm.tmpl("{{#if on}}no close"); } catch (e) { e1 = e["message"]; }
+check("unclosed block errors", len(e1) > 0, true);
+let e2 = ""; try { Tm.tmpl("{{> nope}}"); } catch (e) { e2 = e["message"]; }
+check("missing partial errors", len(e2) > 0, true);
+let e3 = ""; try { Tm.tmpl("{{#bogus x}}{{/bogus}}"); } catch (e) { e3 = e["message"]; }
+check("unknown block errors", len(e3) > 0, true);
