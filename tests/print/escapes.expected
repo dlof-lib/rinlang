@@ -1,0 +1,42 @@
+classic = a\tb\nc\rd\\e\"f'g
+ctrl = \a\b\f\v\e\0
+octal = \e[1m|\n|\b1
+hex2 = A\u{E9}z
+u4 = \u{627}\u{644}\u{639}\u{631}\u{628}\u{64A}\u{629}
+u8 = \u{1F600}A
+ulist = ABC \u{1F468}\u{200D}\u{1F4BB} Z
+surrogate = \u{1F600}|\u{FFFD}|\u{FFFD}
+base = ABCDE
+rawbytes = \u{20AC} \u{627}
+name = \u{2764}\u{FE0F}\u{20AC}\u{627}\u{660}\u{669}
+colon = \u{1F525}\u{200F}\u{200D}\u{1F604}
+list = \u{20AC}\u{A3}A\u{A5}
+norm = \u{1F60D}|\u{1F60D}|\u{1F60D}
+flag = \u{1F1F8}\u{1F1E6}\u{1F1EA}\u{1F1EC}\u{1F1F1}\u{1F1E7}
+key = 7\u{FE0F}\u{20E3}#\u{FE0F}\u{20E3}
+greek = \u{3B1}\u{3A9}\u{3C0}
+bidi = \u{200F}\u{200E}\u{61C}\u{2067}\u{2069}
+c1 = \e[31mx\e[0m
+c2 = \e[31;1mx\e[0m
+c3 = \e[38;2;255;136;0m\e[38;2;255;136;0m\e[44m\e[42m\e[38;5;208m\e[48;5;17m
+c4 = \e[91m\e[96m\e[90m\e[38;2;255;165;0m\e[22m\e[24m\e[39m\e[49m\e[0m
+c5 = \e[1;4;3;2;5;7;8;9m
+rep = =====|ababab|\u{1F31F}\u{1F31F}||\t\t
+sp = [ ][   ][]
+cont = one two
+zskip = a b c
+tpl1 = v=5  \u{1F680}$5`}
+tpl2 = \e[1m5\e[0m---AB
+tpl3 = [***5]
+legacy = q|xZZ|x4|N{nope}|Nx|N{|ux|U123|c{nope}|:nope:|:|R{x:y}|o{9}|X{G1}|C:Users
+unescape = \n|A|\u{2764}\u{FE0F}|q|tail\\
+مرحبا\:rlm: x\t\"q\"\\
+\u00E9\uD83D\uDE00\n
+é\:grinning:
+\x01\e[0m\0
+true true true
+hi there
+true nil eur nil rocket
+true true falafel
+true 128512 65 Hi
+2 4 3
