@@ -152,9 +152,7 @@
       "end": "\"",
       "patterns": [
         {
-          "comment": "Rin's lexer supports \\n \\t \\r \\\" \\\\ and a backslash-newline continuation; any other escaped char is kept literally, so match generically.",
-          "name": "constant.character.escape.rin",
-          "match": "\\\\."
+          "include": "#string-escapes"
         }
       ]
     },
@@ -164,8 +162,7 @@
       "end": "`",
       "patterns": [
         {
-          "name": "constant.character.escape.rin",
-          "match": "\\\\."
+          "include": "#string-escapes"
         },
         {
           "name": "meta.template.expression.rin",
@@ -666,9 +663,15 @@
         {
           "match": "(@)(tmpl)\\s+([A-Za-z_]\\w*)",
           "captures": {
-            "1": { "name": "keyword.control.loop.rin" },
-            "2": { "name": "keyword.control.loop.rin" },
-            "3": { "name": "entity.name.function.template.rin" }
+            "1": {
+              "name": "keyword.control.loop.rin"
+            },
+            "2": {
+              "name": "keyword.control.loop.rin"
+            },
+            "3": {
+              "name": "entity.name.function.template.rin"
+            }
           }
         },
         {
@@ -709,6 +712,43 @@
         {
           "match": "(?<=\\.)[A-Za-z_]\\w*\\b(?!\\s*\\()",
           "name": "variable.other.property.rin"
+        }
+      ]
+    },
+    "string-escapes": {
+      "comment": "Unified Rin escape engine (app/src/main/cpp/rin_escape.h, docs/ESCAPES.md). Unknown escapes are kept literally by the lexer, so the generic fallback stays last.",
+      "patterns": [
+        {
+          "name": "constant.character.escape.named.rin",
+          "match": "\\\\N\\{[^}\"`\\n]*\\}|\\\\:[A-Za-z0-9_+-]+:"
+        },
+        {
+          "name": "constant.character.escape.style.rin",
+          "match": "\\\\c\\{[^}\"`\\n]*\\}"
+        },
+        {
+          "name": "constant.character.escape.repeat.rin",
+          "match": "\\\\R\\{[0-9]+:[^}\"`\\n]*\\}|\\\\s\\{[0-9]+\\}"
+        },
+        {
+          "name": "constant.character.escape.span.rin",
+          "match": "\\\\(?:[C^_PpM><AKJHWITGZFQ~#])\\{[^}\"`\\n]*\\}"
+        },
+        {
+          "name": "constant.character.escape.unicode.rin",
+          "match": "\\\\(?:[uxXodB]\\{[^}\"`\\n]*\\}|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|0[0-7]{0,2})"
+        },
+        {
+          "name": "constant.character.escape.rin",
+          "match": "\\\\[ntrabfvEesz\"'`\\\\/$}]"
+        },
+        {
+          "name": "constant.character.escape.continuation.rin",
+          "match": "\\\\$"
+        },
+        {
+          "name": "constant.character.escape.rin",
+          "match": "\\\\."
         }
       ]
     }
