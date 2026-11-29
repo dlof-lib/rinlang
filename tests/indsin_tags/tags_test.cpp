@@ -214,6 +214,22 @@ int main(int argc, char** argv) {
         if (plain.find("containerBody") != std::string::npos) { ++fails; std::cerr << "FAIL ContainerView prelude leaked into unrelated source\n"; }
     }
 
+    { // ToolView: بطاقة أداة @Container.TB + مكتبة toolKind/toolBody تُحقَن فقط عند الاستعمال، والأسطر محفوظة
+        ++runs;
+        std::string src = "<Column#r>\n<ToolView name=\"Shop\" tick={n} />\n</Column>\n";
+        std::string got = indsin::tags::desugar(src);
+        bool ok = got.find("fun toolBody(") != std::string::npos && got.find("indsin.run(\"toolBody\", \"Shop\", n)") != std::string::npos &&
+                  got.find("indsin.run(\"toolKind\"") != std::string::npos && got.find("container.get(name, \"__tb\")") != std::string::npos &&
+                  got.find("fun containerBody(") == std::string::npos && lines(got) == lines(src);
+        if (!ok) { ++fails; std::cerr << "FAIL ToolView expansion\n" << got << "\n"; }
+        ++runs;
+        std::string plain = indsin::tags::desugar("<Column#r>\n</Column>\n");
+        if (plain.find("toolBody") != std::string::npos) { ++fails; std::cerr << "FAIL ToolView prelude leaked into unrelated source\n"; }
+        ++runs;
+        std::string both = indsin::tags::desugar("<Column#r>\n<ContainerView name=\"a\" tick={n} />\n<ToolView name=\"b\" tick={n} />\n</Column>\n");
+        if (both.find("fun containerBody(") == std::string::npos || both.find("fun toolBody(") == std::string::npos || lines(both) != 4) { ++fails; std::cerr << "FAIL ContainerView + ToolView together\n" << both << "\n"; }
+    }
+
     // ── field ==> body · head.X · rin--g==> (docs/field-head-ring.md) ──
     auto has = [&](const char* name, const std::string& src, std::initializer_list<const char*> parts, std::initializer_list<const char*> absent = {}) {
         ++runs;
