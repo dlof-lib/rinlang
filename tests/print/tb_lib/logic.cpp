@@ -10,3 +10,9 @@ RIN_FN(tb_sum) {                       // args = مصفوفة الوسائط ك�
     for (auto& v : args.arr) t += v.num;
     return rin::Json::number(t);
 }
+
+// extern "C" { ... } ككتلة: تُكتشف دوالّها أيضاً
+extern "C" {
+    long long tb_mul(long long a, long long b) { return a * b; }
+    long long tb_neg(long long a) { return -a; }
+}
