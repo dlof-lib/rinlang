@@ -30,6 +30,9 @@ if (cpp.enabled() and cpp.info().compiler != nil) {
     check("cpp double", Greeter.tb_add(2, 3.5), 5.5);
     check("cpp int64", Greeter.tb_answer(), 42);
     check("cpp json", Greeter.tb_sum(1, 2, 3.5), 6.5);
+    check("cpp extern C block", Greeter.tb_mul(6, 7), 42);
+    check("cpp extern C block 2", Greeter.tb_neg(5), -5);
+    check("meta functions", len(Greeter.__tb["functions"]), 5);
 } else {
     print "SKIP cpp (set RIN_ALLOW_NATIVE=1)";
 }
