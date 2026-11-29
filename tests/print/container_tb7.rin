@@ -1,0 +1,32 @@
+// tests/print/container_tb7.rin — حفظ/تحميل الرموز: tokens_json · save_tokens · load_tokens · load_tokens_json · load_env
+@Container.TB(
+    #token.title = "Hello";
+    #token.times = 2;
+    #token.loud = false;
+    @make.Cfg
+)
+
+fun check(name, got, want) {
+    if (got == want) { print "OK   " + name; } else { print "FAIL " + name + " got=" + got + " want=" + want; }
+}
+let path = "/tmp/_tb_tokens_test.json";
+Cfg.set_token("title", "Saved");
+Cfg.set_token("times", 7);
+check("tokens_json", json.parse(Cfg.tokens_json())["times"], 7);
+check("save_tokens path", Cfg.save_tokens(path), path);
+Cfg.reset_tokens();
+check("reset before load", Cfg.get_token("title"), "Hello");
+let r = Cfg.load_tokens(path);
+check("load_tokens ok", r["ok"], true);
+check("load_tokens applied title", Cfg.get_token("title"), "Saved");
+check("load_tokens applied times", Cfg.get_token("times"), 7);
+let r2 = Cfg.load_tokens("/tmp/_does_not_exist_tb.json");
+check("load missing file", r2["ok"], false);
+let r3 = Cfg.load_tokens_json("{not json");
+check("load bad json", r3["ok"], false);
+let r4 = Cfg.load_tokens_json("[1,2]");
+check("load non-object", r4["ok"], false);
+let r5 = Cfg.load_tokens_json("{\"title\": \"X\", \"zzz\": 1}");
+check("load unknown reported", join(r5["unknown"], ","), "zzz");
+check("load partial applied", Cfg.get_token("title"), "X");
+check("load_env none", len(Cfg.load_env("TBX_NOPE_")), 0);
