@@ -1,0 +1,28 @@
+// tests/print/container_tb4.rin — الجسر typed: دوال extern "C" بنص/منطقي/مختلط/void بلا RIN_FN
+@Container.TB(
+    #cpp.inline = "const char* greet(const char* name, int times) { static std::string r; r.clear(); for (int i = 0; i < times; i++) r += std::string(\"hi \") + name + \";\"; return r.c_str(); } bool is_even(long long n) { return n % 2 == 0; } double scale(double x, int k) { return x * k; } void noop() { } std::string up(const std::string& s) { std::string o = s; for (auto& c : o) if (c >= 'a' && c <= 'z') c = (char)(c - 32); return o; } int slen(const char* s) { return (int)std::strlen(s); } double plain(double a, double b) { return a + b; }";
+    @make.Typed
+)
+
+fun check(name, got, want) {
+    if (got == want) { print "OK   " + name; } else { print "FAIL " + name + " got=" + got + " want=" + want; }
+}
+if (cpp.enabled() and cpp.info().compiler != nil) {
+    check("string in/out", Typed.greet("Rin", 2), "hi Rin;hi Rin;");
+    check("bool return", Typed.is_even(4), true);
+    check("bool false", Typed.is_even(3), false);
+    check("mixed double+int", Typed.scale(1.5, 2), 3);
+    check("void -> nil", Typed.noop(), nil);
+    check("std::string", Typed.up("abc"), "ABC");
+    check("string arg, int ret", Typed.slen("hello"), 5);
+    check("pure numeric still fast", Typed.plain(1, 2), 3);
+    check("signature", Typed.__tb["signatures"]["scale"], "double(double, int)");
+    let msg = "";
+    try { Typed.slen(5); } catch (e) { msg = e["message"]; }
+    check("type error caught", len(msg) > 0, true);
+    let msg2 = "";
+    try { Typed.scale(1); } catch (e) { msg2 = e["message"]; }
+    check("arity error caught", len(msg2) > 0, true);
+} else {
+    print "SKIP cpp (set RIN_ALLOW_NATIVE=1)";
+}
