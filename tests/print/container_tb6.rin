@@ -1,0 +1,37 @@
+// tests/print/container_tb6.rin — أدوات الرموز والاستكشاف: get/set/with/reset/diff/snapshot/restore · fn_names · tool_info · tool_version · ci
+@Container.TB(
+    #meta.version = "3.1.0";
+    #token.title = "Hello";
+    #token.times = 2;
+    #test "times positive" { assert(times > 0); }
+    #cpp.inline = "double sq(double x) { return x * x; }";
+    fun say() { return title + " x" + times; }
+    fun other() { return 0; }
+    @make.Kit
+)
+
+fun check(name, got, want) {
+    if (got == want) { print "OK   " + name; } else { print "FAIL " + name + " got=" + got + " want=" + want; }
+}
+check("get_token", Kit.get_token("title"), "Hello");
+check("get_token unknown", Kit.get_token("nope"), nil);
+check("set_token ok", Kit.set_token("times", 5), true);
+check("set_token visible in fn", Kit.say(), "Hello x5");
+check("set_token unknown", Kit.set_token("nope", 1), false);
+check("diff_tokens", Kit.diff_tokens()["times"], 5);
+check("diff_tokens only changed", len(keys(Kit.diff_tokens())), 1);
+let snap = Kit.snapshot();
+let bad = Kit.with_tokens({"title": "Hi", "times": 9, "ghost": 1});
+check("with_tokens reports unknown", join(bad, ","), "ghost");
+check("with_tokens applied", Kit.say(), "Hi x9");
+check("restore", len(Kit.restore(snap)), 0);
+check("restore applied", Kit.say(), "Hello x5");
+check("reset_tokens", len(Kit.reset_tokens()), 0);
+check("reset applied", Kit.say(), "Hello x2");
+check("diff after reset", len(keys(Kit.diff_tokens())), 0);
+check("fn_names", join(Kit.fn_names(), ","), "say,other,sq");
+check("tool_version", Kit.tool_version(), "3.1.0");
+check("tool_info", Kit.tool_info(), "Kit v3.1.0 — 2 tokens, 2 functions, 1 C++, 1 tests");
+let r = Kit.ci();
+check("ci ok", r["ok"], true);
+check("ci tests passed", r["tests"]["passed"], 1);
