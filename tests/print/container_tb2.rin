@@ -1,0 +1,38 @@
+// tests/print/container_tb2.rin — ميزات TB الموسّعة: #meta · #cpp · #test · help() · token_map() · selftest()
+// الاختبار ناجح حين لا يظهر أي FAIL.
+@Container.TB(
+    [[ #import ./tb_lib/util.rin;
+       #import ./tb_lib/logic.cpp ]];
+    #meta.version = "1.2.0";
+    #meta.description = "demo tool";
+    #cpp.std = "c++20";
+    #cpp.opt = "-O1";
+    #token.title = "Hi";
+    #token.n = 2;
+    #test "shout adds bang" { assert(shout("a") == "a!", "shout failed"); }
+    #test "tokens visible" { assert(title == "Hi" and n == 2); }
+    #test "meta visible" { assert(__tb["meta"]["version"] == "1.2.0"); }
+    fun double_n() { return n * 2; }
+    @make.Demo
+)
+
+fun check(name, got, want) {
+    if (got == want) { print "OK   " + name; } else { print "FAIL " + name + " got=" + got + " want=" + want; }
+}
+check("meta version", Demo.__tb["meta"]["version"], "1.2.0");
+check("meta description", Demo.__tb["meta"]["description"], "demo tool");
+check("tests listed", join(Demo.__tb["tests"], "|"), "shout adds bang|tokens visible|meta visible");
+let t = Demo.token_map();
+check("token_map() title", t["title"], "Hi");
+check("token_map() n", t["n"], 2);
+check("user fn still works", Demo.double_n(), 4);
+let r = Demo.selftest();
+check("selftest total", r["total"], 3);
+check("selftest passed", r["passed"], 3);
+check("selftest failed", r["failed"], 0);
+Demo.help();
+if (cpp.enabled() and cpp.info().compiler != nil) {
+    check("cpp with options", Demo.tb_add(1, 2), 3);
+} else {
+    print "SKIP cpp (set RIN_ALLOW_NATIVE=1)";
+}
