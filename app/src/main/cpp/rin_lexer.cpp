@@ -1,6 +1,7 @@
 #include <vector>
 #include "rin_lexer.h"
 #include "diagnostics/source_manager.h"
+#include "rin_escape.h"   // نظام رموز الهروب الموحّد (docs/ESCAPES.md)
 #include <cctype>
 #include <unordered_map>
 
@@ -344,20 +345,22 @@ void Lexer::scanString() {
     while (peek() != '"' && !isAtEnd()) {
         char c = peek();
         if (c == '\n') { line++; value += advance(); continue; }
-        // دعم التهريب (escape sequences): \" \\ \n \t \r  -> ضروري لجعل النصوص المحفوظة
-        // فعلياً عبر save/installation (والتي قد تحتوي أقواس تنصيص أو أسطر جديدة) قابلة لإعادة القراءة.
+        // رموز الهروب (escape sequences) — المحرّك الموحّد rin_escape.h: n t r 0 a b f v e " ' والشرطة المائلة نفسها
+        // \xHH \uHHHH \u{..} \UHHHHHHHH \o{} \d{} \B{} \X{} \N{name} \:name: \c{color} \R{n:text} \s \s{n} \z
+        // وهي أيضاً سبب أن النصوص المحفوظة فعلياً عبر save/installation (التي قد تحتوي " أو أسطراً جديدة) قابلة لإعادة القراءة.
+        // تسلسل غير معروف/غير صالح: يبقى الحرف التالي حرفياً كما كان دائماً (توافق خلفي كامل).
         if (c == '\\') {
             advance(); // استهلاك '\'
             if (isAtEnd()) break;
-            char esc = advance();
-            switch (esc) {
-                case 'n': value += '\n'; break;
-                case 't': value += '\t'; break;
-                case 'r': value += '\r'; break;
-                case '"': value += '"'; break;
-                case '\\': value += '\\'; break;
-                case '\n': line++; break; // backslash قبل سطر جديد: يُتجاهل (متابعة سطر)
-                default: value += esc; break; // تسلسل غير معروف: يُبقي الحرف كما هو حرفياً
+            size_t pos = current;
+            esc::Result er;
+            if (esc::decode(src, pos, value, '"', &er)) {
+                current = pos;
+                if (er.newlines) { line += er.newlines; }
+            } else {
+                char e = advance();
+                if (e == '\n') line++;   // لا يصل هنا عملياً (decode يتولّاه)؛ احتياط
+                else value += e;
             }
             continue;
         }
@@ -402,20 +405,13 @@ void Lexer::pushToken(TokenType type, const std::string& lexeme, int ln, int col
 //
 //   - تبدأ وتنتهي بعلامة backtick (`) — لم تكن صالحة سابقاً (E0011)، فلا تعارض مع أي كود قديم،
 //     والنصوص العادية "..." تبقى حرفية تماماً.
-//   - التهريب: \` \$ \\ \n \t \r \" و \u{1F600} (حرف يونيكود بالـ hex).
+//   - التهريب: نفس محرّك النصوص العادية الكامل (rin_escape.h) + \` \$ \}  (انظر docs/ESCAPES.md).
 //
 // التنفيذ "desugaring" داخل الـ Lexer فقط: يُحوَّل القالب إلى رموز عادية
 //     ( "نص" + #str(تعبير) + #fmt(تعبير, "تنسيق") + ... )
 // فلا يحتاج المحلل النحوي ولا المفسِّر لأي تعديل، ويعمل في CLI وأندرويد والويب.
 // يبدأ التعبير دائماً بنص (ولو فارغ) لضمان أن `+` دمج نصوص وليست جمع أرقام.
 // ─────────────────────────────────────────────────────────────────────────────
-static void appendUtf8(std::string& out, unsigned long cp) {
-    if (cp < 0x80) out += (char)cp;
-    else if (cp < 0x800) { out += (char)(0xC0 | (cp >> 6)); out += (char)(0x80 | (cp & 0x3F)); }
-    else if (cp < 0x10000) { out += (char)(0xE0 | (cp >> 12)); out += (char)(0x80 | ((cp >> 6) & 0x3F)); out += (char)(0x80 | (cp & 0x3F)); }
-    else { out += (char)(0xF0 | (cp >> 18)); out += (char)(0x80 | ((cp >> 12) & 0x3F)); out += (char)(0x80 | ((cp >> 6) & 0x3F)); out += (char)(0x80 | (cp & 0x3F)); }
-}
-
 void Lexer::scanTemplate() {
     scanTemplateParts('`');
 }
@@ -464,29 +460,16 @@ void Lexer::scanTemplateParts(char term) {
         if (c == '\\') {
             advance();
             if (isAtEnd()) unterminated();
-            char esc = advance();
-            switch (esc) {
-                case 'n': text += '\n'; break;
-                case 't': text += '\t'; break;
-                case 'r': text += '\r'; break;
-                case '`': text += '`'; break;
-                case '$': text += '$'; break;
-                case '"': text += '"'; break;
-                case '\\': text += '\\'; break;
-                case '}': text += '}'; break;
-                case '\n': line++; lineStartOffset = current; break;
-                case 'u':
-                    if (peek() == '{') {
-                        size_t save = current;
-                        advance();
-                        std::string hex;
-                        while (isxdigit((unsigned char)peek()) && hex.size() < 8) hex += advance();
-                        if (peek() == '}' && !hex.empty()) { advance(); appendUtf8(text, std::stoul(hex, nullptr, 16)); break; }
-                        current = save; // ليست \u{hex} صحيحة: تُعامل كحرف u عادي
-                    }
-                    text += 'u';
-                    break;
-                default: text += esc; break;
+            // نفس المحرّك الموحّد لكل النصوص (rin_escape.h)؛ فوقه تهريبات خاصة بالقوالب: \` \$ \} (تُعالَج في decode: ` $ ) و \}
+            size_t pos = current;
+            esc::Result er;
+            if (peek() == '}') { text += advance(); continue; }
+            if (esc::decode(src, pos, text, term, &er)) {
+                current = pos;
+                if (er.newlines) { line += er.newlines; lineStartOffset = er.lastNlEnd; }
+            } else {
+                char e = advance();
+                text += e;   // تسلسل غير معروف: الحرف نفسه (كالسابق)
             }
             continue;
         }
