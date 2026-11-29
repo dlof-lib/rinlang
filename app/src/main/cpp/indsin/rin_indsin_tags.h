@@ -2289,7 +2289,9 @@ inline const char* builtinPrelude() {
         "<Define#SearchField value=\"\" placeholder=\"Search\"><Row#sfr width=full gap=8><Input#sfi width=75% type=search value={value} placeholder={placeholder} /><Button#sfc variant=outline visible={value != \"\"} onTap={value = \"\"}>Clear</Button></Row></Define>"
         "<Define#TextAreaField label=\"\" value=\"\" placeholder=\"\" helper=\"\" error=\"\" height=120 maxlength=0><Column#taf width=full gap=4><Text#tal size=small color=text_muted visible={label != \"\"}>{label}</Text><TextArea#tai width=full height={height} value={value} placeholder={placeholder} maxlength={maxlength} error={error} /><Text#tae size=small color=danger visible={error != \"\"}>{error}</Text><Text#tah size=small color=text_muted visible={helper != \"\" and error == \"\"}>{helper}</Text></Column></Define>"
         // ContainerView: بطاقة تعرض بيانات container حيّة (حقول/جدول/مستندات) — name=اسم الحاوية، tick=خلية تُغيَّر لإعادة الرسم
-        "<Define#ContainerView name=\"\" tick=0 tint=primary><Card#cv width=full padding=12 radius=14 gap=6 elevation=sm><Row#cvh gap=8><Text#cvt size=title>{name}</Text><Spacer /><Text#cvk size=small color={tint}>{indsin.run(\"containerKind\", name, tick)}</Text></Row><Divider /><Text#cvb>{indsin.run(\"containerBody\", name, tick)}</Text></Card></Define>";
+        "<Define#ContainerView name=\"\" tick=0 tint=primary><Card#cv width=full padding=12 radius=14 gap=6 elevation=sm><Row#cvh gap=8><Text#cvt size=title>{name}</Text><Spacer /><Text#cvk size=small color={tint}>{indsin.run(\"containerKind\", name, tick)}</Text></Row><Divider /><Text#cvb>{indsin.run(\"containerBody\", name, tick)}</Text></Card></Define>"
+        // ToolView: بطاقة لأداة @Container.TB حيّة (رموز بأنواعها/دوال/C++/روابط/قوالب/اختبارات) — name=اسم الأداة، tick=خلية إعادة الرسم
+        "<Define#ToolView name=\"\" tick=0 tint=primary><Card#tv width=full padding=12 radius=14 gap=6 elevation=sm><Row#tvh gap=8><Text#tvt size=title>{name}</Text><Spacer /><Text#tvk size=small color={tint}>{indsin.run(\"toolKind\", name, tick)}</Text></Row><Divider /><Text#tvb>{indsin.run(\"toolBody\", name, tick)}</Text></Card></Define>";
 }
 // مكتبة الحفظ بحاويات Rin (@container.doc) مع ملف JSON اختياري: storeOpen/Save/Get/Has/Delete/All/Count/Find/Flush/Hash.
 inline const char* storeLibPrelude() {
@@ -2314,8 +2316,24 @@ inline bool usesContainerView(const std::string& src) {
     return src.find("<ContainerView") != std::string::npos || src.find("containerBody(") != std::string::npos ||
            src.find("containerKind(") != std::string::npos;
 }
+// عرض أداة @Container.TB في indsin: toolKind(name) -> "v1.2.0" | "tool" | "?" · toolBody(name, tick) يطبع أسطراً: رموز (مع أنواعها) · دوال Rin · تواقيع C++ · روابط · قوالب · ملفات · اختبارات.
+// يقرأ الحقل __tb الذي تولّده الأداة (container.get)؛ سطر واحد: الأسطر محفوظة.
+inline const char* toolLibPrelude() {
+    return "<Rin>fun toolKind(name, tick) { if (!hasContainer(name)) { return \"?\"; } let t = container.get(name, \"__tb\"); if (t == nil) { return \"not a tool\"; } let m = t[\"meta\"]; if (m != nil and has(m, \"version\")) { return \"v\" + str(m[\"version\"]); } return \"tool\"; } "
+           "fun toolBody(name, tick) { if (!hasContainer(name)) { print \"no tool: \" + name; return 0; } let t = container.get(name, \"__tb\"); if (t == nil) { print \"not a Container.TB tool: \" + name; return 0; } let n = 0; let ty = t[\"types\"]; "
+           "for (let k in t[\"tokens\"]) { let v = container.get(name, k); let ks = ty != nil and has(ty, k) ? ty[k] : type(v); print \"token  \" + k + \" = \" + (type(v) == \"string\" ? v : jsonEncode(v)) + \"   : \" + ks; n = n + 1; } "
+           "let rf = t[\"rin_functions\"]; if (rf != nil and len(rf) > 0) { print \"ƒ  \" + join(rf, \"()  \") + \"()\"; n = n + 1; } "
+           "let sg = t[\"signatures\"]; if (sg != nil) { for (let k in sort(keys(sg))) { print \"C++  \" + k + \"  \" + sg[k]; n = n + 1; } } "
+           "let lk = t[\"links\"]; if (lk != nil) { for (let l in lk) { let tg = l[\"target\"]; if (l[\"file\"] != \"\") { tg = \"file \" + l[\"file\"]; } if (l[\"id\"] != \"\") { tg = \"id \" + l[\"id\"]; } print \"link  \" + tg + (l[\"readonly\"] ? \"  (readonly)\" : \"\"); n = n + 1; } } "
+           "let tn = t[\"template_names\"]; if (tn != nil and len(tn) > 0) { print \"tmpl  \" + join(tn, \", \"); n = n + 1; } "
+           "print \"tests \" + str(len(t[\"tests\"])) + \"   bench \" + str(len(t[\"bench\"])); return n + 1; }</Rin>";
+}
+inline bool usesToolView(const std::string& src) {
+    return src.find("<ToolView") != std::string::npos || src.find("toolBody(") != std::string::npos ||
+           src.find("toolKind(") != std::string::npos;
+}
 inline bool usesBuiltinComponent(const std::string& src) {
-    static const char* names[] = {"ContainerView", "PrintLayout", "Chip", "Stat", "Alert", "Section", "ListTile", "Hero", "EmptyState", "Toggle", "Field", "PasswordField", "OrDivider", "SocialButton", "OtpBoxes", "LoginForm", "Tabs", "Stepper", "Badge", "ProfileCard", "ConfirmCard", "TopBar", "Header", "NavBar", "Breadcrumb", "SearchBar", "Pagination", "Footer", "Fab", "TextField", "EmailField", "NumberField", "PhoneField", "SearchField", "TextAreaField"};
+    static const char* names[] = {"ContainerView", "ToolView", "PrintLayout", "Chip", "Stat", "Alert", "Section", "ListTile", "Hero", "EmptyState", "Toggle", "Field", "PasswordField", "OrDivider", "SocialButton", "OtpBoxes", "LoginForm", "Tabs", "Stepper", "Badge", "ProfileCard", "ConfirmCard", "TopBar", "Header", "NavBar", "Breadcrumb", "SearchBar", "Pagination", "Footer", "Fab", "TextField", "EmailField", "NumberField", "PhoneField", "SearchField", "TextAreaField"};
     for (const char* n : names) {
         std::string needle = std::string("<") + n;
         for (size_t p = src.find(needle); p != std::string::npos; p = src.find(needle, p + 1)) {
@@ -2337,6 +2355,7 @@ inline std::string desugarWith(const std::string& source, Ctx& ctx) {
     if (usesBuiltinComponent(source)) pre += builtinPrelude();
     if (usesStoreApi(source)) pre += storeLibPrelude();
     if (usesContainerView(source)) pre += containerLibPrelude();
+    if (usesToolView(source)) pre += toolLibPrelude();
     std::string r;
     std::string withPrelude = pre.empty() ? std::string() : pre + source; // بلا '\n' في المقدمة: الأسطر محفوظة
     const std::string& text = pre.empty() ? source : withPrelude;
