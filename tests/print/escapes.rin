@@ -1,0 +1,56 @@
+// رموز الهروب الموحّدة (docs/ESCAPES.md) — الناتج مطبوع بـ escape(..., "ascii") ليكون الاختبار مقروءاً وثابتاً.
+fun chk(label, s) { print(label, "=", escape(s, "ascii")); }
+
+// 1) الكلاسيكية
+chk("classic", "a\tb\nc\rd\\e\"f\'g");
+chk("ctrl", "\a\b\f\v\e\0");
+chk("octal", "\033[1m|\012|\0101");
+// 2) أرقام
+chk("hex2", "\x41\xe9\x7A");
+chk("u4", "\u0627\u0644\u0639\u0631\u0628\u064A\u0629");
+chk("u8", "\U0001F600\U00000041");
+chk("ulist", "\u{41 42,43} \u{1F468 200D 1F4BB} \u{U+5A}");
+chk("surrogate", "\uD83D\uDE00|\uD83D|\uDE00");
+chk("base", "\o{101 102}\d{67 68}\B{1000101}");
+chk("rawbytes", "\X{E2 82 AC} \X{D8A7}");
+// 3) أسماء
+chk("name", "\N{heart}\N{euro}\N{alef}\N{ar0}\N{ar9}");
+chk("colon", "\:fire:\:rlm:\:zwj:\:smile:");
+chk("list", "\N{euro, pound, U+0041, Yen}");
+chk("norm", "\N{Heart Eyes}|\N{heart_eyes}|\:HEART-EYES:");
+chk("flag", "\:flag-sa:\:flag-eg:\:flag-LB:");
+chk("key", "\:key-7:\:key-hash:");
+chk("greek", "\N{alpha}\N{big-omega}\N{pi}");
+chk("bidi", "\:rlm:\:lrm:\:alm:\:rli:\:pdi:");
+// 4) ألوان
+chk("c1", "\c{red}x\c{/}");
+chk("c2", "\c{red,bold}x\c{reset}");
+chk("c3", "\c{#f80}\c{#ff8800}\c{bg:blue}\c{on-green}\c{c208}\c{bg:c17}");
+chk("c4", "\c{bright-red}\c{light-cyan}\c{gray}\c{orange}\c{/bold}\c{no-underline}\c{/fg}\c{/bg}\c{}");
+chk("c5", "\c{bold underline italic dim blink reverse hidden strike}");
+// 5) تكرار وفراغ
+chk("rep", "\R{5:=}|\R{3:ab}|\R{2:\:star:}|\R{0:x}|\R{2:\t}");
+chk("sp", "[\s][\s{3}][\s{0}]");
+chk("cont", "one \
+two");
+chk("zskip", "a \z
+      b \z   c");
+// 6) قوالب
+let n = 5;
+chk("tpl1", `v=${n}\s{2}\N{rocket}\$${n}\`\}`);
+chk("tpl2", `\c{bold}${n}\c{/}\R{3:-}\u{41}\x42`);
+chk("tpl3", `[${n:\u{2A}>4}]`);
+// 7) غير صالح يبقى كالقديم
+chk("legacy", "\q|\xZZ|\x4|\N{nope}|\Nx|\N{|\ux|\U123|\c{nope}|\:nope:|\:|\R{x:y}|\o{9}|\X{G1}|C:\Users");
+// 8) دوال وقت التشغيل
+chk("unescape", unescape("\\n|\\u{41}|\\N{heart}|\\q|tail\\"));
+print(escape("مرحبا\u200f x\t\"q\"\\", "invisible"));
+print(escape("é😀\n", "json"));
+print(escape("é😀", "named"));
+print(escape("\x01\e[0m\0", "basic"));
+print(ansi("red,bold") == "\e[31;1m", ansi("/") == "\e[0m", ansi("bg:#003 white") == "\e[48;2;0;0;51;37m");
+print(escape(ansiStrip("\c{red}hi\c{/} \c{bold}there\c{/}"), "basic"));
+print(charByName("heart") == "\N{heart}", charByName("nope"), charName("€"), charName("q"), charName("\N{rocket}"));
+print(len(charNames()) > 1000, len(charNames("arrow")) > 10, charNames("falafel")[0]);
+print(uchr(128512) == "\U0001F600", uord("😀"), uord("A"), uchr(72, 105));
+print(len("\0\a"), len("\u{1F600}"), len("\X{E2 82 AC}"));
