@@ -1,0 +1,48 @@
+// tests/print/container_tb9.rin — قوالب {{ }}: tpl · tpl_with · tpl_strict · #template · render_template · render_all
+@Container.TB(
+    #meta.version = "1.0";
+    #token.title = "Rin";
+    #token.count = 3;
+    #token.tags = ["a", "b"];
+    #token.opts = {"deep": {"x": 7}};
+    #template.welcome = "Hi {{title}}, x{{count}} (v{{meta.version}})";
+    #template.shout = "{{ title | upper }}! {{ missing ?? \"none\" }}";
+    #template.bad = "needs {{nope}}";
+    @make.Tpl
+)
+
+fun check(name, got, want) {
+    if (got == want) { print "OK   " + name; } else { print "FAIL " + name + " got=" + got + " want=" + want; }
+}
+check("basic", Tpl.tpl("Hello {{title}}"), "Hello Rin");
+check("spaces", Tpl.tpl("{{  title  }}"), "Rin");
+check("number", Tpl.tpl("n={{count}}"), "n=3");
+check("array index", Tpl.tpl("{{tags.1}}"), "b");
+check("nested map", Tpl.tpl("{{opts.deep.x}}"), "7");
+check("meta", Tpl.tpl("v{{meta.version}} {{tool}}"), "v1.0 Tpl");
+check("unknown kept", Tpl.tpl("a {{zzz}} b"), "a {{zzz}} b");
+check("default", Tpl.tpl("{{zzz ?? fallback}}"), "fallback");
+check("default quoted", Tpl.tpl("{{zzz ?? \"two words\"}}"), "two words");
+check("filter upper", Tpl.tpl("{{title | upper}}"), "RIN");
+check("filter chain", Tpl.tpl("{{ title | upper | lower }}"), "rin");
+check("filter len", Tpl.tpl("{{title | len}}"), "3");
+check("filter bold", Tpl.tpl("{{title | bold}}"), "**Rin**");
+check("filter code", Tpl.tpl("{{title | code}}"), "`Rin`");
+check("escape", Tpl.tpl("\\{{title}}"), "{{title}}");
+check("tpl_with override", Tpl.tpl_with("{{title}}-{{x}}", {"x": 1, "title": "T"}), "T-1");
+check("tokens change output", Tpl.set_token("title", "New"), true);
+check("rendered with new token", Tpl.tpl("{{title}}"), "New");
+check("templates names", join(keys(Tpl.templates()), ","), "welcome,shout,bad");
+check("render_template", Tpl.render_template("welcome"), "Hi New, x3 (v1.0)");
+check("render_template default+filter", Tpl.render_template("shout"), "NEW! none");
+let all = Tpl.render_all();
+check("render_all keeps unknown", all["bad"], "needs {{nope}}");
+let m1 = "";
+try { Tpl.tpl_strict("{{nope}}"); } catch (e) { m1 = e["message"]; }
+check("strict throws", len(m1) > 0, true);
+let m2 = "";
+try { Tpl.tpl("{{title | wat}}"); } catch (e) { m2 = e["message"]; }
+check("unknown filter throws", len(m2) > 0, true);
+let m3 = "";
+try { Tpl.render_template("bad"); } catch (e) { m3 = e["message"]; }
+check("render_template strict throws", len(m3) > 0, true);
