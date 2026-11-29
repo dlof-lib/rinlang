@@ -1,0 +1,34 @@
+// tests/print/container_tb11.rin — #link: ربط حاوية عادية (وغيرها) بالأداة: --readonly --only --except --prefix --rename --file --as
+@Container.TB(
+    [[ #import ./tb_lib/other.rin; ]];
+    #link Other --readonly --only tax, region --prefix o_;
+    #link --file "./tb_lib/util.rin" --as u;
+    fun get_tax() { return o_tax; }
+    fun get_region() { return o_region; }
+    fun get_secret() { return secret; }
+    fun set_tax() { o_tax = 1; return o_tax; }
+    fun shout_via_file() { return u.shout("a"); }
+    @make.Lk
+)
+
+fun check(name, got, want) {
+    if (got == want) { print "OK   " + name; } else { print "FAIL " + name + " got=" + got + " want=" + want; }
+}
+check("linked value via prefix", Lk.get_tax(), 0.15);
+check("linked value 2", Lk.get_region(), "EU");
+let hid = "";
+try { Lk.get_secret(); } catch (e) { hid = e["message"]; }
+check("--only hides the rest", len(hid) > 0, true);
+let ro = "";
+try { Lk.set_tax(); } catch (e) { ro = e["message"]; }
+check("--readonly rejects writes", len(ro) > 0, true);
+check("--file as namespace", Lk.shout_via_file(), "a!");
+check("link_list() count", len(Lk.link_list()), 2);
+let l0 = Lk.link_list()[0];
+check("link target", l0["target"], "Other");
+check("link readonly flag", l0["readonly"], true);
+check("link only list", join(l0["only"], ","), "tax,region");
+check("link prefix", l0["prefix"], "o_");
+check("link file entry", Lk.link_list()[1]["file"], "./tb_lib/util.rin");
+check("linked() true", Lk.linked("Other"), true);
+check("linked() false", Lk.linked("Nope"), false);
