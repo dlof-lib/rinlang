@@ -166,3 +166,20 @@ fun bump() { container.set("inv", "apples", container.get("inv", "apples") + 1);
 * للرسم المتجهي الأغنى (SVG) استعمل piano: `pn_container_uri(...)` — انظر [PIANO.md](PIANO.md). المثال: `examples/indsin_container_view.rin`، والاختبار: `tests/indsin_tags/tags_test.cpp`.
 * **الويب:** `indsin2web` لا يشغّل Rin ولا يقرأ الحاويات، فـ`<ContainerView>` يعمل في المحرّك الأصلي (أندرويد/سطح المكتب/CLI/المعاينة الحيّة) فقط. لصفحة ويب استعمل صورة piano: `<Image src={pn_container_uri("inv", 320, "dark", {})} />` ثم اخبز الصفحة بـ`tools/piano_indsin_bake.py` (جُرّب على `examples/piano/16_indsin_container.rin`).
 
+
+## ToolView — عرض أداة @Container.TB
+```rin
+<warp n={0} />
+<Rin>
+@import "examples/piano/tb_demo/shop_tool.rin";   // ملف يبدأ بـ @Container.TB( ... @make.Shop )
+fun bump() { Shop.set_token("tax", Shop.get_token("tax") + 0.05); n = n + 1; }
+</Rin>
+<ToolView name="Shop" tick={n} />
+<Button onTap={bump()}>tax +0.05</Button>
+```
+بطاقة (Card) فيها اسم الأداة وإصدارها (`#meta.version`) وسطور: الرموز مع قيمها الحيّة وأنواعها (`token  tax = 0.15   : number`) · دوال Rin (`ƒ  total()`) · تواقيع C++ · الروابط (`link  Inventory  (readonly)`) · القوالب · عدد الاختبارات والـ bench.
+* `name` اسم الأداة · `tint` لون الإصدار (افتراضي `primary`) · `tick` خلية تُغيَّر بعد أي تعديل (كما في `<ContainerView>`).
+* يتوسّع إلى `Card/Row/Text` + دالتين `toolKind`/`toolBody` تُحقَنان فقط عند الاستعمال (الأسطر محفوظة). تقرأ الحقل `__tb` الذي تولّده الأداة (`container.get(name, "__tb")`) وقيم الرموز الحيّة، فتعمل مع أي أداة TB. اسم ليس أداة يعرض `not a tool`.
+* **ملاحظة:** كتلة `@Container.TB(` يجب أن تكون أول عبارة في ملفها، وindsin يسبق كود `<Rin>` بأسطر، فضع الأداة في ملف مستقل واستورده بـ `@import`. و`#import` داخل ذلك الملف يُحلّ نسبةً لجذر المشروع.
+* للرسم المتجهي الأغنى (بطاقة + خريطة روابط) استعمل piano: `<Image src={Shop.draw_uri(340, "dark")} />` بعد `@import "piano";` — انظر [CONTAINER_TB.md](CONTAINER_TB.md) (§الرسم في piano و indsin). المثال: `examples/indsin_tool_view.rin`، والاختبار: `tests/indsin_tags/tags_test.cpp`.
+* **الويب:** كـ`<ContainerView>`، لا يعمل في `indsin2web` (لا يشغّل Rin)؛ استعمل صورة piano.
