@@ -1,0 +1,40 @@
+// tests/print/container_tb5.rin — #doc + أدوات docs() / describe() / lint() / docs_save()
+@Container.TB(
+    #meta.version = "2.0.0";
+    #doc.tool = "Greeter: أداة تحية صغيرة.";
+    #doc.title = "عنوان الترحيب";
+    #doc.shout = "يحوّل النص إلى تعجّب";
+    #doc.ghost = "لا يطابق شيئاً";
+    #token.title = "Hello";
+    #token.times = 2;
+    #cpp.inline = "double sq(double x) { return x * x; }";
+    #test "shout" { assert(shout("a") == "a!"); }
+    fun shout(s) { return s + "!"; }
+    fun plain() { return 1; }
+    @make.Docd
+)
+
+fun check(name, got, want) {
+    if (got == want) { print "OK   " + name; } else { print "FAIL " + name + " got=" + got + " want=" + want; }
+}
+let md = Docd.docs();
+check("docs has title", len(md) > 0 and contains(md, "# Docd"), true);
+check("docs has token doc", contains(md, "`title` = Hello — عنوان الترحيب"), true);
+check("docs has fn doc", contains(md, "`shout()` — يحوّل النص إلى تعجّب"), true);
+check("docs has meta", contains(md, "**version**: 2.0.0"), true);
+check("docs has tests", contains(md, "## Tests"), true);
+let ds = Docd.describe();
+check("describe name", ds["name"], "Docd");
+check("describe tokens", ds["tokens"]["times"], 2);
+check("describe fns", join(ds["rin_functions"], ","), "shout,plain");
+check("describe docs", ds["docs"]["shout"], "يحوّل النص إلى تعجّب");
+check("describe_json is text", len(Docd.describe_json()) > 10, true);
+let w = Docd.lint();
+let joined = join(w, "|");
+check("lint: undocumented fn", contains(joined, "function `plain` has no #doc.plain"), true);
+check("lint: undocumented token", contains(joined, "token `times` has no #doc.times"), true);
+check("lint: ghost doc", contains(joined, "#doc.ghost matches no"), true);
+check("lint: documented fn clean", contains(joined, "function `shout`"), false);
+check("lint: no version warning", contains(joined, "no #meta.version"), false);
+let p = Docd.docs_save("/tmp/_tb_docs_test.md");
+check("docs_save path", p, "/tmp/_tb_docs_test.md");
