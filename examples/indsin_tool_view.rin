@@ -1,0 +1,16 @@
+<!-- ToolView: بطاقة لأداة @Container.TB حيّة داخل indsin — رموز بأنواعها · دوال · C++ · روابط · قوالب · اختبارات.
+     tick={n} خلية تُغيَّر بعد أي تعديل ليُعاد الرسم. الأداة في ملفها لأن كتلة @Container.TB يجب أن تكون أول عبارة.
+     rin indsin examples/indsin_tool_view.rin     (من جذر المشروع) -->
+<warp n={0} />
+<Rin>
+@import "examples/piano/tb_demo/shop_tool.rin";
+fun bump() { Shop.set_token("tax", Shop.get_token("tax") + 0.05); n = n + 1; }
+fun flip() { Shop.set_token("debug", Shop.get_token("debug") == false); n = n + 1; }
+</Rin>
+<Column#root padding=16 gap=12>
+  <ToolView name="Shop" tick={n} />
+  <Row#acts gap=8>
+    <Button#b1 onTap={bump()}>tax +0.05</Button>
+    <Button#b2 onTap={flip()}>debug</Button>
+  </Row>
+</Column>
