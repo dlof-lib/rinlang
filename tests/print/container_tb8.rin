@@ -1,0 +1,49 @@
+// tests/print/container_tb8.rin — #type: "" نص · () رقم · [] مصفوفة · {} خريطة · bool · any
+@Container.TB(
+    #token.title = "Hi";
+    #token.count = 3;
+    #token.tags = ["a"];
+    #token.opts = {"x": 1};
+    #token.loud = false;
+    #token.free = 1;
+    #type.title = "";
+    #type.count = ();
+    #type.tags = [];
+    #type.opts = {};
+    #type.loud = bool;
+    #type.free = any;
+    @make.Typed
+)
+
+fun check(name, got, want) {
+    if (got == want) { print "OK   " + name; } else { print "FAIL " + name + " got=" + got + " want=" + want; }
+}
+check("token_type text", Typed.token_type("title"), "text");
+check("token_type number", Typed.token_type("count"), "number");
+check("token_type array", Typed.token_type("tags"), "array");
+check("token_type map", Typed.token_type("opts"), "map");
+check("token_type bool", Typed.token_type("loud"), "bool");
+check("token_type any", Typed.token_type("free"), "any");
+check("set text ok", Typed.set_token("title", "Yo"), true);
+check("set text rejects number", Typed.set_token("title", 5), false);
+check("title unchanged after reject", Typed.get_token("title"), "Yo");
+check("set number ok", Typed.set_token("count", 10), true);
+check("set number rejects text", Typed.set_token("count", "10"), false);
+check("set array ok", Typed.set_token("tags", ["x", "y"]), true);
+check("set array rejects map", Typed.set_token("tags", {"a": 1}), false);
+check("set bool rejects text", Typed.set_token("loud", "true"), false);
+check("set any accepts anything", Typed.set_token("free", "now text"), true);
+let bad = Typed.with_tokens({"title": 7, "count": 4, "nope": 1});
+check("with_tokens bad list", join(bad, ","), "title,nope");
+check("with_tokens applied good", Typed.get_token("count"), 4);
+let r = Typed.load_tokens_json("{\"title\": 9, \"count\": 5, \"zzz\": 1}");
+check("load rejected", join(r["rejected"], ","), "title");
+check("load unknown", join(r["unknown"], ","), "zzz");
+check("load accepted", Typed.get_token("count"), 5);
+check("validate clean", len(Typed.validate()), 0);
+Typed.title = 123;
+check("validate catches direct assign", len(Typed.validate()), 1);
+Typed.set_token("title", "ok");
+Typed.title = "ok";
+check("types in describe", Typed.describe()["types"]["count"], "number");
+check("docs show type", contains(Typed.docs(), "`count: number` = 5"), true);
