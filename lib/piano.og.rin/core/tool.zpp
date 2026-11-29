@@ -1,0 +1,306 @@
+// piano — الجزء 14: رسم أدوات @Container.TB (بطاقة وخريطة روابط وطباعة نصّية)
+//
+// يقرأ ناتج `Tool.describe()` (خريطة عادية) — لا يعتمد على المفسّر ولا على @Container.TB نفسه، فيرسم أي خريطة بالشكل ذاته.
+//
+//   @import "piano";
+//   let c = pn_tool_scene([Greeter.describe()], 460, {"theme": "dark"});     // لوحة جاهزة بطاقة لكل أداة
+//   pn_save(c, "tool.svg");
+//   pn_tool_print(Greeter.describe(), {});                                    // شجرة نصّية في الطرفية
+//   <Image src={Greeter.draw_uri(380, "dark")} width=380 />                  // داخل indsin (الأداة تولّد draw_uri بنفسها)
+//
+// الدوال:
+//   pn_tool(parent, x, y, w, d, o)       ← بطاقة الأداة؛ يُرجع group فيه _h = الارتفاع المستعمل
+//   pn_tool_graph(parent, x, y, w, d, o) ← خريطة روابط: الأداة في الوسط، يسارها ما تستورده/تربطه، ويمينها ما تصدّره
+//   pn_tool_scene(descs, w, o)           ← لوحة جديدة (o.graph=true تضيف خريطة الروابط تحت كل بطاقة)
+//   pn_tool_uri(descs, w, theme, o) · pn_tool_save(descs, path, o)
+//   pn_tool_text(d, o) · pn_tool_print(descs, o)
+// خيارات (كلها اختيارية): theme · title · color · size(13) · pad(16) · gap(14) · margin(12) · maxTokens(12) · maxCpp(8) · graph(false)
+
+fun pn_tl_list(descs) {
+    if (descs == nil) { return []; }
+    if (type(descs) == "map") { return [descs]; }
+    return descs;
+}
+fun pn_tl_type(d, name, v) {
+    let t = "any";
+    if (d["types"] != nil and d["types"][name] != nil) { t = d["types"][name]; }
+    if (t == "any") {
+        let k = type(v);
+        if (k == "bool") { return "bool"; }
+        return k;
+    }
+    if (t == "text") { return "string"; }
+    return t;
+}
+fun pn_tl_key(d, k) {
+    if (d[k] == nil) { return []; }
+    return d[k];
+}
+// صفوف البطاقة: {k: "head"|"kv"|"line", a, b, c, col}
+fun pn_tl_rows(d, o) {
+    let rows = [];
+    let fs = pn_opt(o, "size", 13);
+    let tok = d["tokens"];
+    if (tok == nil) { tok = {}; }
+    let names = keys(tok);
+    if (len(names) > 0) {
+        push(rows, {"k": "head", "a": "tokens", "b": str(len(names))});
+        let maxT = pn_opt(o, "maxTokens", 12);
+        let i = 0;
+        while (i < len(names) and i < maxT) {
+            push(rows, {"k": "kv", "a": names[i], "b": tok[names[i]], "c": pn_tl_type(d, names[i], tok[names[i]])});
+            i = i + 1;
+        }
+        if (len(names) > maxT) { push(rows, {"k": "line", "a": "… +" + str(len(names) - maxT) + " tokens", "col": "muted"}); }
+    }
+    let rf = pn_tl_key(d, "rin_functions");
+    let cpp = d["cpp_functions"];
+    if (cpp == nil) { cpp = {}; }
+    let cn = keys(cpp);
+    if (len(rf) > 0 or len(cn) > 0) { push(rows, {"k": "head", "a": "functions", "b": str(len(rf) + len(cn))}); }
+    if (len(rf) > 0) { push(rows, {"k": "line", "a": "ƒ  " + join(rf, "()  ") + "()", "col": "c0"}); }
+    let maxC = pn_opt(o, "maxCpp", 8);
+    let j = 0;
+    while (j < len(cn) and j < maxC) {
+        push(rows, {"k": "line", "a": "C++  " + cn[j] + "  " + cpp[cn[j]], "col": "c3", "mono": true});
+        j = j + 1;
+    }
+    if (len(cn) > maxC) { push(rows, {"k": "line", "a": "… +" + str(len(cn) - maxC) + " C++", "col": "muted"}); }
+    let lk = pn_tl_key(d, "links");
+    if (len(lk) > 0) {
+        push(rows, {"k": "head", "a": "links", "b": str(len(lk))});
+        let l = 0;
+        while (l < len(lk)) {
+            let e = lk[l];
+            let t = e["target"];
+            if (e["file"] != nil and e["file"] != "") { t = "file " + e["file"]; }
+            if (e["id"] != nil and e["id"] != "") { t = "id " + e["id"]; }
+            let extra = "";
+            if (e["readonly"] == true) { extra = extra + "  readonly"; }
+            if (e["only"] != nil and len(e["only"]) > 0) { extra = extra + "  only " + join(e["only"], ","); }
+            if (e["except"] != nil and len(e["except"]) > 0) { extra = extra + "  except " + join(e["except"], ","); }
+            if (e["prefix"] != nil and e["prefix"] != "") { extra = extra + "  prefix " + e["prefix"]; }
+            push(rows, {"k": "line", "a": "⇄  " + t + extra, "col": "c1"});
+            l = l + 1;
+        }
+    }
+    let tp = d["templates"];
+    if (tp != nil and len(keys(tp)) > 0) { push(rows, {"k": "line", "a": "tmpl  " + join(keys(tp), "  ·  "), "col": "c5"}); }
+    let im = pn_tl_key(d, "imports");
+    if (len(im) > 0) { push(rows, {"k": "line", "a": "files  " + join(im, "  ·  "), "col": "muted"}); }
+    let lb = pn_tl_key(d, "libs");
+    if (len(lb) > 0) { push(rows, {"k": "line", "a": "libs  " + join(lb, "  ·  "), "col": "muted"}); }
+    let ts = pn_tl_key(d, "tests");
+    let bn = pn_tl_key(d, "bench");
+    if (len(ts) > 0 or len(bn) > 0) { push(rows, {"k": "line", "a": "tests " + str(len(ts)) + "   bench " + str(len(bn)), "col": "c2"}); }
+    if (len(rows) == 0) { push(rows, {"k": "line", "a": "(أداة فارغة)", "col": "muted"}); }
+    return rows;
+}
+fun pn_tl_col(parent, name) {
+    if (name == "muted") { return pn_muted(parent); }
+    if (name == "c0") { return pn_color(parent, 0); }
+    if (name == "c1") { return pn_color(parent, 1); }
+    if (name == "c2") { return pn_color(parent, 2); }
+    if (name == "c3") { return pn_color(parent, 3); }
+    if (name == "c5") { return pn_color(parent, 5); }
+    return pn_ink(parent);
+}
+fun pn_tool(parent, x, y, w, d, o) {
+    o = pn_o(o);
+    let fs = pn_opt(o, "size", 13);
+    let pad = pn_opt(o, "pad", 16);
+    let rowh = fs * 2;
+    let cw = fs * 0.58;
+    let accent = pn_opt(o, "color", pn_accent(parent));
+    let rows = pn_tl_rows(d, o);
+    let g = pn_group(parent, pn_gcommon(o));
+    let h = 62 + len(rows) * rowh + 12;
+    pn_rrect(g, x, y, w, h, 14, {"fill": pn_surface(parent), "stroke": pn_gridc(parent), "sw": 1, "shadow": pn_opt(o, "elevate", false)});
+    pn_rect(g, x, y + 14, 4, 24, {"fill": accent, "rx": 2});
+    pn_text(g, x + pad, y + 31, pn_opt(o, "title", d["name"]), {"size": fs + 3, "weight": 700});
+    let ver = "";
+    if (d["meta"] != nil and d["meta"]["version"] != nil) { ver = "v" + str(d["meta"]["version"]); }
+    if (ver != "") { pn_badge(g, x + w - pad - (utf8Len(ver) * fs * 0.56 + 20) / 2, y + 27, ver, {"color": accent, "size": fs - 2}); }
+    let sub = "";
+    if (d["docs"] != nil and d["docs"]["tool"] != nil) { sub = d["docs"]["tool"]; }
+    if (sub == "" and d["meta"] != nil and d["meta"]["description"] != nil) { sub = d["meta"]["description"]; }
+    if (sub != "") { pn_text(g, x + pad, y + 50, pn_ct_clip(sub, floor((w - pad * 2) / cw)), {"size": fs - 2, "fill": pn_muted(parent)}); }
+    let cy = y + 62;
+    pn_divider(g, x + pad, cy - 4, x + w - pad, {});
+    let kw = w * 0.30;
+    let i = 0;
+    while (i < len(rows)) {
+        let r = rows[i];
+        let by = cy + i * rowh + rowh * 0.68;
+        if (r["k"] == "head") {
+            pn_text(g, x + pad, by, r["a"], {"size": fs - 1, "weight": 700, "fill": accent});
+            pn_text(g, x + w - pad, by, r["b"], {"size": fs - 2, "anchor": "end", "fill": pn_muted(parent)});
+        } else if (r["k"] == "kv") {
+            pn_text(g, x + pad, by, pn_ct_clip(r["a"], floor((kw - 8) / cw)), {"size": fs, "fill": pn_muted(parent), "weight": 600});
+            pn_text(g, x + pad + kw, by, pn_ct_fmt(r["b"], floor((w - pad * 2 - kw - 64) / cw)), {"size": fs, "family": "ui-monospace, Menlo, Consolas, monospace"});
+            pn_text(g, x + w - pad, by, r["c"], {"size": fs - 3, "anchor": "end", "fill": pn_ct_tcolor(parent, r["c"])});
+        } else {
+            let o2 = {"size": fs - 1, "fill": pn_tl_col(parent, r["col"])};
+            if (r["mono"] == true) { o2["family"] = "ui-monospace, Menlo, Consolas, monospace"; }
+            pn_text(g, x + pad, by, pn_ct_clip(r["a"], floor((w - pad * 2) / cw)), o2);
+        }
+        i = i + 1;
+    }
+    g["_h"] = h;
+    return g;
+}
+// خريطة روابط: يسار = ما يدخل الأداة (روابط/ملفات/مكتبات)، وسط = الأداة، يمين = ما تخرجه (C++/قوالب/اختبارات)
+fun pn_tool_graph(parent, x, y, w, d, o) {
+    o = pn_o(o);
+    let fs = pn_opt(o, "size", 13);
+    let accent = pn_opt(o, "color", pn_accent(parent));
+    let left = [];
+    let lk = pn_tl_key(d, "links");
+    let i = 0;
+    while (i < len(lk)) {
+        let t = lk[i]["target"];
+        if (lk[i]["file"] != nil and lk[i]["file"] != "") { t = lk[i]["file"]; }
+        if (lk[i]["id"] != nil and lk[i]["id"] != "") { t = "id:" + lk[i]["id"]; }
+        push(left, {"t": pn_ct_clip(t, 16), "ro": lk[i]["readonly"] == true});
+        i = i + 1;
+    }
+    let im = pn_tl_key(d, "imports");
+    i = 0;
+    while (i < len(im)) { push(left, {"t": pn_ct_clip(im[i], 16), "ro": false}); i = i + 1; }
+    let lb = pn_tl_key(d, "libs");
+    i = 0;
+    while (i < len(lb)) { push(left, {"t": "@" + pn_ct_clip(lb[i], 15), "ro": false}); i = i + 1; }
+    let right = [];
+    let cpp = d["cpp_functions"];
+    if (cpp != nil and len(keys(cpp)) > 0) { push(right, "C++ × " + str(len(keys(cpp)))); }
+    let tp = d["templates"];
+    if (tp != nil and len(keys(tp)) > 0) { push(right, "tmpl × " + str(len(keys(tp)))); }
+    if (len(pn_tl_key(d, "tests")) > 0) { push(right, "tests × " + str(len(pn_tl_key(d, "tests")))); }
+    if (len(pn_tl_key(d, "bench")) > 0) { push(right, "bench × " + str(len(pn_tl_key(d, "bench")))); }
+    let tk = d["tokens"];
+    if (tk == nil) { tk = {}; }
+    if (len(keys(tk)) > 0) { push(right, "tokens × " + str(len(keys(tk)))); }
+    let n = len(left);
+    if (len(right) > n) { n = len(right); }
+    if (n < 1) { n = 1; }
+    let bh = 34;
+    let gap = 12;
+    let h = n * (bh + gap) - gap + 24;
+    let bw = (w - 40) * 0.30;
+    let g = pn_group(parent, pn_gcommon(o));
+    pn_rrect(g, x, y, w, h, 14, {"fill": pn_surface(parent), "stroke": pn_gridc(parent), "sw": 1});
+    let cx = x + (w - bw) / 2;
+    let cyc = y + h / 2;
+    let ch = bh + 16;
+    pn_box(g, cx, cyc - ch / 2, bw, ch, pn_ct_clip(d["name"], 14), {"color": accent, "size": fs + 1});
+    let ly = y + 12 + (h - 24 - (len(left) * (bh + gap) - gap)) / 2;
+    i = 0;
+    while (i < len(left)) {
+        let by = ly + i * (bh + gap);
+        let col = pn_color(parent, 1);
+        if (left[i]["ro"]) { col = pn_color(parent, 3); }
+        pn_box(g, x + 14, by, bw, bh, left[i]["t"], {"color": col, "size": fs - 1});
+        pn_connect(g, x + 14 + bw, by + bh / 2, cx, cyc, {"stroke": col, "sw": 1.6, "head": 8});
+        i = i + 1;
+    }
+    let ry = y + 12 + (h - 24 - (len(right) * (bh + gap) - gap)) / 2;
+    i = 0;
+    while (i < len(right)) {
+        let by = ry + i * (bh + gap);
+        let col = pn_color(parent, 2 + i % 4);
+        pn_box(g, x + w - 14 - bw, by, bw, bh, right[i], {"color": col, "size": fs - 1});
+        pn_connect(g, cx + bw, cyc, x + w - 14 - bw, by + bh / 2, {"stroke": col, "sw": 1.6, "head": 8});
+        i = i + 1;
+    }
+    if (len(left) == 0) { pn_text(g, x + 14 + bw / 2, cyc + 4, "(لا مدخلات)", {"size": fs - 2, "anchor": "middle", "fill": pn_muted(parent)}); }
+    g["_h"] = h;
+    return g;
+}
+fun pn_tool_scene(descs, w, o) {
+    o = pn_o(o);
+    let list = pn_tl_list(descs);
+    let gap = pn_opt(o, "gap", 14);
+    let margin = pn_opt(o, "margin", 12);
+    let c = pn_canvas(w + margin * 2, 10);
+    pn_theme(c, pn_opt(o, "theme", "dark"));
+    pn_title(c, pn_opt(o, "title", "tools"));
+    let oc = pn_clone(o);
+    oc["title"] = nil;
+    let y = margin;
+    let i = 0;
+    while (i < len(list)) {
+        let g = pn_tool(c, margin, y, w, list[i], oc);
+        y = y + g["_h"] + gap;
+        if (pn_opt(o, "graph", false)) {
+            let gg = pn_tool_graph(c, margin, y, w, list[i], oc);
+            y = y + gg["_h"] + gap;
+        }
+        i = i + 1;
+    }
+    if (len(list) == 0) {
+        pn_text(c, margin + 8, margin + 24, "(لا أدوات)", {"size": 14, "fill": pn_muted(c)});
+        y = margin + 40 + gap;
+    }
+    pn_size(c, w + margin * 2, y - gap + margin);
+    return c;
+}
+fun pn_tool_uri(descs, w, theme, o) {
+    let o2 = pn_clone(pn_o(o));
+    o2["theme"] = theme;
+    return pn_data_uri(pn_tool_scene(descs, w, o2));
+}
+fun pn_tool_save(descs, path, o) {
+    let w = pn_opt(pn_o(o), "width", 460);
+    return pn_save(pn_tool_scene(descs, w, o), path);
+}
+// شجرة نصّية للطرفية
+fun pn_tool_text(d, o) {
+    o = pn_o(o);
+    let lines = [];
+    let ver = "";
+    if (d["meta"] != nil and d["meta"]["version"] != nil) { ver = "  v" + str(d["meta"]["version"]); }
+    push(lines, "┌ " + d["name"] + ver);
+    if (d["docs"] != nil and d["docs"]["tool"] != nil) { push(lines, "│ " + d["docs"]["tool"]); }
+    let tok = d["tokens"];
+    if (tok == nil) { tok = {}; }
+    let names = keys(tok);
+    let i = 0;
+    while (i < len(names)) {
+        push(lines, "├ token  " + pn_ct_pad(names[i], 14) + pn_ct_pad(pn_ct_fmt(tok[names[i]], 28), 30) + pn_tl_type(d, names[i], tok[names[i]]));
+        i = i + 1;
+    }
+    let rf = pn_tl_key(d, "rin_functions");
+    i = 0;
+    while (i < len(rf)) { push(lines, "├ ƒ      " + rf[i] + "()"); i = i + 1; }
+    let cpp = d["cpp_functions"];
+    if (cpp == nil) { cpp = {}; }
+    let cn = keys(cpp);
+    i = 0;
+    while (i < len(cn)) { push(lines, "├ C++    " + pn_ct_pad(cn[i], 14) + cpp[cn[i]]); i = i + 1; }
+    let lk = pn_tl_key(d, "links");
+    i = 0;
+    while (i < len(lk)) {
+        let t = lk[i]["target"];
+        if (lk[i]["file"] != nil and lk[i]["file"] != "") { t = "file " + lk[i]["file"]; }
+        if (lk[i]["id"] != nil and lk[i]["id"] != "") { t = "id " + lk[i]["id"]; }
+        let ro = "";
+        if (lk[i]["readonly"] == true) { ro = "  (readonly)"; }
+        push(lines, "├ link   " + t + ro);
+        i = i + 1;
+    }
+    let tp = d["templates"];
+    if (tp != nil and len(keys(tp)) > 0) { push(lines, "├ tmpl   " + join(keys(tp), ", ")); }
+    push(lines, "└ tests " + str(len(pn_tl_key(d, "tests"))) + "  bench " + str(len(pn_tl_key(d, "bench"))));
+    return join(lines, "\n");
+}
+fun pn_tool_print(descs, o) {
+    o = pn_o(o);
+    let list = pn_tl_list(descs);
+    let parts = [];
+    let i = 0;
+    while (i < len(list)) { push(parts, pn_tool_text(list[i], o)); i = i + 1; }
+    let out = join(parts, "\n");
+    print out;
+    if (pn_opt(o, "svg", false)) { pn_print(pn_tool_scene(list, pn_opt(o, "width", 460), o)); }
+    return out;
+}
