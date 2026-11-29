@@ -1,0 +1,30 @@
+grad = \e[38;2;255;0;0ma\e[38;2;128;0;128mb\e[38;2;0;0;255mc\e[0m
+grad1 = \e[38;2;255;0;0ma\e[38;2;170;0;85mb \e[38;2;0;0;255mc\e[0m|\e[48;2;255;255;255ma\e[48;2;0;0;0mb\e[0m
+rainbow = \e[38;2;255;38;38ma\e[38;2;110;255;38mb\e[38;2;38;183;255mc\e[38;2;255;38;255md\e[0m
+wrap = one two\nthree\nfour
+wrapLong = abcd\nefgh\nij
+indent =    a\n   b|>>x
+trunc = [abcd\u{2026}][abc][abcde~]
+truncAr = \u{645}\u{631}\u{62D}\u{2026}
+digAr = \u{662}\u{660}\u{662}\u{666}-\u{661}\u{661}-\u{662}\u{669}|\u{6F1}\u{6F2}\u{6F3}|1234
+digSep = 1,234,567|999|\u{661},\u{662}\u{663}\u{664},\u{665}\u{666}\u{667}.\u{668}\u{669}\u{661}|12,345,678 and 4,321
+strike = a\u{336}b\u{336} c\u{336}
+fullw = \u{FF21}\u{FF42}\u{3000}\u{FF11}\u{FF01}
+rev = cba|\u{645}\u{627}\u{644}\u{64E}\u{633}\u{64E}
+quote = \u{201C}hi\u{201D}
+badnew = G{nope|x}|W{x:y}|#{zzz|1}|#{1}|T{a:b}|I{9
+aa bb
+cc dd
+ee ff
+---
+  a
+
+  b
+\e[38;2;255;0;0ma\e[38;2;0;0;255mb\e[0m
+\e[38;2;255;38;38ma\e[38;2;38;255;147mb\e[38;2;255;38;255mc\e[0m
+Year ٢٠٢٦ ۱۲ 123.56 1,234,567 12'345.6789
+abcd… short \e[31mabc\e[0m…
+cba Ｈｉ true false false
+abcd ab
+[97, 128512, 1576] 0
+14 29
