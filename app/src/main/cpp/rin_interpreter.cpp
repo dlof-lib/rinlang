@@ -8196,6 +8196,7 @@ for(auto& kv:maskParents) if(maskResolve4(kv.second)==parent && !maskResolve4(kv
     registerNativesServices(); // Services.bind/singleton/instance/alias/get/make/call/extend/tag... (rin_container_services.cpp، docs/container_services.md)
     registerNativesExtra12(); // fileSync/fileLock/fileRename/fileSize/findByRange (rin_extra_natives12.cpp، docs/FILEDB.md)
     registerNativesExtra14(); // دعم صيغ اللغة الجديدة
+    registerNativesEscape(); // unescape/escape/ansi/charByName/uchr/... (rin_extra_natives15.cpp، docs/ESCAPES.md)
     registerNativesExtra11(); // مفهوم algo: algo* (rin_extra_natives11.cpp، docs/ALGO.md)
     registerNativesPrintLayout(); // __pfx/layoutText/fmtNumber/showSpaces (rin_print_layout.cpp، docs/print-layout.md)
     registerNativesLock(); // main.lock: خزنة الأسرار المشفّرة (rin_lock.cpp، docs/main-lock.md)
@@ -15676,6 +15677,7 @@ void Interpreter::dialogAction(const std::shared_ptr<LiveActionStmt>& s, const E
 #include "rin_extra_natives9.cpp" // مفهوم number (docs/NUMBER.md)
 #include "rin_extra_natives10.cpp" // مفهوم linalg (docs/LINALG.md)
 #include "rin_extra_natives14.cpp" // صيغ اللغة: a[i:j]
+#include "rin_extra_natives15.cpp" // رموز الهروب والأحرف: unescape/escape/ansi/charByName/uchr (docs/ESCAPES.md)
 #include "rin_extra_natives11.cpp" // مفهوم algo (docs/ALGO.md)
 #include "rin_extra_natives12.cpp" // ملفات وقواعد بيانات: fileSync/fileLock/fileRename/fileSize/findByRange (docs/FILEDB.md)
 #include "rin_container_zip.cpp"
