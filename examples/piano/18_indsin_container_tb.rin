@@ -1,0 +1,33 @@
+<!-- piano داخل indsin: بطاقة أداة @Container.TB حيّة تتحدّث عند تعديل الرموز
+     rin indsin examples/piano/18_indsin_container_tb.rin   (من جذر المشروع) -->
+<warp theme={"dark"} />
+<warp view={"card"} />
+<warp art={""} />
+<warp n={0} />
+<Rin>
+@import "examples/piano/tb_demo/shop_tool.rin";   // الأداة في ملفها (كتلة TB يجب أن تكون أول عبارة، وindsin يسبق الكود بأسطر)
+@import "piano";
+
+fun refresh() {
+    if (view == "graph") { art = Shop.draw_graph_uri(340, theme); }
+    else { art = Shop.draw_uri(340, theme); }
+}
+fun bumpTax() { Shop.set_token("tax", Shop.get_token("tax") + 0.05); n = n + 1; refresh(); }
+fun toggleDebug() { Shop.set_token("debug", Shop.get_token("debug") == false); n = n + 1; refresh(); }
+fun setView(v) { view = v; refresh(); }
+fun setTheme(t) { theme = t; refresh(); }
+refresh();
+</Rin>
+<Column#root padding=16 gap=12>
+  <Text#heading text="أداة Container.TB" size="title" />
+  <ToolView#tv name="Shop" tick={n} />
+  <Card#card padding=8><Image#art src={art} width=340 /></Card>
+  <Wrap#actions gap=8>
+    <Button#b0 onTap={bumpTax()}>tax +0.05</Button>
+    <Button#b1 onTap={toggleDebug()}>debug</Button>
+    <Button#b2 onTap={setView("card")}>بطاقة</Button>
+    <Button#b3 onTap={setView("graph")}>روابط</Button>
+    <Button#b4 onTap={setTheme("dark")}>dark</Button>
+    <Button#b5 onTap={setTheme("ocean")}>ocean</Button>
+  </Wrap>
+</Column>
