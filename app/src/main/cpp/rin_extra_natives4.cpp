@@ -21,6 +21,8 @@
 #include "rin_json.h"
 #include "clc/sha256.h"
 #include <algorithm>
+#include <deque>
+#include <functional>
 #include <chrono>
 #include <cstdint>
 #include <cmath>
@@ -1077,6 +1079,11 @@ static const char* kAbiHeader = R"RINABI(// rin_abi.h — ترويسة مساع�
 //
 //      من Rin:   let h = cpp.lib(src).handle;  print cpp.call(h, "sumAll", [1,2,3]).value;
 //
+//      مساعدات الوصول: args.size() · args.num_at(i) · args.str_at(i) · args.bool_at(i) · args.at(i)
+//
+//  نمط 3 (@Container.TB): دوال extern "C" بأنواع عادية (double/int/bool/const char*/std::string) تُجسَّر تلقائياً
+//      extern "C" const char* greet(const char* name, int times);   // Tool.greet("Rin", 2)
+//
 //  نمط 2 (الأسرع): دوال رقمية C عادية، كلها double أو كلها int64:
 //
 //      extern "C" double hyp(double a, double b) { return std::sqrt(a*a + b*b); }
@@ -1119,6 +1126,12 @@ struct Json {
         for (auto& kv : obj) if (kv.first == k) return &kv.second;
         return nullptr;
     }
+    // ---- وصول آمن لوسائط RIN_FN (args.n(0) ...) — يُرجع القيمة الافتراضية عند الغياب/اختلاف النوع ----
+    size_t size() const { return type == Arr ? arr.size() : type == Obj ? obj.size() : 0; }
+    const Json& at(size_t i) const { static const Json nil; return (type == Arr && i < arr.size()) ? arr[i] : nil; }
+    double num_at(size_t i, double d = 0) const { const Json& v = at(i); return v.type == Num ? v.num : v.type == Bool ? (v.b ? 1 : 0) : d; }
+    std::string str_at(size_t i, const std::string& d = "") const { const Json& v = at(i); return v.type == Str ? v.str : d; }
+    bool bool_at(size_t i, bool d = false) const { const Json& v = at(i); return v.type == Bool ? v.b : v.type == Num ? v.num != 0 : d; }
     double numOr(const std::string& k, double d) const { auto* p = get(k); return p && p->type == Num ? p->num : d; }
     std::string strOr(const std::string& k, const std::string& d) const { auto* p = get(k); return p && p->type == Str ? p->str : d; }
 
@@ -1366,8 +1379,35 @@ static Value compileSource(const std::string& src, const Value& opts, bool share
 }
 static std::map<int, void*>& libTable() { static std::map<int, void*> t; return t; }
 static int& libCounter() { static int c = 0; return c; }
-struct TbCppFn { std::string kind; int argc = 0; bool isInt = false; };
+struct TbCppFn { std::string kind; int argc = 0; bool isInt = false; std::string sym; std::string pcls; std::string sig; bool strict = false; };
+// ---- تصنيف أنواع C++ للجسر التلقائي: d=عشري i=صحيح b=منطقي s=نص v=void ?=غير مدعوم ----
+static std::string tbNorm(std::string t) {
+    std::string o;
+    for (size_t i = 0; i < t.size(); ) {
+        if (t.compare(i, 5, "const") == 0 && (i == 0 || !std::isalnum((unsigned char)t[i-1])) && (i + 5 >= t.size() || !std::isalnum((unsigned char)t[i+5]))) { i += 5; continue; }
+        if (t[i] == '&' || std::isspace((unsigned char)t[i])) { ++i; continue; }
+        o += t[i++];
+    }
+    return o;
+}
+static char tbClass(const std::string& raw, bool isParam) {
+    std::string t = tbNorm(raw);
+    if (t == "double" || t == "float") return 'd';
+    if (t == "int" || t == "long" || t == "longlong" || t == "int64_t" || t == "size_t" || t == "unsigned" || t == "unsignedint" ||
+        t == "unsignedlong" || t == "unsignedlonglong" || t == "int32_t" || t == "uint32_t" || t == "uint64_t") return 'i';
+    if (t == "bool") return 'b';
+    if (t == "void") return 'v';
+    if (t == "std::string") return 's';
+    if (t == "char*") return (isParam && raw.find("const") == std::string::npos) ? '?' : 's';
+    return '?';
+}
+static std::string tbTrim(const std::string& x) {
+    size_t b = x.find_first_not_of(" \t\r\n"), e = x.find_last_not_of(" \t\r\n");
+    return b == std::string::npos ? "" : x.substr(b, e - b + 1);
+}
+
 struct TbCppFile { std::string path, dir, src; std::map<std::string, TbCppFn> fns; int handle = 0; };
+static std::map<std::string, Value>& tbCppOptsMap() { static std::map<std::string, Value> t; return t; }
 static std::map<std::string, std::vector<TbCppFile>>& tbCpp() { static std::map<std::string, std::vector<TbCppFile>> t; return t; }
 #endif  // RIN_NATIVE_TOOLCHAIN
 
@@ -1912,6 +1952,191 @@ void Interpreter::registerNativesExtra4() {
         return M4({{"supported", B4(supported)}, {"allowed", B4(nativeAllowed())}, {"compiler", cc.empty() ? Value::nil() : S4(cc)},
                    {"abi", S4("json-v1")}});
     };
+
+    // __tbRender(text, vars, strict[, partials]) — محرّك tmpl:
+    //   {{x}} · {{a.b.0}} · {{x | upper | trim}} · {{x ?? "افتراضي"}} · \{{ حرفياً
+    //   {{#if c}}..{{else}}..{{/if}} · {{#unless c}}..{{/unless}} · {{#each list}}..{{this}} {{@index}} {{@key}} {{@first}} {{@last}}..{{else}}..{{/each}}
+    //   {{> name}} (شراكة من قوالب الأداة) · الشرط: path · !path · path == "txt" · path != 3
+    natives["__tbRender"] = [this](Args& a, int line) -> Value {
+        need("__tbRender", a, 3, 4, line);
+        std::string src = str(a[0], "__tbRender", line);
+        Value rootV = a[1];
+        bool strict = a[2].type == Value::Type::BOOL && a[2].boolean;
+        Value partials = a.size() > 3 ? a[3] : Value::nil();
+        auto trim = [](const std::string& x) { size_t b = x.find_first_not_of(" \t\r\n"), e = x.find_last_not_of(" \t\r\n"); return b == std::string::npos ? std::string() : x.substr(b, e - b + 1); };
+        auto lookupIn = [&](const Value& root, const std::string& path) -> const Value* {
+            const Value* cur = &root; size_t i = 0;
+            while (cur && i <= path.size()) {
+                size_t j = path.find('.', i); std::string seg = path.substr(i, j == std::string::npos ? std::string::npos : j - i);
+                if (seg.empty()) return nullptr;
+                if (cur->type == Value::Type::MAP) cur = o4get(*cur, seg);
+                else if (cur->type == Value::Type::ARRAY && cur->array && std::all_of(seg.begin(), seg.end(), ::isdigit)) {
+                    size_t k = std::stoul(seg); cur = k < cur->array->size() ? &(*cur->array)[k] : nullptr;
+                } else return nullptr;
+                if (j == std::string::npos) break;
+                i = j + 1;
+            }
+            return (cur && cur->type != Value::Type::NIL) ? cur : nullptr;
+        };
+        auto u8len = [](const std::string& x) { size_t n = 0; for (unsigned char c : x) if ((c & 0xC0) != 0x80) ++n; return n; };
+        struct Frame { Value thisV, index, key, first, last; };
+        std::deque<Frame> frames;
+        auto resolve = [&](const std::string& path) -> const Value* {
+            if (!frames.empty()) {
+                const Frame& f = frames.back();
+                if (path == "this") return &f.thisV;
+                if (path.rfind("this.", 0) == 0) return lookupIn(f.thisV, path.substr(5));
+                if (path == "@index") return &f.index; if (path == "@key") return &f.key;
+                if (path == "@first") return &f.first; if (path == "@last") return &f.last;
+                if (f.thisV.type == Value::Type::MAP) if (const Value* p = lookupIn(f.thisV, path)) return p;
+            }
+            return lookupIn(rootV, path);
+        };
+        auto valStr = [&](const Value* v) { return !v ? std::string("nil") : v->type == Value::Type::STRING ? v->str : v->toDisplayString(); };
+        auto truthy = [&](const Value* v) {
+            if (!v) return false;
+            switch (v->type) {
+                case Value::Type::BOOL: return v->boolean;
+                case Value::Type::NUMBER: return v->number != 0;
+                case Value::Type::STRING: return !v->str.empty();
+                case Value::Type::ARRAY: return v->array && !v->array->empty();
+                case Value::Type::MAP: return v->map && !v->map->empty();
+                default: return false;
+            }
+        };
+        auto cond = [&](std::string arg) -> bool {
+            arg = trim(arg); bool neg = false;
+            if (!arg.empty() && arg[0] == '!' && arg.compare(0, 2, "!=") != 0) { neg = true; arg = trim(arg.substr(1)); }
+            bool r;
+            size_t pe = arg.find("=="), pn = arg.find("!=");
+            if (pe != std::string::npos || pn != std::string::npos) {
+                bool isEq = pe != std::string::npos && (pn == std::string::npos || pe < pn);
+                size_t p = isEq ? pe : pn;
+                std::string lhs = trim(arg.substr(0, p)), rhs = trim(arg.substr(p + 2)), rv;
+                if (rhs.size() >= 2 && (rhs.front() == '"' || rhs.front() == '\'') && rhs.back() == rhs.front()) rv = rhs.substr(1, rhs.size() - 2);
+                else if (rhs == "true" || rhs == "false" || rhs == "nil" || (!rhs.empty() && (std::isdigit((unsigned char)rhs[0]) || rhs[0] == '-'))) rv = rhs;
+                else rv = valStr(resolve(rhs));
+                std::string lv = valStr(resolve(lhs));
+                if (const Value* lp = resolve(lhs); lp && lp->type == Value::Type::NUMBER && !rv.empty() && (std::isdigit((unsigned char)rv[0]) || rv[0] == '-')) {
+                    try { r = (lp->number == std::stod(rv)) == isEq; } catch (...) { r = (lv == rv) == isEq; }
+                } else r = (lv == rv) == isEq;
+            } else r = truthy(resolve(arg));
+            return neg ? !r : r;
+        };
+        // ---- شجرة العقد ----
+        struct TN { enum K { TEXT, VAR, IF, UNLESS, EACH, PARTIAL } k = TEXT; std::string s; std::vector<TN> body, elseBody; };
+        size_t pos = 0;
+        std::function<std::vector<TN>(const std::string&, bool&)> parseNodes = [&](const std::string& closer, bool& sawElse) -> std::vector<TN> {
+            std::vector<TN> out; std::string text;
+            auto flush = [&]() { if (!text.empty()) { TN t; t.k = TN::TEXT; t.s = text; out.push_back(t); text.clear(); } };
+            while (pos < src.size()) {
+                if (src[pos] == '\\' && src.compare(pos + 1, 2, "{{") == 0) { text += "{{"; pos += 3; continue; }
+                if (src.compare(pos, 2, "{{") != 0) { text += src[pos++]; continue; }
+                size_t end = src.find("}}", pos + 2);
+                if (end == std::string::npos) { text += src.substr(pos); pos = src.size(); break; }
+                std::string tag = trim(src.substr(pos + 2, end - pos - 2));
+                bool block = !tag.empty() && (tag[0] == '#' || tag[0] == '/' || tag == "else");
+                size_t after = end + 2;
+                if (block) {   // سطر قائم بذاته: احذف المسافات قبله والسطر الجديد بعده
+                    size_t nl = pos == 0 ? std::string::npos : src.rfind('\n', pos - 1);
+                    size_t lineStart = nl == std::string::npos ? 0 : nl + 1;
+                    bool lead = src.find_first_not_of(" \t", lineStart) == pos;   // لا شيء قبل الوسم في سطره سوى مسافات
+                    size_t k = after; while (k < src.size() && (src[k] == ' ' || src[k] == '\t')) ++k;
+                    bool trail = k >= src.size() || src[k] == '\n' || (src[k] == '\r' && k + 1 < src.size() && src[k + 1] == '\n');
+                    if (lead && trail) {
+                        while (!text.empty() && (text.back() == ' ' || text.back() == '\t')) text.pop_back();
+                        if (k < src.size()) after = src[k] == '\r' ? k + 2 : k + 1; else after = k;
+                    }
+                }
+                if (tag == "else") { flush(); sawElse = true; pos = after; return out; }
+                if (!tag.empty() && tag[0] == '/') {
+                    flush(); pos = after;
+                    if (trim(tag.substr(1)) != closer) throw diagErr(diag::Code::E0035_RuntimeError, line, "قالب: {{" + tag + "}} لا يطابق {{#" + (closer.empty() ? "?" : closer) + "}}");
+                    return out;
+                }
+                if (!tag.empty() && tag[0] == '#') {
+                    flush(); pos = after;
+                    size_t sp = tag.find_first_of(" \t"); std::string kw = tag.substr(1, sp == std::string::npos ? std::string::npos : sp - 1), arg = sp == std::string::npos ? "" : trim(tag.substr(sp));
+                    TN n; n.s = arg;
+                    if (kw == "if") n.k = TN::IF; else if (kw == "unless") n.k = TN::UNLESS; else if (kw == "each") n.k = TN::EACH;
+                    else throw diagErr(diag::Code::E0035_RuntimeError, line, "قالب: كتلة غير معروفة {{#" + kw + "}} (المتاح: if unless each)");
+                    bool se = false; n.body = parseNodes(kw, se);
+                    if (se) { bool se2 = false; n.elseBody = parseNodes(kw, se2); }
+                    out.push_back(n); continue;
+                }
+                if (tag[0] == '>') { flush(); TN n; n.k = TN::PARTIAL; n.s = trim(tag.substr(1)); out.push_back(n); pos = after; continue; }
+                flush(); TN n; n.k = TN::VAR; n.s = tag; out.push_back(n); pos = after;
+            }
+            flush();
+            if (!closer.empty()) throw diagErr(diag::Code::E0035_RuntimeError, line, "قالب: الكتلة {{#" + closer + "}} غير مغلقة (ينقص {{/" + closer + "}})");
+            return out;
+        };
+        std::function<void(const std::vector<TN>&, std::string&, int)> eval = [&](const std::vector<TN>& nodes, std::string& out, int depth) {
+            if (depth > 16) throw diagErr(diag::Code::E0035_RuntimeError, line, "قالب: عمق الشراكات/الكتل تجاوز 16 (تكرار ذاتي؟)");
+            for (const TN& n : nodes) {
+                switch (n.k) {
+                case TN::TEXT: out += n.s; break;
+                case TN::IF: eval(cond(n.s) ? n.body : n.elseBody, out, depth + 1); break;
+                case TN::UNLESS: eval(!cond(n.s) ? n.body : n.elseBody, out, depth + 1); break;
+                case TN::EACH: {
+                    const Value* lv = resolve(trim(n.s));
+                    Value listCopy = lv ? *lv : Value::nil();
+                    size_t count = listCopy.type == Value::Type::ARRAY && listCopy.array ? listCopy.array->size() : listCopy.type == Value::Type::MAP && listCopy.map ? listCopy.map->size() : 0;
+                    if (!count) { eval(n.elseBody, out, depth + 1); break; }
+                    for (size_t i = 0; i < count; ++i) {
+                        Frame f;
+                        if (listCopy.type == Value::Type::ARRAY) { f.thisV = (*listCopy.array)[i]; f.key = N4((double)i); }
+                        else { f.thisV = (*listCopy.map)[i].second; f.key = (*listCopy.map)[i].first; }
+                        f.index = N4((double)i); f.first = B4(i == 0); f.last = B4(i + 1 == count);
+                        frames.push_back(f); eval(n.body, out, depth + 1); frames.pop_back();
+                    }
+                    break; }
+                case TN::PARTIAL: {
+                    const Value* pv = partials.type == Value::Type::MAP ? o4get(partials, n.s) : nullptr;
+                    if (!pv || pv->type != Value::Type::STRING) throw diagErr(diag::Code::E0035_RuntimeError, line, "قالب: الشراكة {{> " + n.s + "}} غير موجودة (عرّف #template." + n.s + ")");
+                    std::string sub = pv->str; size_t savePos = pos; std::string saveSrc = src;
+                    src = sub; pos = 0; bool se = false;
+                    auto nodes2 = parseNodes("", se);
+                    src = saveSrc; pos = savePos;
+                    eval(nodes2, out, depth + 1);
+                    break; }
+                case TN::VAR: {
+                    std::string expr = n.s, dflt; bool hasDflt = false;
+                    if (size_t q = expr.find("??"); q != std::string::npos) {
+                        dflt = trim(expr.substr(q + 2)); expr = trim(expr.substr(0, q)); hasDflt = true;
+                        if (dflt.size() >= 2 && (dflt.front() == '"' || dflt.front() == '\'') && dflt.back() == dflt.front()) dflt = dflt.substr(1, dflt.size() - 2);
+                    }
+                    std::vector<std::string> filters;
+                    if (size_t bar = expr.find('|'); bar != std::string::npos) {
+                        std::string fs = expr.substr(bar + 1); expr = trim(expr.substr(0, bar));
+                        size_t k = 0; while (k <= fs.size()) { size_t m = fs.find('|', k); filters.push_back(trim(fs.substr(k, m == std::string::npos ? std::string::npos : m - k))); if (m == std::string::npos) break; k = m + 1; }
+                    }
+                    const Value* v = resolve(expr);
+                    std::string val;
+                    if (v) val = v->type == Value::Type::STRING ? v->str : v->toDisplayString();
+                    else if (hasDflt) val = dflt;
+                    else if (strict) throw diagErr(diag::Code::E0035_RuntimeError, line, "قالب: المتغيّر `" + expr + "` غير معرَّف (استعمل {{" + expr + " ?? \"افتراضي\"}})");
+                    else { out += "{{" + n.s + "}}"; break; }
+                    for (auto& f : filters) {
+                        if (f == "upper") { for (auto& c : val) if (c >= 'a' && c <= 'z') c = (char)(c - 32); }
+                        else if (f == "lower") { for (auto& c : val) if (c >= 'A' && c <= 'Z') c = (char)(c + 32); }
+                        else if (f == "trim") val = trim(val);
+                        else if (f == "title") { bool st = true; for (auto& c : val) { if (st && c >= 'a' && c <= 'z') c = (char)(c - 32); st = (c == ' '); } }
+                        else if (f == "len") val = std::to_string(u8len(val));
+                        else if (f == "bold") val = "**" + val + "**";
+                        else if (f == "code") val = "`" + val + "`";
+                        else if (f == "json") { val = "\"" + val + "\""; }
+                        else if (!f.empty()) throw diagErr(diag::Code::E0035_RuntimeError, line, "قالب: فلتر غير معروف `" + f + "` (المتاح: upper lower trim title len bold code json)");
+                    }
+                    out += val; break; }
+                }
+            }
+        };
+        bool se0 = false;
+        auto root = parseNodes("", se0);
+        std::string out; eval(root, out, 0);
+        return S4(out);
+    };
 #ifdef RIN_NATIVE_TOOLCHAIN
     auto offErr = []() { return M4({{"ok", B4(false)}, {"error", S4(kNativeOffMsg)}}); };
     natives["cpp.compile"] = [this, offErr](Args& a, int line) -> Value {
@@ -2061,7 +2286,104 @@ void Interpreter::registerNativesExtra4() {
     // ---- @Container.TB: ملفات C++ مستوردة بـ #import ./x.cpp (docs/CONTAINER_TB.md) ----
     // __tbCppLoad(tool, path): يقرأ الملف ويكتشف دوالّه المصدَّرة (RIN_FN(name) = JSON ABI · extern "C" رقمية)؛ لا يُترجَم هنا.
     // __tbCppCall(tool, name, args): يُترجَم الملف عند أول نداء (كاش بتجزئة المصدر) ثم يُنادى عبر cpp.call / cpp.callNum.
-    natives["__tbCppLoad"] = [this](Args& a, int line) -> Value {
+    // تسجيل مصدر C++ (ملف أو مضمَّن): اكتشاف الدوال + منع التصدير المكرَّر
+    auto tbRegister = [this](const std::string& tool, const std::string& raw, const std::string& src, const std::string& dir, int line) -> Value {
+        TbCppFile f; f.path = raw; f.src = src;
+        f.dir = dir;
+        const std::regex rf(R"(RIN_FN\s*\(\s*(\w+)\s*\))");
+        for (auto it = std::sregex_iterator(src.begin(), src.end(), rf); it != std::sregex_iterator(); ++it)
+            f.fns[(*it)[1]] = TbCppFn{"json", 0, false};
+        std::string wrappers;
+        // يسجّل دالة extern "C" بتوقيعها الكامل: رقمية موحّدة → callNum السريع؛ غير ذلك (نص/منطقي/مختلط/void) → غلاف JSON يُولَّد تلقائياً
+        auto addSig = [&](const std::string& ret, const std::string& nm, const std::string& plist) {
+            if (f.fns.count(nm)) return;
+            std::vector<std::string> ptypes;
+            std::string ps = tbTrim(plist);
+            if (!ps.empty() && ps != "void") {
+                std::string cur; int depth = 0;
+                for (char c : ps) {
+                    if (c == '<') ++depth; else if (c == '>') --depth;
+                    if (c == ',' && depth == 0) { ptypes.push_back(tbTrim(cur)); cur.clear(); } else cur += c;
+                }
+                ptypes.push_back(tbTrim(cur));
+            }
+            std::string cls; std::vector<std::string> ptxt;
+            for (auto& pt : ptypes) {
+                std::string ty = pt;
+                char c = tbClass(ty, true);
+                if (c == '?') {   // قد يكون «نوع اسم» — اقطع آخر معرّف
+                    size_t k = ty.find_last_of(" \t*&");
+                    if (k != std::string::npos) { std::string t2 = tbTrim(ty.substr(0, k + 1)); char c2 = tbClass(t2, true); if (c2 != '?') { c = c2; ty = t2; } }
+                }
+                if (c == '?' || c == 'v') return;   // نوع غير مدعوم → لا تُصدَّر (كما قبل)
+                cls += c; ptxt.push_back(ty);
+            }
+            char rc = tbClass(ret, false);
+            if (rc == '?') return;
+            std::string sigTxt = tbTrim(ret) + "(";
+            for (size_t i = 0; i < ptxt.size(); ++i) sigTxt += (i ? ", " : "") + tbTrim(ptxt[i]);
+            sigTxt += ")";
+            bool pure = (rc == 'd' || rc == 'i');
+            for (char c : cls) if (c != rc) pure = false;
+            if (pure) { TbCppFn fn{"num", (int)ptxt.size(), rc == 'i'}; fn.sig = sigTxt; f.fns[nm] = fn; return; }
+            std::string w = "RIN_FN(__tbw_" + nm + ") {\n    ";
+            std::string call = nm + "(";
+            for (size_t i = 0; i < ptxt.size(); ++i) {
+                std::string idx = std::to_string(i), T = tbTrim(ptxt[i]);
+                std::string base = tbNorm(T);
+                if (i) call += ", ";
+                switch (cls[i]) {
+                    case 'd': case 'i': call += "(" + (base == "longlong" ? std::string("long long") : base == "unsignedint" ? std::string("unsigned") : base == "unsignedlong" ? std::string("unsigned long") : base == "unsignedlonglong" ? std::string("unsigned long long") : base) + ")args.num_at(" + idx + ")"; break;
+                    case 'b': call += "args.bool_at(" + idx + ")"; break;
+                    default:  call += (base == "std::string") ? "args.str_at(" + idx + ")" : "args.str_at(" + idx + ").c_str()";
+                }
+            }
+            call += ")";
+            switch (rc) {
+                case 'v': w += call + ";\n    return rin::Json::null();\n"; break;
+                case 'b': w += "return rin::Json::boolean(" + call + ");\n"; break;
+                case 's': w += (tbNorm(ret) == "std::string") ? "return rin::Json::string(" + call + ");\n"
+                                                              : "const char* __r = " + call + ";\n    return __r ? rin::Json::string(__r) : rin::Json::null();\n"; break;
+                default:  w += "return rin::Json::number((double)" + call + ");\n";
+            }
+            w += "}\n";
+            wrappers += w;
+            TbCppFn fn{"json", (int)ptxt.size(), false}; fn.sym = "__tbw_" + nm; fn.pcls = cls; fn.sig = sigTxt; fn.strict = true;
+            f.fns[nm] = fn;
+        };
+        const std::string RET = R"RX((?:(?:const\s+)?(?:unsigned\s+)?(?:long\s+long|long|int64_t|int32_t|uint32_t|uint64_t|int|size_t|double|float|bool|void|std::string)\s+|(?:const\s+)?char\s*\*\s*))RX";
+        // extern "C" <ret> f(...)  — تصريح فردي
+        const std::regex ex("extern\\s+\"C\"\\s+(" + RET + ")(\\w+)\\s*\\(([^)]*)\\)");
+        for (auto it = std::sregex_iterator(src.begin(), src.end(), ex); it != std::sregex_iterator(); ++it)
+            addSig((*it)[1], (*it)[2], (*it)[3]);
+        // extern "C" { ... }  — كتلة: تُفحَص تصريحات المستوى الأول فقط (أجسام الدوال تُحجَب)
+        const std::regex blk(R"RX(extern\s+"C"\s*\{)RX");
+        const std::regex inner("(?:^|[^\\w])(" + RET + ")(\\w+)\\s*\\(([^)]*)\\)\\s*[{;]");
+        for (auto it = std::sregex_iterator(src.begin(), src.end(), blk); it != std::sregex_iterator(); ++it) {
+            size_t i = (size_t)(it->position() + it->length()), depth = 1;
+            std::string top;
+            for (; i < src.size() && depth > 0; ++i) {
+                char c = src[i];
+                if (c == '{') { if (depth == 1) top += '{'; ++depth; }
+                else if (c == '}') { --depth; if (depth == 1) top += '}'; }
+                else if (depth == 1) top += c;
+                else if (c == '\n') top += ' ';
+            }
+            for (auto jt = std::sregex_iterator(top.begin(), top.end(), inner); jt != std::sregex_iterator(); ++jt)
+                addSig((*jt)[1], (*jt)[2], (*jt)[3]);
+        }
+        if (!wrappers.empty()) f.src += "\n// ---- Container.TB: جسر تلقائي للدوال typed ----\n" + wrappers;
+        auto& vec = tbCpp()[tool];
+        vec.erase(std::remove_if(vec.begin(), vec.end(), [&](const TbCppFile& x) { return x.path == raw; }), vec.end());
+        for (auto& other : vec)
+            for (auto& kv : f.fns)
+                if (other.fns.count(kv.first))
+                    throw diagErr(diag::Code::E0035_RuntimeError, line, "@Container.TB: الدالة `" + kv.first + "` مصدَّرة من ملفين: " + other.path + " و " + raw);
+        ArrayData names; for (auto& kv : f.fns) names.push_back(S4(kv.first));
+        vec.push_back(std::move(f));
+        return M4({{"ok", B4(true)}, {"functions", A4(std::move(names))}});
+    };
+    natives["__tbCppLoad"] = [this, tbRegister](Args& a, int line) -> Value {
         need("__tbCppLoad", a, 2, 2, line);
         std::string tool = str(a[0], "__tbCppLoad", line), raw = str(a[1], "__tbCppLoad", line);
         std::string full = resolvePath(raw, line), src;
@@ -2075,24 +2397,41 @@ void Interpreter::registerNativesExtra4() {
         }
         if (!readWholeFile(full, src))
             throw diagErr(diag::Code::E0035_RuntimeError, line, "@Container.TB: ملف C++ غير موجود: " + raw);
-        TbCppFile f; f.path = raw; f.src = src;
-        size_t sl = full.find_last_of('/'); f.dir = sl == std::string::npos ? "." : full.substr(0, sl);
-        const std::regex rf(R"(RIN_FN\s*\(\s*(\w+)\s*\))");
-        for (auto it = std::sregex_iterator(src.begin(), src.end(), rf); it != std::sregex_iterator(); ++it)
-            f.fns[(*it)[1]] = TbCppFn{"json", 0, false};
-        const std::regex ex(R"RX(extern\s+"C"\s+(double|float|int|long\s+long|long|int64_t|unsigned|size_t)\s+(\w+)\s*\(([^)]*)\))RX");
-        for (auto it = std::sregex_iterator(src.begin(), src.end(), ex); it != std::sregex_iterator(); ++it) {
-            std::string ty = (*it)[1], nm = (*it)[2], ps = (*it)[3];
-            size_t b = ps.find_first_not_of(" \t\r\n"), e = ps.find_last_not_of(" \t\r\n");
-            ps = b == std::string::npos ? "" : ps.substr(b, e - b + 1);
-            int argc = (ps.empty() || ps == "void") ? 0 : 1 + (int)std::count(ps.begin(), ps.end(), ',');
-            f.fns[nm] = TbCppFn{"num", argc, !(ty == "double" || ty == "float")};
-        }
-        auto& vec = tbCpp()[tool];
-        vec.erase(std::remove_if(vec.begin(), vec.end(), [&](const TbCppFile& x) { return x.path == raw; }), vec.end());
-        ArrayData names; for (auto& kv : f.fns) names.push_back(S4(kv.first));
-        vec.push_back(std::move(f));
-        return M4({{"ok", B4(true)}, {"functions", A4(std::move(names))}});
+        size_t sl = full.find_last_of('/');
+        return tbRegister(tool, raw, src, sl == std::string::npos ? std::string(".") : full.substr(0, sl), line);
+    };
+    // __tbCppInline(tool, src): مصدر C++ مكتوب داخل الأداة (#cpp.inline = "...")؛ دون extern/RIN_FN يُغلَّف تلقائياً بـ extern "C" { }
+    natives["__tbCppInline"] = [this, tbRegister](Args& a, int line) -> Value {
+        need("__tbCppInline", a, 2, 2, line);
+        std::string tool = str(a[0], "__tbCppInline", line), src = str(a[1], "__tbCppInline", line);
+        if (src.find("extern") == std::string::npos && src.find("RIN_FN") == std::string::npos)
+            src = "extern \"C\" {\n" + src + "\n}\n";
+        if (src.find("rin_abi.h") == std::string::npos) src = "#include \"rin_abi.h\"\n" + src;
+        return tbRegister(tool, "<inline>", src, ".", line);
+    };
+    // __tbCppOpts(tool, {std, opt, flags, libs, includes, compiler}): خيارات ترجمة C++ من #cpp.<key> = ...
+    natives["__tbCppOpts"] = [this](Args& a, int line) -> Value {
+        need("__tbCppOpts", a, 2, 2, line);
+        std::string tool = str(a[0], "__tbCppOpts", line);
+        if (a[1].type != Value::Type::MAP) throw diagErr(diag::Code::E0007_InvalidArguments, line, "__tbCppOpts: الخيارات يجب أن تكون خريطة");
+        tbCppOptsMap()[tool] = a[1];
+        return B4(true);
+    };
+    // __tbCppSigs(tool): خريطة {اسم الدالة: توقيعها} للدوال المكتشفة (للمساعدة/الاستكشاف)
+    natives["__tbCppSigs"] = [this](Args& a, int line) -> Value {
+        need("__tbCppSigs", a, 1, 1, line);
+        std::string tool = str(a[0], "__tbCppSigs", line);
+        std::vector<std::pair<std::string, Value>> kv;
+        for (auto& f : tbCpp()[tool]) for (auto& p : f.fns) kv.push_back({p.first, S4(p.second.sig.empty() ? std::string(p.second.kind == "json" ? "json(args)" : "") : p.second.sig)});
+        return M4(std::move(kv));
+    };
+    // __tbCppFns(tool): أسماء كل دوال C++ المصدَّرة للأداة (لـ __tb["functions"])
+    natives["__tbCppFns"] = [this](Args& a, int line) -> Value {
+        need("__tbCppFns", a, 1, 1, line);
+        std::string tool = str(a[0], "__tbCppFns", line);
+        ArrayData names;
+        for (auto& f : tbCpp()[tool]) for (auto& kv : f.fns) names.push_back(S4(kv.first));
+        return A4(std::move(names));
     };
     natives["__tbCppCall"] = [this](Args& a, int line) -> Value {
         need("__tbCppCall", a, 3, 3, line);
@@ -2107,7 +2446,17 @@ void Interpreter::registerNativesExtra4() {
                           (have.empty() ? std::string(" (لا دوال C++ مصدَّرة)") : " (المصدَّرة: " + have + ")"));
         if (!nativeAllowed()) throw diagErr(diag::Code::E0035_RuntimeError, line, std::string("`") + tool + "." + name + "` دالة C++: " + kNativeOffMsg);
         if (!file->handle) {
-            std::vector<Value> la{S4(file->src), M4({{"includes", A4({S4(file->dir)})}})};
+            std::vector<std::pair<std::string, Value>> kv;
+            std::vector<Value> incs{S4(file->dir)};
+            auto oit = tbCppOptsMap().find(tool);
+            if (oit != tbCppOptsMap().end()) {
+                for (const char* k : {"std", "opt", "compiler", "flags", "libs"})
+                    if (const Value* v = o4get(oit->second, k)) kv.push_back({k, *v});
+                if (const Value* v = o4get(oit->second, "includes"); v && v->type == Value::Type::ARRAY && v->array)
+                    for (const auto& x : *v->array) incs.push_back(x);
+            }
+            kv.push_back({"includes", A4(std::move(incs))});
+            std::vector<Value> la{S4(file->src), M4(std::move(kv))};
             Value l = natives["cpp.lib"](la, line);
             if (!o4bool(l, "ok", false))
                 throw diagErr(diag::Code::E0035_RuntimeError, line, "فشل ترجمة " + file->path + ": " + o4str(l, "error", "") + "\n" + o4str(l, "stderr", ""));
@@ -2117,7 +2466,18 @@ void Interpreter::registerNativesExtra4() {
         Value args = a[2].type == Value::Type::ARRAY ? a[2] : A4({a[2]});
         Value r;
         if (fn.kind == "json") {
-            std::vector<Value> ca{N4(file->handle), S4(name), args};
+            if (fn.strict) {   // جسر typed: تحقّق من العدد والأنواع قبل العبور إلى C++
+                const auto& av = arr(args, "__tbCppCall", line);
+                if (static_cast<int>(av.size()) != fn.argc)
+                    throw diagErr(diag::Code::E0007_InvalidArguments, line, tool + "." + name + "(" + fn.sig + ") تتوقّع " + std::to_string(fn.argc) + " وسيط/وسائط وجاءها " + std::to_string(av.size()));
+                for (size_t i = 0; i < av.size(); ++i) {
+                    char c = fn.pcls[i]; auto t = av[i].type;
+                    bool ok = (c == 'd' || c == 'i') ? t == Value::Type::NUMBER : c == 'b' ? (t == Value::Type::BOOL || t == Value::Type::NUMBER) : t == Value::Type::STRING;
+                    if (!ok) throw diagErr(diag::Code::E0007_InvalidArguments, line, tool + "." + name + ": الوسيط " + std::to_string(i + 1) + " يجب أن يكون " +
+                                           std::string(c == 's' ? "نصاً" : c == 'b' ? "منطقياً" : "رقماً") + " — التوقيع: " + fn.sig);
+                }
+            }
+            std::vector<Value> ca{N4(file->handle), S4(fn.sym.empty() ? name : fn.sym), args};
             r = natives["cpp.call"](ca, line);
         } else {
             if (static_cast<int>(arr(args, "__tbCppCall", line).size()) != fn.argc)
@@ -2136,7 +2496,7 @@ void Interpreter::registerNativesExtra4() {
     };
     for (const char* fn : {"cpp.compile", "cpp.run", "cpp.eval", "cpp.load", "cpp.lib", "cpp.call", "cpp.callNum", "cpp.exec"})
         natives[fn] = unsupported(fn);
-    for (const char* fn : {"__tbCppLoad", "__tbCppCall"})
+    for (const char* fn : {"__tbCppLoad", "__tbCppCall", "__tbCppFns", "__tbCppOpts", "__tbCppInline", "__tbCppSigs"})
         natives[fn] = [this, fn](Args&, int line) -> Value { throw diagErr(diag::Code::E0035_RuntimeError, line, std::string(fn) + ": C++ bridge is not available on this platform (no compiler/dlopen)"); };
     natives["cpp.has"] = [](Args&, int) -> Value { return B4(false); };
     natives["cpp.unload"] = [](Args&, int) -> Value { return B4(false); };
