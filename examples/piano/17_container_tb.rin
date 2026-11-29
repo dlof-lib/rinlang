@@ -1,0 +1,35 @@
+// piano — رسم أداة @Container.TB: بطاقة (رموز · أنواع · دوال · C++ · روابط · قوالب · اختبارات) + خريطة روابط + طباعة نصّية
+//   rin examples/piano/17_container_tb.rin          (RIN_ALLOW_NATIVE=1 لتفعيل دوال C++ المضمَّنة)
+@Container.TB(
+    [[ #import ./tb_demo/other.rin; ]];
+    #meta.version = "1.2.0";
+    #doc.tool = "متجر صغير: أسعار وضريبة وتقارير";
+    #token.title : "" = "Rin Shop";
+    #token.tax : () = 0.15;
+    #token.currency : "" = "SAR";
+    #token.tags : [] = ["new", "sale"];
+    #token.debug : bool = false;
+    #cpp.inline = "double vat(double price, double rate) { return price * rate; } int qty(int a, int b) { return a + b; }";
+    #link Inventory --readonly --only apples, owner;
+    #tmpl.invoice = "{{title}}: {{#each tags}}[{{this}}]{{/each}} ({{currency}})";
+    #test "tax is a fraction" { assert(tax > 0 and tax < 1); }
+    fun total(price) { return price * (1 + tax); }
+    fun label() { return title + " / " + owner; }
+    @make.Shop
+)
+
+@import "piano";   // بعد كتلة TB (يجب أن تكون أول عبارة)
+
+let d = Shop.describe();
+
+// 1) نص في الطرفية
+pn_tool_print(d, {});
+
+// 2) بطاقة + خريطة الروابط في لوحة واحدة
+let c = pn_tool_scene([d], 460, {"theme": "dark", "graph": true, "title": "Shop"});
+pn_save(c, "examples/piano/out/17_container_tb.svg");
+pn_save(c, "examples/piano/out/17_container_tb.puo");
+
+// 3) من الأداة نفسها (دوال مولَّدة: draw · draw_graph · draw_uri · draw_save · draw_text)
+Shop.draw_save("examples/piano/out/17_container_tb_graph.svg");
+print "saved: examples/piano/out/17_container_tb.svg + _graph.svg";
