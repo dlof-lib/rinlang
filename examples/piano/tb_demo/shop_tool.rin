@@ -1,0 +1,13 @@
+// أداة Container.TB مستقلة تُستورد من indsin (كتلة TB يجب أن تكون أول عبارة في ملفها)
+@Container.TB(
+    [[ #import ./examples/piano/tb_demo/other.rin; ]];   // نسبةً لجذر المشروع (ملف مستورد من indsin)
+    #meta.version = "1.2.0";
+    #doc.tool = "متجر صغير حيّ";
+    #token.title : "" = "Rin Shop";
+    #token.tax : () = 0.15;
+    #token.debug : bool = false;
+    #link Inventory --readonly --only apples;
+    #test "tax is a fraction" { assert(tax > 0 and tax < 1); }
+    fun total(price) { return price * (1 + tax); }
+    @make.Shop
+)
