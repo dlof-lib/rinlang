@@ -42,6 +42,7 @@
 //  يصدر المترجم خطأ واضحاً عند مصادفة أي منها بدل توليد سلوك غير صحيح صامت.
 // ============================================================================
 
+#include "../app/src/main/cpp/rin_escape.h"   // رموز الهروب الموحّدة (docs/ESCAPES.md)
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -163,16 +164,11 @@ private:
             if (c == '\\') {
                 advance();
                 if (isAtEnd()) break;
-                char esc = advance();
-                switch (esc) {
-                    case 'n': value += '\n'; break;
-                    case 't': value += '\t'; break;
-                    case 'r': value += '\r'; break;
-                    case '"': value += '"'; break;
-                    case '\\': value += '\\'; break;
-                    case '\n': line++; break;
-                    default: value += esc; break;
-                }
+                // نفس محرّك الهروب الموحّد المستعمل في rin_lexer.cpp (rin_escape.h) — سلوك مطابق بين rin و rinc.
+                size_t pos = current;
+                rin::esc::Result er;
+                if (rin::esc::decode(src, pos, value, '"', &er)) { current = pos; line += er.newlines; }
+                else value += advance();
                 continue;
             }
             value += advance();
@@ -937,7 +933,7 @@ static std::string cLiteralEscape(const std::string& s) {
             case '\t': r += "\\t"; break;
             case '\r': r += "\\r"; break;
             default:
-                if (c < 0x20) { char buf[8]; snprintf(buf, sizeof buf, "\\x%02x", c); r += buf; }
+                if (c < 0x20) { char buf[8]; snprintf(buf, sizeof buf, "\\%03o", c); r += buf;   /* ثماني 3 خانات: آمن حتى لو تلاه رقم hex (كان \\x01A يُقرأ كحرف واحد) */ }
                 else r += (char)c;
         }
     }
