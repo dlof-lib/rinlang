@@ -1,0 +1,5 @@
+@container=Inventory
+    let apples = 42;
+    let owner = "متجر النور";
+    let secret = "hidden";
+.end/container
