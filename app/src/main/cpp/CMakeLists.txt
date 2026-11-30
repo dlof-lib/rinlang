@@ -22,6 +22,7 @@ add_library(
         rin_lexer.cpp
         rin_parser.cpp
         rin_make.cpp
+        rin_accel.cpp
         rin_container_sql.cpp
         rin_artifact.cpp
         rin_interpreter.cpp
@@ -92,6 +93,7 @@ if(NOT ANDROID)
             rin_lexer.cpp
             rin_parser.cpp
             rin_make.cpp
+            rin_accel.cpp
             rin_container_sql.cpp
             rin_artifact.cpp
             rin_interpreter.cpp
@@ -141,6 +143,7 @@ if(NOT ANDROID)
             rin_lexer.cpp
             rin_parser.cpp
             rin_make.cpp
+            rin_accel.cpp
             rin_container_sql.cpp
             rin_artifact.cpp
             rin_interpreter.cpp
