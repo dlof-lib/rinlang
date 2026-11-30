@@ -50,6 +50,7 @@
 #include <string>
 #include <vector>
 #include <memory>
+#include <map>
 #include <unordered_map>
 #include <unordered_set>
 #include <sstream>
@@ -941,8 +942,11 @@ static std::string cLiteralEscape(const std::string& s) {
     return r;
 }
 
+#include "../app/src/main/cpp/rinc_accel.inc"   // محرك التسريع (rin_accel_core.h)
+
 class CodeGen {
 public:
+    bool accelEnabled = true, accelVerbose = false;
     std::string generate(const std::vector<StmtPtr>& program) {
         collectFunctions(program);
         out << RUNTIME_HEADER;
@@ -954,6 +958,14 @@ public:
         }
         out << "\n";
 
+        if (accelEnabled) for (auto& fn : functions) {
+            rinacc::Ty rt = rinacc::Ty::Num; std::string why;
+            std::string c = rinacc::emitKernel(functions, fn, &rt, &why);
+            if (c.empty()) { if (accelVerbose) fprintf(stderr, "[rinc-accel] %s: not accelerated (%s)\n", fn->name.c_str(), why.c_str()); continue; }
+            accelRet[fn->name] = rt;
+            out << "// ---- Rin Accel kernel: " << fn->name << " ----\n" << c << "\n";
+            if (accelVerbose) fprintf(stderr, "[rinc-accel] %s: accelerated (native kernel)\n", fn->name.c_str());
+        }
         for (auto& fn : functions) emitFunction(fn);
 
         out << "\nint main(int argc, char** argv) {\n";
@@ -972,6 +984,22 @@ private:
     int indent = 0;
     int tmpCounter = 0;
     std::vector<std::shared_ptr<FunctionStmt>> functions;
+    std::map<std::string, rinacc::Ty> accelRet;
+    void emitAccelFastPath(const std::shared_ptr<FunctionStmt>& fn) {
+        auto it = accelRet.find(fn->name);
+        if (it == accelRet.end()) return;
+        const size_t n = fn->params.size();
+        pad(); out << "if (argc == " << n;
+        for (size_t i = 0; i < n; i++) out << " && args[" << i << "].t == RT_NUM";
+        out << ") {\n";
+        pad(); out << "    double a_[" << (n ? n : 1) << "] = {";
+        for (size_t i = 0; i < n; i++) out << (i ? ", " : "") << "args[" << i << "].num";
+        if (!n) out << "0";
+        out << "}, r_ = 0;\n";
+        pad(); out << "    if (rk_" << fn->name << "_entry(a_, 0, 300, &r_)) return "
+                   << (it->second == rinacc::Ty::Bool ? "rt_bool(r_ != 0)" : "rt_num(r_)") << ";\n";
+        pad(); out << "}\n";
+    }
     // بيئة تسمية بسيطة: مجموعة الأسماء المُعلَنة، فقط لتوليد أسماء C صالحة (لا حاجة لأكثر
     // من ذلك لأن نطاقات C {} تطابق نطاقات Rin بشكل طبيعي هنا).
     struct Scope { bool isGlobal; };
@@ -1005,6 +1033,7 @@ private:
         out << "static Value rf_" << fn->name << "(Value* args, int argc) {\n";
         indent = 1;
         pad(); out << "(void)argc;\n";
+        emitAccelFastPath(fn);
         for (size_t i = 0; i < fn->params.size(); i++) {
             pad(); out << "Value " << cname(fn->params[i]) << " = (argc > " << i << ") ? args[" << i << "] : rt_nil();\n";
         }
@@ -2475,13 +2504,15 @@ static void printUsage() {
         "  --keep-c             يُبقي ملف .c/.cpp الوسيط بعد نجاح البناء (يُحذف تلقائياً افتراضياً)\n"
         "  --engine-src=PATH    مسار مجلد مصدر المفسّر الأصلي (app/src/main/cpp) لوضع تضمين\n"
         "                       المفسّر — يُكتشَف تلقائياً عادةً، استخدم هذا فقط إن فشل الاكتشاف\n"
+        "  --no-accel           يعطّل محرك التسريع (نوى C عددية أصلية؛ docs/accel.md)\n"
+        "  --accel-verbose      يطبع أي الدوال سُرّعت وأيها لا ولماذا\n"
         "  --no-embed-fallback  يرفض الميزات غير المدعومة بخطأ تجميع بدل تضمين المفسّر تلقائياً\n";
 }
 
 int main(int argc, char** argv) {
     if (argc < 2) { printUsage(); return 1; }
     std::string inputPath, outputPath, ccOverride, engineSrcOverride;
-    bool emitCOnly = false, keepC = false, noEmbedFallback = false;
+    bool emitCOnly = false, keepC = false, noEmbedFallback = false, noAccel = false, accelVerbose = false;
 
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
@@ -2489,6 +2520,8 @@ int main(int argc, char** argv) {
         else if (a.rfind("--cc=", 0) == 0) { ccOverride = a.substr(5); }
         else if (a.rfind("--engine-src=", 0) == 0) { engineSrcOverride = a.substr(13); }
         else if (a == "--emit-c-only") { emitCOnly = true; }
+        else if (a == "--no-accel") { noAccel = true; }
+        else if (a == "--accel-verbose") { accelVerbose = true; }
         else if (a == "--keep-c") { keepC = true; }
         else if (a == "--no-embed-fallback") { noEmbedFallback = true; }
         else if (a == "-h" || a == "--help") { printUsage(); return 0; }
@@ -2526,6 +2559,7 @@ int main(int argc, char** argv) {
         Parser parser(tokens);
         auto program = parser.parse();
         CodeGen gen;
+        gen.accelEnabled = !noAccel; gen.accelVerbose = accelVerbose;
         generatedC = gen.generate(program);
     } catch (const RincUnsupportedFeature& e) {
         useEmbedFallback = true;
@@ -2610,7 +2644,7 @@ int main(int argc, char** argv) {
 
     bool built = false;
     for (auto& cc : compilers) {
-        std::string cmd = cc + " -O2 -o " + outputPath + " " + cPath + " -lm 2> " + outputPath + ".build.log";
+        std::string cmd = cc + " -O2 -ffp-contract=off -o " + outputPath + " " + cPath + " -lm 2> " + outputPath + ".build.log";
         int rc = system(cmd.c_str());
         if (rc == 0) {
             built = true;
