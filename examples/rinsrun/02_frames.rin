@@ -1,0 +1,15 @@
+// rins run — لقطات SVG بمكتبة piano: يلعب الذكاء الآلي ويحفظ لقطة كل 40 إطاراً في examples/rinsrun/out
+//   rin examples/rinsrun/02_frames.rin
+@import "piano";
+@import "rinsrun";
+
+let r = rr_parse(readFile("examples/rinsrun/forest.rrun"));
+let paths = rr_film_frames(r["level"], "examples/rinsrun/out", 40, 12);
+print "لقطات:", len(paths);
+print paths[0], "…", paths[len(paths) - 1];
+
+// آخر إطار مع قفز فاشل: يظهر GAME OVER
+let g = rr_new(r["level"]);
+while (g["state"] == RR_ALIVE and g["frame"] < 400) { rr_step(g, false); }
+rr_save_frame(g, "examples/rinsrun/out/game_over.svg");
+print "game over عند الإطار", g["frame"], "→ examples/rinsrun/out/game_over.svg";
