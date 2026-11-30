@@ -20,6 +20,13 @@
 #include <memory>
 #include <unordered_map>
 #include <unordered_set>
+#include <filesystem>
+#include <fstream>
+#if (defined(__unix__) || defined(__APPLE__)) && !defined(__ANDROID__)
+#include <dlfcn.h>
+#include <unistd.h>
+#define RIN_ACCEL_HAS_NATIVE 1
+#endif
 
 namespace rin {
 
@@ -27,7 +34,7 @@ bool accelDefaultOn() {
     const char* e = std::getenv("RIN_ACCEL");
     if (!e) return true;
     std::string s(e);
-    return !(s == "0" || s == "off" || s == "false" || s == "no");
+    return !(s == "0" || s == "off" || s == "false" || s == "no"); // "native" يفعّل أيضاً (انظر buildNative)
 }
 
 namespace {
@@ -64,6 +71,8 @@ struct Compiled {
     std::shared_ptr<FunctionStmt> keepDecl;
     StmtPtr keepStmt;
     bool hasWritten = false, hasCalleeInputs = false;
+    using NativeFn = int (*)(const double*, const double*, long, double*, double*);
+    NativeFn native = nullptr; bool nativeTried = false;   // طبقة C الأصلية (RIN_ACCEL=native)
     uint64_t runs = 0, bails = 0;   // إن تخلّى دائماً تقريباً (مثلاً تكرار أعمق من الحدّ) يُعطَّل
 };
 
@@ -81,6 +90,8 @@ struct AccelState {
     accel::RunScratch scratch;
     std::vector<double> inVals, frame0;
     bool trace = std::getenv("RIN_ACCEL_TRACE") != nullptr;
+    bool nativeMode = [] { const char* e = std::getenv("RIN_ACCEL"); return e && std::string(e) == "native"; }();
+    uint64_t nativeRuns = 0, nativeBuilt = 0;
     uint64_t calls = 0, loopsRun = 0, bails = 0, compiled = 0, rejected = 0;
 };
 
@@ -611,6 +622,48 @@ bool isContainerEnv(Interpreter&, const std::unordered_map<std::string, EnvPtr>&
 
 } // namespace
 
+// ---------------------------------------------------------------------------
+// الطبقة الأصلية (مضيف فقط: لينكس/ماك — ليست على أندرويد): تولّد C من نفس النواة (emitC)، تترجمه بمترجم
+// النظام (cc) إلى مكتبة مشتركة، وتحمّلها. كاش بالتجزئة: لا تُعاد الترجمة بين التشغيلات. أي فشل ⇒ يبقى المنفِّذ الداخلي.
+// ---------------------------------------------------------------------------
+static void buildNative(Compiled& C, AccelState& A) {
+    C.nativeTried = true;
+#ifdef RIN_ACCEL_HAS_NATIVE
+    namespace fs = std::filesystem;
+    try {
+        const std::string src = accel::emitC(C.mod, "rk");
+        const char* ccE = std::getenv("CC");
+        const std::string cc = ccE && *ccE ? ccE : "cc";
+        const std::string flags = "-O3 -shared -fPIC -ffp-contract=off -w";   // -O3: أسرع بـ4.5× من -O2 على حلقات % (قياس)
+        uint64_t h = 1469598103934665603ULL;
+        for (unsigned char ch : src + "|" + cc + "|" + flags) { h ^= ch; h *= 1099511628211ULL; }
+        fs::path dir;
+        if (const char* d = std::getenv("RIN_ACCEL_CACHE")) dir = d;
+        else if (const char* home = std::getenv("HOME")) dir = fs::path(home) / ".cache" / "rin" / "accel";
+        else dir = fs::temp_directory_path() / ("rin-accel-" + std::to_string(static_cast<long>(getuid())));
+        fs::create_directories(dir);
+        char hb[32]; std::snprintf(hb, sizeof hb, "%016llx", (unsigned long long)h);
+        fs::path so = dir / (std::string(hb) + ".so");
+        if (!fs::exists(so)) {
+            fs::path c = dir / (std::string(hb) + ".c"), tmp = dir / (std::string(hb) + ".tmp" + std::to_string(static_cast<long>(getpid())));
+            { std::ofstream f(c, std::ios::binary); f << src; }
+            std::string cmd = cc + " " + flags + " -o '" + tmp.string() + "' '" + c.string() + "' -lm 2>/dev/null";
+            if (std::system(cmd.c_str()) != 0 || !fs::exists(tmp)) { std::error_code ec; fs::remove(tmp, ec); if (A.trace) std::fprintf(stderr, "[accel] native build failed (cc=%s)\n", cc.c_str()); return; }
+            fs::rename(tmp, so);
+        }
+        void* hnd = dlopen(so.c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (!hnd) return;
+        void* sym = dlsym(hnd, "rk_entry");
+        if (!sym) return;
+        C.native = reinterpret_cast<Compiled::NativeFn>(sym);
+        A.nativeBuilt++;
+        if (A.trace) std::fprintf(stderr, "[accel] native kernel ready: %s\n", so.c_str());
+    } catch (...) { /* يبقى المنفِّذ الداخلي */ }
+#else
+    (void)A;
+#endif
+}
+
 bool Interpreter::accelCall(const std::shared_ptr<Callable>& fn, std::vector<Value>& args, Value& out) {
     if (!accelOn_ || liveActive_ || execBudget_ != 0) return false;
     FunctionStmt* decl = fn->declaration.get();
@@ -674,7 +727,10 @@ bool Interpreter::accelCall(const std::shared_ptr<Callable>& fn, std::vector<Val
         use = C;
     }
     double ret = 0;
-    const bool ok = accel::run(use->mod, a, static_cast<int>(args.size()), A.inVals.data(), limit, &ret, nullptr, A.scratch);
+    if (A.nativeMode && !use->nativeTried) buildNative(*use, A);
+    bool ok;
+    if (use->native) { ok = use->native(a, A.inVals.data(), limit, &ret, nullptr) != 0; if (ok) A.nativeRuns++; }
+    else ok = accel::run(use->mod, a, static_cast<int>(args.size()), A.inVals.data(), limit, &ret, nullptr, A.scratch);
     if (!ok) {
         A.bails++; use->bails++;
         if (A.trace) std::fprintf(stderr, "[accel] bail fn `%s` (fallback to interpreter)\n", decl->name.c_str());
@@ -741,8 +797,12 @@ bool Interpreter::accelLoop(const StmtPtr& loop, const EnvPtr& env) {
     }
     const long limit = static_cast<long>(maxCallDepth_) - static_cast<long>(callDepth);
     double ret = 0;
-    A.frame0.assign(static_cast<size_t>(use->mod.fns[0].nregs), 0.0);
-    const bool ok = accel::run(use->mod, nullptr, 0, A.inVals.data(), limit, &ret, A.frame0.data(), A.scratch);
+    if (A.nativeMode && !use->nativeTried) buildNative(*use, A);
+    A.frame0.assign(static_cast<size_t>(use->mod.fns[0].nregs) + use->mod.outputs.size(), 0.0);
+    bool ok;
+    const bool viaNative = use->native != nullptr;
+    if (viaNative) { ok = use->native(nullptr, A.inVals.data(), limit, &ret, A.frame0.data()) != 0; if (ok) A.nativeRuns++; }
+    else ok = accel::run(use->mod, nullptr, 0, A.inVals.data(), limit, &ret, A.frame0.data(), A.scratch);
     if (!ok) {
         A.bails++; use->bails++;
         if (A.trace) std::fprintf(stderr, "[accel] bail loop @line %d (fallback to interpreter)\n", loop->line);
@@ -750,14 +810,16 @@ bool Interpreter::accelLoop(const StmtPtr& loop, const EnvPtr& env) {
         return false;
     }
     use->runs++; A.loopsRun++;
-    for (auto& o : use->mod.outputs) {
+    if (A.trace) std::fprintf(stderr, "[accel] loop ran via %s\n", viaNative ? "native" : "vm");
+    for (size_t oi = 0; oi < use->mod.outputs.size(); oi++) {
+        auto& o = use->mod.outputs[oi];
         Input& in = use->inputs[static_cast<size_t>(o.first)];
         Environment* e = in.fromEntryEnv ? env.get() : in.env;
         std::string own; Environment* owner = e->findOwner(in.name, &own);
         if (!owner) continue; // لا يحدث: تحقّق في validate
         Value* p = owner->lookup(own);
         if (!p) continue;
-        const double r = A.frame0[static_cast<size_t>(o.second)];
+        const double r = viaNative ? A.frame0[oi] : A.frame0[static_cast<size_t>(o.second)];
         if (in.ty == Ty::Bool) { p->type = Value::Type::BOOL; p->boolean = r != 0; }
         else { p->type = Value::Type::NUMBER; p->number = r; }
     }
@@ -768,9 +830,9 @@ std::string Interpreter::accelReport() const {
     if (!accel_) return "accel: idle (no kernels)";
     const AccelState& A = *accel_;
     char b[200];
-    std::snprintf(b, sizeof b, "accel: compiled=%llu rejected=%llu fn-calls=%llu loops=%llu bails=%llu",
+    std::snprintf(b, sizeof b, "accel: compiled=%llu rejected=%llu fn-calls=%llu loops=%llu bails=%llu native=%llu/%llu",
                   (unsigned long long)A.compiled, (unsigned long long)A.rejected, (unsigned long long)A.calls,
-                  (unsigned long long)A.loopsRun, (unsigned long long)A.bails);
+                  (unsigned long long)A.loopsRun, (unsigned long long)A.bails, (unsigned long long)A.nativeRuns, (unsigned long long)A.nativeBuilt);
     return b;
 }
 
