@@ -1,0 +1,34 @@
+// يولّد معاينات Breakout وTetris (SVG ثابت + فيلم متحرك يلعبه الروبوت)
+//   rin run examples/game/make_previews.rin      (ولمعاينة الدودة: snake_preview.rin)
+@import "./breakout_core.rin";
+@import "./tetris_core.rin";
+
+let out = "examples/game/out/";
+
+// ---- Breakout ----
+seed(3);
+let b = breakout_new({"theme": "sunset"});
+gm_start(b);
+gm_save(b, out + "breakout_start.svg");
+b["auto"] = true;
+gm_sim(b, 260, []);
+print "breakout score", b["score"], "bricks left", b["s"]["left"];
+gm_save(b, out + "breakout_play.svg");
+seed(3);
+let bm = breakout_new({"theme": "sunset"});
+bm["auto"] = true;
+gm_record(bm, out + "breakout_anim.svg", 180, 20, []);
+
+// ---- Tetris ----
+seed(5);
+let t = tetris_new({"theme": "ocean"});
+gm_start(t);
+gm_save(t, out + "tetris_start.svg");
+t["auto"] = true;
+gm_sim(t, 260, []);
+print "tetris score", t["score"], "lines", t["s"]["lines"];
+gm_save(t, out + "tetris_play.svg");
+seed(5);
+let tm = tetris_new({"theme": "ocean"});
+tm["auto"] = true;
+gm_record(tm, out + "tetris_anim.svg", 150, 12, []);
