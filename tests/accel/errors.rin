@@ -1,0 +1,18 @@
+fun d(a, b) { return a / b; }
+print d(10, 4);
+try { print d(1, 0); } catch (e) { print "caught div"; }
+fun sq(x) { return sqrt(x); }
+print sq(9);
+try { print sq(0 - 4); } catch (e) { print "caught sqrt"; }
+fun deep(n) { if (n == 0) { return 0; } return 1 + deep(n - 1); }
+print deep(50);
+try { print deep(100000); } catch (e) { print "caught depth"; }
+let i = 0; let x = 10;
+try { while (i < 5) { x = x / (3 - i); i = i + 1; } } catch (e) { print "caught loop div"; }
+print i, x;
+fun noret(n) { if (n > 0) { return 1; } }
+print noret(1);
+print noret(0);
+fun ident(a) { return a; }
+print ident("hi");
+print ident(5);
