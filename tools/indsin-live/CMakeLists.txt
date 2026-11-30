@@ -12,7 +12,7 @@ find_package(Threads REQUIRED)
 find_package(ZLIB REQUIRED)
 add_executable(rin_indsin_live
   rin_indsin_live.cpp
-  ${CORE}/indsin/rin_indsin_c_api.cpp ${CORE}/rin_c_api.cpp ${CORE}/rin_lexer.cpp ${CORE}/rin_parser.cpp ${CORE}/rin_make.cpp
+  ${CORE}/indsin/rin_indsin_c_api.cpp ${CORE}/rin_c_api.cpp ${CORE}/rin_lexer.cpp ${CORE}/rin_parser.cpp ${CORE}/rin_make.cpp ${CORE}/rin_accel.cpp
   ${CORE}/rin_container_sql.cpp ${CORE}/rin_artifact.cpp ${CORE}/rin_interpreter.cpp
   ${CORE}/binfmt/elf_format.cpp ${CORE}/binfmt/ar_format.cpp ${CORE}/binfmt/pe_format.cpp ${CORE}/binfmt/macho_format.cpp ${CORE}/binfmt/coff_obj.cpp
   ${CORE}/loader_ui/library_loader_ui.cpp ${CORE}/rin_http.cpp
