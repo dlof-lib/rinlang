@@ -1,0 +1,29 @@
+{
+  "disconom": 1,
+  "name": "rinsrun",
+  "version": "1.0.0",
+  "description": "rinsrun — محرّك لعبة «rins run» (ركض لا نهائي): لغة مستويات .rrun بكلمات إنجليزية وعربية، محاكاة حتمية بأعداد صحيحة فقط، ذكاء اصطناعي بسيط للاختبار، عرض بـ piano وواجهة بـ indsin. نفس المحرّك مكتوب بـ Rin (zpp) وC++17 وC# ونتائجها متطابقة رقماً برقم.",
+  "rin": ">=1.0.0",
+  "authors": [
+    "Rin"
+  ],
+  "license": "MIT",
+  "keywords": [
+    "game",
+    "runner",
+    "rins run",
+    "piano",
+    "indsin",
+    "لعبة",
+    "ركض"
+  ],
+  "main": "main.zpp",
+  "parts": [
+    "main.zpp",
+    "core/lang.zpp",
+    "core/world.zpp",
+    "core/bot.zpp",
+    "core/render.zpp",
+    "core/indsin.zpp"
+  ]
+}
