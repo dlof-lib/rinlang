@@ -1,0 +1,12 @@
+fun a1() { let s = "ab"; let t = s; s = s + "c"; s = s + s; let u = s; s = s + 1; return [s, t, u]; }
+fun a2() { let s = 1; s = s + "x"; let n = 2; n = n + 3; n = n + "y"; return [s, n]; }
+fun a3() { let arr = ["x"]; let s = arr[0]; s = s + "y"; return [s, arr]; }
+fun a4(p) { p = p + "!"; return p; }
+fun a5() { let s = ""; for (let i = 0; i < 5; i = i + 1) { s = s + i + "-"; } let r = s; s = s + "end"; return [s, r]; }
+fun a6() { let s = "q"; let m = {"k": s}; s = s + "z"; return [s, m]; }
+fun a7() { let x = nil; x = x + 1; return x; }
+let gs = "G";
+fun a8() { let t = gs; gs = gs + "H"; return [t, gs]; }
+print a1(), a2(), a3(), a4("w"), a5(), a6(), a8();
+let o = "orig"; print a4(o), o;
+try { print a7(); } catch (e) { print "ERR", e; }
