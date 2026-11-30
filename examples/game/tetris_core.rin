@@ -1,0 +1,229 @@
+// examples/game/tetris_core.rin — Tetris: قطع وتدوير وسطور (lib/game.og.rin)
+@import "game";
+
+// القطع في مربع 4×4 كقوائم [x,y]
+fun tt_base() {
+    return [
+        [[0, 1], [1, 1], [2, 1], [3, 1]],   // I
+        [[1, 0], [2, 0], [1, 1], [2, 1]],   // O
+        [[1, 0], [0, 1], [1, 1], [2, 1]],   // T
+        [[1, 0], [2, 0], [0, 1], [1, 1]],   // S
+        [[0, 0], [1, 0], [1, 1], [2, 1]],   // Z
+        [[0, 0], [0, 1], [1, 1], [2, 1]],   // J
+        [[2, 0], [0, 1], [1, 1], [2, 1]]    // L
+    ];
+}
+
+fun tt_rot(cells, times) {
+    let cur = cells;
+    let t = 0;
+    while (t < times % 4) {
+        let nxt = [];
+        let i = 0;
+        while (i < len(cur)) { push(nxt, [3 - cur[i][1], cur[i][0]]); i = i + 1; }
+        cur = nxt;
+        t = t + 1;
+    }
+    return cur;
+}
+
+fun tt_cells(s, kind, rot, px, py) {
+    let base = tt_rot(tt_base()[kind], rot);
+    let out = [];
+    let i = 0;
+    while (i < 4) { push(out, [base[i][0] + px, base[i][1] + py]); i = i + 1; }
+    return out;
+}
+
+fun tt_fits(g, board, cells) {
+    let i = 0;
+    while (i < len(cells)) {
+        let x = cells[i][0]; let y = cells[i][1];
+        if (x < 0 or x >= g["cols"] or y >= g["rows"]) { return false; }
+        if (y >= 0 and board[y][x] != 0) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fun tt_spawn(g) {
+    let s = g["s"];
+    s["kind"] = s["next"]; s["next"] = gm_rand(7);
+    s["rot"] = 0; s["px"] = floor(g["cols"] / 2) - 2; s["py"] = -1;
+    if (tt_fits(g, s["board"], tt_cells(s, s["kind"], s["rot"], s["px"], s["py"])) == false) { gm_end(g, false); }
+    s["plan"] = nil;
+}
+
+fun tt_init(g) {
+    let s = g["s"];
+    s["board"] = [];
+    let r = 0;
+    while (r < g["rows"]) {
+        let row = []; let c = 0;
+        while (c < g["cols"]) { push(row, 0); c = c + 1; }
+        push(s["board"], row);
+        r = r + 1;
+    }
+    s["next"] = gm_rand(7); s["timer"] = 0; s["lines"] = 0;
+    tt_spawn(g);
+}
+
+fun tt_try(g, rot, px, py) {
+    let s = g["s"];
+    let cs = tt_cells(s, s["kind"], rot, px, py);
+    if (tt_fits(g, s["board"], cs)) { s["rot"] = rot; s["px"] = px; s["py"] = py; return true; }
+    return false;
+}
+
+fun tt_lock(g) {
+    let s = g["s"];
+    let cs = tt_cells(s, s["kind"], s["rot"], s["px"], s["py"]);
+    let i = 0;
+    while (i < 4) { if (cs[i][1] >= 0) { s["board"][cs[i][1]][cs[i][0]] = s["kind"] + 1; } i = i + 1; }
+    // سطور مكتملة
+    let kept = [];
+    let cleared = 0;
+    let y = 0;
+    while (y < g["rows"]) {
+        let full = true; let x = 0;
+        while (x < g["cols"]) { if (s["board"][y][x] == 0) { full = false; } x = x + 1; }
+        if (full) { cleared = cleared + 1; } else { push(kept, s["board"][y]); }
+        y = y + 1;
+    }
+    let fresh = [];
+    let k = 0;
+    while (k < cleared) {
+        let row = []; let c = 0;
+        while (c < g["cols"]) { push(row, 0); c = c + 1; }
+        push(fresh, row);
+        k = k + 1;
+    }
+    s["board"] = concat(fresh, kept);
+    s["lines"] = s["lines"] + cleared;
+    let pts = [0, 100, 300, 500, 800];
+    gm_score(g, pts[cleared]);
+    g["tps"] = min(g["tps0"] + floor(s["lines"] / 5) * 2, g["tps0"] * 2);
+    tt_spawn(g);
+}
+
+fun tt_key(g, k) {
+    let s = g["s"];
+    if (k == "left" or k == "a") { tt_try(g, s["rot"], s["px"] - 1, s["py"]); }
+    else if (k == "right" or k == "d") { tt_try(g, s["rot"], s["px"] + 1, s["py"]); }
+    else if (k == "up" or k == "w") { tt_try(g, s["rot"] + 1, s["px"], s["py"]); }
+    else if (k == "down" or k == "s") { if (tt_try(g, s["rot"], s["px"], s["py"] + 1)) { gm_score(g, 1); } }
+    else if (k == "space") {
+        while (tt_try(g, s["rot"], s["px"], s["py"] + 1)) { gm_score(g, 2); }
+        tt_lock(g);
+    }
+}
+
+fun tt_update(g) {
+    let s = g["s"];
+    if (tt_try(g, s["rot"], s["px"], s["py"] + 1) == false) { tt_lock(g); }
+}
+
+fun tt_draw(g) {
+    let s = g["s"];
+    let names = ["b4", "b2", "b5", "b3", "b0", "accent", "b1"];
+    let y = 0;
+    while (y < g["rows"]) {
+        let x = 0;
+        while (x < g["cols"]) {
+            if (s["board"][y][x] != 0) { gm_cell(g, x, y, names[s["board"][y][x] - 1], "round"); }
+            x = x + 1;
+        }
+        y = y + 1;
+    }
+    // ظل القطعة
+    let gy = s["py"];
+    while (tt_fits(g, s["board"], tt_cells(s, s["kind"], s["rot"], s["px"], gy + 1))) { gy = gy + 1; }
+    let sh = tt_cells(s, s["kind"], s["rot"], s["px"], gy);
+    let i = 0;
+    while (i < 4) { gm_cell(g, sh[i][0], sh[i][1], "#ffffff22", "round"); i = i + 1; }
+    let cs = tt_cells(s, s["kind"], s["rot"], s["px"], s["py"]);
+    i = 0;
+    while (i < 4) { gm_cell(g, cs[i][0], cs[i][1], names[s["kind"]], "round"); i = i + 1; }
+    g["msg"] = "lines: " + str(s["lines"]);
+}
+
+// ---- روبوت: يختار (تدوير، عمود) بأقل ثقوب وأقل ارتفاعاً ثم يرسل المفاتيح خطوة خطوة ----
+fun tt_eval(g, board, cells) {
+    let h = g["rows"]; let c = g["cols"];
+    let grid = [];
+    let y = 0;
+    while (y < h) { push(grid, slice(board[y], 0, c)); y = y + 1; }
+    let i = 0;
+    while (i < 4) { if (cells[i][1] >= 0) { grid[cells[i][1]][cells[i][0]] = 1; } i = i + 1; }
+    let holes = 0; let agg = 0; let lines = 0;
+    y = 0;
+    while (y < h) {
+        let full = true; let x = 0;
+        while (x < c) { if (grid[y][x] == 0) { full = false; } x = x + 1; }
+        if (full) { lines = lines + 1; }
+        y = y + 1;
+    }
+    let hs = [];
+    let x2 = 0;
+    while (x2 < c) {
+        let seen = false; let top = h;
+        let yy = 0;
+        while (yy < h) {
+            if (grid[yy][x2] != 0) { if (seen == false) { seen = true; top = yy; } }
+            else if (seen) { holes = holes + 1; }
+            yy = yy + 1;
+        }
+        push(hs, h - top);
+        agg = agg + (h - top);
+        x2 = x2 + 1;
+    }
+    let bump = 0;
+    let q = 0;
+    while (q < c - 1) { bump = bump + abs(hs[q] - hs[q + 1]); q = q + 1; }
+    return lines * 10 - holes * 8 - bump * 1.0 - agg * 0.4;
+}
+
+fun tt_plan(g) {
+    let s = g["s"];
+    let best = nil; let bestScore = -1000000;
+    let rot = 0;
+    while (rot < 4) {
+        let px = -2;
+        while (px < g["cols"]) {
+            let py = -1;
+            if (tt_fits(g, s["board"], tt_cells(s, s["kind"], rot, px, py))) {
+                while (tt_fits(g, s["board"], tt_cells(s, s["kind"], rot, px, py + 1))) { py = py + 1; }
+                let sc = tt_eval(g, s["board"], tt_cells(s, s["kind"], rot, px, py));
+                if (sc > bestScore) { bestScore = sc; best = [rot, px]; }
+            }
+            px = px + 1;
+        }
+        rot = rot + 1;
+    }
+    return best;
+}
+
+fun tt_bot(g) {
+    let s = g["s"];
+    if (s["plan"] == nil) { s["plan"] = tt_plan(g); }
+    let p = s["plan"];
+    if (p == nil) { return "space"; }
+    if (s["rot"] % 4 != p[0]) { return "up"; }
+    if (s["px"] < p[1]) { return "right"; }
+    if (s["px"] > p[1]) { return "left"; }
+    return "space";
+}
+
+fun tetris_new(opts) {
+    let cols = 10; if (has(opts, "cols")) { cols = opts["cols"]; }
+    let rows = 20; if (has(opts, "rows")) { rows = opts["rows"]; }
+    let tps = 4; if (has(opts, "tps")) { tps = opts["tps"]; }
+    let o = opts; o["tps"] = tps; o["cell"] = 24;
+    let g = gm_new("TETRIS", cols, rows, o);
+    gm_on(g, "init", tt_init);
+    gm_on(g, "key", tt_key);
+    gm_on(g, "update", tt_update);
+    gm_on(g, "draw", tt_draw);
+    gm_on(g, "bot", tt_bot);
+    return g;
+}
