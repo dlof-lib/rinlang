@@ -1,0 +1,24 @@
+fun f1(n) { let t = 0; for (let i = 0; i < n; i = i + 1) { try { if (i % 3 == 0) { throw "bad" + i; } t = t + i; } catch (e) { t = t + 100; } } return t; }
+fun f2(a) { let s = 0; for (let x in a) { s = s + x; } return s; }
+fun f3(a) { let s = 0; for (let i = 0; i < 3; i = i + 1) { for (let x in a) { if (x == 2) { continue; } if (x == 4) { break; } s = s + x; } } return s; }
+fun f4(a) { try { return a / 0; } catch (e) { return "caught"; } }
+fun f5(a) { let r = []; try { push(r, 1); throw "x"; } catch (e) { push(r, e); } finally { push(r, "fin"); } return r; }
+fun f6(s) { let m = {"a": 1}; m.b = 2; let u = upper(s); return [u, m.b, m.a]; }
+fun f7(n) { let i = 0; while (i < n) { i = i + 1; for (let y in [1,2,3]) { if (y == 2) { break; } } if (i == 3) { break; } } return i; }
+fun f8(x) { print "a", "b" sep="-"; print x end=""; print ""; return 1; }
+fun f9() { for (let z in [1]) { return z + 10; } return 0; }
+fun f10(a) { try { return a[10]; } catch (e) { return "oob"; } }
+fun f11(a): Number { for (let z in a) { return "str"; } return 1; }
+fun f12() { throw "uncaught"; }
+fun f13(n) { let c = 0; for (let i = 0; i < n; i = i + 1) { for (let q in "ab") { c = c + 1; } } return c; }
+fun f14(m) { let k = 0; for (let key in m) { k = k + 1; } return k; }
+print f1(10), f2([1,2,3]), f3([1,2,3,4,5]), f4(1), f5(0), f6("abc"), f7(10);
+print f8(5), f9(), f10([1]), f13(3), f14({"a":1,"b":2});
+try { print f11([1]); } catch (e) { print "ERR", e; }
+try { f12(); } catch (e) { print "ERR", e; }
+let g = 0;
+for (let i = 0; i < 5; i = i + 1) { try { g = g + i; if (i == 2) { throw "t"; } } catch (e) { g = g + 1000; } }
+print g;
+for (let i = 0; i < 3; i = i + 1) { for (let w in [10, 20]) { g = g + w; } }
+print g;
+f12();
