@@ -1,0 +1,117 @@
+// examples/game/breakout_core.rin — Breakout: كرة بحركة متصلة + طوب + مضرب (lib/game.og.rin)
+@import "game";
+
+fun bo_reset_ball(g) {
+    let s = g["s"];
+    s["bx"] = s["px"]; s["by"] = g["rows"] - 3;
+    s["vx"] = 0.22; s["vy"] = -0.3;
+    if (gm_rand(2) == 0) { s["vx"] = 0 - 0.22; }
+}
+
+fun bo_init(g) {
+    let s = g["s"];
+    s["pw"] = 4;
+    s["px"] = g["cols"] / 2;
+    s["lives"] = 3;
+    s["bricks"] = [];
+    let r = 0;
+    while (r < 6) {
+        let row = [];
+        let c = 0;
+        while (c < g["cols"]) { push(row, 1); c = c + 1; }
+        push(s["bricks"], row);
+        r = r + 1;
+    }
+    s["left"] = 6 * g["cols"];
+    bo_reset_ball(g);
+    g["msg"] = "lives: 3";
+}
+
+fun bo_key(g, k) {
+    let s = g["s"];
+    let d = gm_dir(k);
+    if (d == nil) { return nil; }
+    s["px"] = s["px"] + d[0] * 1.5;
+    s["px"] = clamp(s["px"], s["pw"] / 2, g["cols"] - s["pw"] / 2);
+}
+
+fun bo_brick_at(g, x, y) {
+    let s = g["s"];
+    let cx = floor(x); let cy = floor(y) - 1;           // الطوب يبدأ من الصف 1
+    if (cx < 0 or cx >= g["cols"] or cy < 0 or cy >= 6) { return false; }
+    return s["bricks"][cy][cx] == 1;
+}
+
+fun bo_update(g) {
+    let s = g["s"];
+    let nx = s["bx"] + s["vx"];
+    let ny = s["by"] + s["vy"];
+    if (nx < 0.3) { nx = 0.3; s["vx"] = 0 - s["vx"]; }
+    if (nx > g["cols"] - 0.3) { nx = g["cols"] - 0.3; s["vx"] = 0 - s["vx"]; }
+    if (ny < 0.3) { ny = 0.3; s["vy"] = 0 - s["vy"]; }
+    // طوب
+    if (bo_brick_at(g, nx, ny)) {
+        let cx = floor(nx); let cy = floor(ny) - 1;
+        s["bricks"][cy][cx] = 0;
+        s["left"] = s["left"] - 1;
+        gm_score(g, 10 + (5 - cy) * 5);
+        s["vy"] = 0 - s["vy"];
+        ny = s["by"] + s["vy"];
+        if (s["left"] <= 0) { gm_end(g, true); return nil; }
+    }
+    // مضرب
+    let py = g["rows"] - 1.5;
+    if (s["vy"] > 0 and ny >= py - 0.3 and s["by"] < py + 0.2) {
+        if (abs(nx - s["px"]) <= s["pw"] / 2 + 0.3) {
+            let off = (nx - s["px"]) / (s["pw"] / 2);        // -1 … 1
+            s["vx"] = off * 0.34;
+            s["vy"] = 0 - 0.3;
+            ny = py - 0.31;
+            gm_score(g, 1);
+        }
+    }
+    s["bx"] = nx; s["by"] = ny;
+    // سقوط الكرة
+    if (ny > g["rows"] + 0.5) {
+        s["lives"] = s["lives"] - 1;
+        g["msg"] = "lives: " + str(s["lives"]);
+        if (s["lives"] <= 0) { gm_end(g, false); } else { bo_reset_ball(g); }
+    }
+}
+
+fun bo_draw(g) {
+    let s = g["s"];
+    let r = 0;
+    while (r < 6) {
+        let c = 0;
+        while (c < g["cols"]) {
+            if (s["bricks"][r][c] == 1) { gm_rect(g, c + 0.05, r + 1.08, 0.9, 0.84, "b" + str(r), "round"); }
+            c = c + 1;
+        }
+        r = r + 1;
+    }
+    gm_rect(g, s["px"] - s["pw"] / 2, g["rows"] - 1.5, s["pw"], 0.6, "p1", "round");
+    gm_rect(g, s["bx"] - 0.3, s["by"] - 0.3, 0.6, 0.6, "ball", "circle");
+}
+
+fun bo_bot(g) {
+    let s = g["s"];
+    let d = s["bx"] - s["px"];
+    if (d > 0.8) { return "right"; }
+    if (d < -0.8) { return "left"; }
+    return nil;
+}
+
+fun breakout_new(opts) {
+    let cols = 16; if (has(opts, "cols")) { cols = opts["cols"]; }
+    let rows = 18; if (has(opts, "rows")) { rows = opts["rows"]; }
+    let tps = 30; if (has(opts, "tps")) { tps = opts["tps"]; }
+    let o = opts; o["tps"] = tps;
+    let g = gm_new("BREAKOUT", cols, rows, o);
+    gm_on(g, "init", bo_init);
+    gm_on(g, "key", bo_key);
+    gm_on(g, "update", bo_update);
+    gm_on(g, "draw", bo_draw);
+    gm_on(g, "bot", bo_bot);
+    return g;
+}
