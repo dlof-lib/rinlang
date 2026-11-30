@@ -152,7 +152,7 @@ build_desktop() {
         "$CORE/rin_c_api.cpp" \
         "$CORE/rin_lexer.cpp" \
         "$CORE/rin_parser.cpp" \
-        "$CORE/rin_make.cpp" \
+        "$CORE/rin_make.cpp "$CORE/rin_accel.cpp" \
         "$CORE/rin_container_sql.cpp" \
         "$CORE/rin_artifact.cpp" \
         "$CORE/rin_interpreter.cpp" \
