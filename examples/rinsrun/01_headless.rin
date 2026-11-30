@@ -1,0 +1,17 @@
+// rins run — تشغيل بلا رسم: يحلّل مستوى .rrun ويلعبه الذكاء الآلي ويطبع النتيجة
+//   rin examples/rinsrun/01_headless.rin          (من جذر المستودع)
+@import "rinsrun";
+
+for (let name in ["forest", "desert"]) {
+    let r = rr_parse(readFile("examples/rinsrun/" + name + ".rrun"));
+    if (!r["ok"]) { print name, "أخطاء:", r["errors"]; continue; }
+    let res = rr_run(r["level"], 3000, "bot", [], 3);
+    print "──", r["level"]["name"], "──";
+    for (let l in res["trace"]) { print l; }
+    print rr_summary(res["g"]);
+}
+
+// ملف فيه أخطاء: كل خطأ برقم السطر
+let bad = rr_parse(readFile("examples/rinsrun/broken.rrun"));
+print "broken.rrun ←", bad["ok"];
+for (let e in bad["errors"]) { print "  " + e; }
