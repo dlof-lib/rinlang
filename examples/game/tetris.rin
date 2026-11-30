@@ -1,0 +1,4 @@
+// Tetris — لعب حيّ:   rin run examples/game/tetris.rin   (←/→ حرّك · ↑ دوّر · ↓ أسقط · مسافة سقوط فوري)
+@import "./tetris_core.rin";
+let g = tetris_new({"tps": 4});
+gm_play(g);
