@@ -1,0 +1,64 @@
+// ============================================================================
+//  rinsrun / bot — لاعب آلي بسيط (للاختبار والعرض)
+//  يقفز عندما يقترب أول عائق أمامه أقل من speed*10 وحدة، وقفزة ثانية «إنقاذية» إن كان سيهبط عليه فعلاً.
+// ============================================================================
+
+fun rr_bot(g) {
+    if (g["state"] != RR_ALIVE) { return false; }
+    let right = g["dist"] + RR_PX + RR_PW;      // الحافة اليمنى للاعب (عالمياً)
+    let left = g["dist"] + RR_PX;
+    let obs = nil;
+    let coin = nil;
+    for (let e in g["ents"]) {
+        if (e["x"] + e["w"] > left) {
+            if (e["k"] == 0 and obs == nil) { obs = e; }
+            if (e["k"] == 1 and coin == nil) { coin = e; }
+        }
+        if (obs != nil and coin != nil) { break; }
+    }
+    let od = 0;
+    if (obs != nil) {
+        od = obs["x"] - right;
+        if (g["jumps"] == 0 and od <= g["speed"] * 10) { return true; }
+        if (g["jumps"] == 1 and g["vy"] < 0 and od <= g["speed"] * 6 and g["py"] < obs["y"] + obs["h"] + 1500
+            and left + RR_INSET + g["speed"] * 3 < obs["x"] + obs["w"]) { return true; }
+    }
+    // عملة قريبة والعائق التالي بعيد بما يكفي: اقفز لالتقاطها
+    if (coin != nil and g["jumps"] == 0) {
+        let cd = coin["x"] - right;
+        if (cd > 0 and cd <= g["speed"] * 10 and (obs == nil or od - cd > g["speed"] * 30)) { return true; }
+    }
+    return false;
+}
+
+// يلعب الآلي حتى maxFrames أو حتى تنتهي اللعبة
+fun rr_play_bot(g, maxFrames) {
+    while (g["state"] == RR_ALIVE and g["frame"] < maxFrames) { rr_step(g, rr_bot(g)); }
+    return g;
+}
+
+// يعيد تشغيل تسجيل: jumps = قائمة أرقام الإطارات (من 0) التي ضُغط فيها القفز
+fun rr_play_jumps(g, jumps, maxFrames) {
+    let set = {};
+    for (let f in jumps) { set[str(f)] = true; }
+    while (g["state"] == RR_ALIVE and g["frame"] < maxFrames) {
+        rr_step(g, has(set, str(g["frame"])));
+    }
+    return g;
+}
+
+// تشغيل كامل مع أثر: يرجع {"g": الحالة, "trace": [أول traceN سطراً]}
+fun rr_run(lv, maxFrames, mode, jumps, traceN) {
+    let g = rr_new(lv);
+    let trace = [];
+    let set = {};
+    for (let f in jumps) { set[str(f)] = true; }
+    while (g["state"] == RR_ALIVE and g["frame"] < maxFrames) {
+        let j = false;
+        if (mode == "bot") { j = rr_bot(g); }
+        else if (mode == "replay") { j = has(set, str(g["frame"])); }
+        rr_step(g, j);
+        if (len(trace) < traceN) { push(trace, rr_trace_line(g)); }
+    }
+    return {"g": g, "trace": trace};
+}
