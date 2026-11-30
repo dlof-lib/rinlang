@@ -36,6 +36,61 @@
 #include <algorithm>
 
 namespace rin {
+
+// ---- دوال الألعاب الفورية (docs/GAME.md): sleepMs · clockMs · rawMode · keyPoll ----------------
+// تُستعمل من lib/game.og.rin لتشغيل لعبة حيّة في الطرفية: حلقة بزمن ثابت + قراءة مفاتيح بلا انتظار.
+// على غير POSIX (ويب/ويندوز) تبقى sleepMs/clockMs تعملان وتُرجع keyPoll() القيمة nil دائماً.
+#include <chrono>
+#include <thread>
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#include <termios.h>
+#include <unistd.h>
+#include <poll.h>
+#include <cstdlib>
+namespace rin_game_term {
+    inline termios& saved() { static termios t; return t; }
+    inline bool& active() { static bool a = false; return a; }
+    inline void restore() {
+        if (active()) { tcsetattr(STDIN_FILENO, TCSANOW, &saved()); active() = false; }
+    }
+    inline bool enable() {
+        if (active()) return true;
+        if (!isatty(STDIN_FILENO)) return false;
+        if (tcgetattr(STDIN_FILENO, &saved()) != 0) return false;
+        termios raw = saved();
+        raw.c_lflag &= ~(ICANON | ECHO);
+        raw.c_cc[VMIN] = 0; raw.c_cc[VTIME] = 0;
+        if (tcsetattr(STDIN_FILENO, TCSANOW, &raw) != 0) return false;
+        active() = true;
+        static bool hooked = false;
+        if (!hooked) { std::atexit(restore); hooked = true; }
+        return true;
+    }
+    // يقرأ مفتاحاً واحداً إن وُجد (بلا انتظار) ويُرجع اسمه؛ فارغ = لا شيء.
+    inline std::string poll1() {
+        pollfd pf{STDIN_FILENO, POLLIN, 0};
+        if (::poll(&pf, 1, 0) <= 0) return "";
+        unsigned char c;
+        if (::read(STDIN_FILENO, &c, 1) != 1) return "";
+        if (c == 27) {
+            pollfd p2{STDIN_FILENO, POLLIN, 0};
+            if (::poll(&p2, 1, 5) <= 0) return "esc";
+            unsigned char b1 = 0, b2 = 0;
+            if (::read(STDIN_FILENO, &b1, 1) != 1) return "esc";
+            if (b1 != '[' && b1 != 'O') return "esc";
+            if (::read(STDIN_FILENO, &b2, 1) != 1) return "esc";
+            switch (b2) { case 'A': return "up"; case 'B': return "down"; case 'C': return "right"; case 'D': return "left"; default: return ""; }
+        }
+        if (c == ' ') return "space";
+        if (c == '\n' || c == '\r') return "enter";
+        if (c == 3) return "ctrl-c";
+        std::string r(1, (char)c);
+        if (c >= 'A' && c <= 'Z') r[0] = (char)(c - 'A' + 'a');
+        return r;
+    }
+}
+#endif
+
 void Interpreter::registerNativesEscape() {
     natives["unescape"] = [](std::vector<Value>& a, int line) -> Value {
         expectArgs("unescape", a, 1, line);
@@ -230,5 +285,40 @@ void Interpreter::registerNativesEscape() {
         esc::decodeUtf8At(s, i, cp);
         return Value::num((double)cp);
     };
+    // ---- ألعاب: sleepMs(ms) · clockMs() · rawMode(on) · keyPoll() ----
+    natives["sleepMs"] = [](std::vector<Value>& a, int line) -> Value {
+        expectArgs("sleepMs", a, 1, line);
+        double ms = asNumber(a[0], "sleepMs", line);
+        if (ms > 0) std::this_thread::sleep_for(std::chrono::microseconds((long long)(ms * 1000.0)));
+        return Value::nil();
+    };
+    natives["clockMs"] = [](std::vector<Value>& a, int line) -> Value {
+        expectArgs("clockMs", a, 0, line);
+        auto t = std::chrono::steady_clock::now().time_since_epoch();
+        return Value::num((double)std::chrono::duration_cast<std::chrono::microseconds>(t).count() / 1000.0);
+    };
+    natives["rawMode"] = [](std::vector<Value>& a, int line) -> Value {
+        expectArgs("rawMode", a, 1, line);
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+        bool on = a[0].type == Value::Type::BOOL ? a[0].boolean : (a[0].type == Value::Type::NUMBER && a[0].number != 0);
+        if (on) return Value::boolean_(rin_game_term::enable());
+        rin_game_term::restore();
+        return Value::boolean_(true);
+#else
+        return Value::boolean_(false);
+#endif
+    };
+    natives["keyPoll"] = [](std::vector<Value>& a, int line) -> Value {
+        expectArgs("keyPoll", a, 0, line);
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+        if (!rin_game_term::active()) return Value::nil();
+        std::string k = rin_game_term::poll1();
+        if (k.empty()) return Value::nil();
+        return Value::string(k);
+#else
+        return Value::nil();
+#endif
+    };
 }
 } // namespace rin
+
