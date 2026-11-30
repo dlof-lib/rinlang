@@ -20,7 +20,7 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE="rin_indsin_live.exe"; LIBS="-lz
 
 # Same engine source list as app/src/main/cpp/CMakeLists.txt's desktop tools (rin_check / indsinc).
 ENGINE=(
-  indsin/rin_indsin_c_api.cpp rin_c_api.cpp rin_lexer.cpp rin_parser.cpp rin_make.cpp rin_container_sql.cpp rin_artifact.cpp rin_interpreter.cpp
+  indsin/rin_indsin_c_api.cpp rin_c_api.cpp rin_lexer.cpp rin_parser.cpp rin_make.cpp rin_accel.cpp rin_container_sql.cpp rin_artifact.cpp rin_interpreter.cpp
   binfmt/elf_format.cpp binfmt/ar_format.cpp binfmt/pe_format.cpp binfmt/macho_format.cpp binfmt/coff_obj.cpp
   loader_ui/library_loader_ui.cpp rin_http.cpp
   diagnostics/diagnostic.cpp diagnostics/source_manager.cpp diagnostics/diagnostic_engine.cpp diagnostics/diagnostic_renderer.cpp
