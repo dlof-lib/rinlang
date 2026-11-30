@@ -1030,6 +1030,13 @@ public:
     // بمتغير البيئة RIN_ENGINE=vm عند أول run().
     void setEngineVM(bool on) { vmEnabled_ = on; }
     bool engineVM() const { return vmEnabled_; }
+    // ---- RinFast: محرك التنفيذ السريع العام (rin_fast.cpp، docs/fast.md) ----
+    // طبقة ثانية بعد Rin Accel: سجلات مضغوطة (16 بايت) وأرقام غير مغلَّفة لكل ما تتركه Accel (مصفوفات، نصوص،
+    // print، متغيّرات عامة، نداءات أصلية). ما لا تدعمه يبقى على المسار القديم بلا أي تغيير سلوكي.
+    // الافتراضي: مفعَّل. تعطيل: setEngineFast(false) أو RIN_FAST=0.
+    void setEngineFast(bool on) { fastEnabled_ = on; }
+    bool engineFast() const { return fastEnabled_; }
+    std::string fastStatsText() const;
     // إحصاءات الآلة (nullptr إن لم تُستخدم بعد) ومفكّك لبرنامج كامل (يترجم دون تنفيذ).
     const rin::vm::Stats* vmStats() const;
     std::string vmDisassembleProgram(const std::vector<StmtPtr>& program);
@@ -1589,6 +1596,18 @@ private:
     void vmEnterCall(rin::vm::RunState& rs, const std::shared_ptr<Callable>& fn, std::vector<Value>& args, int line);
     Value evaluate(const ExprPtr& expr, const EnvPtr& env);
     Value callFunction(const std::shared_ptr<Callable>& fn, std::vector<Value>& args, int line);
+
+    // ---- RinFast (rin_fast.cpp؛ الغراء rin_fast_glue.inc المُضمَّن بنهاية rin_interpreter.cpp) ----
+    struct Fast;                                  // نوع متداخل => وصول كامل للأعضاء الخاصة
+    std::shared_ptr<Fast> fast_;
+    bool fastEnabled_ = true;
+    bool fastTryCall(const std::shared_ptr<Callable>& fn, std::vector<Value>& args, int line, Value& out);
+    bool fastTryLoop(const StmtPtr& stmt, const EnvPtr& env, Value& ret, Flow& flow);
+    Value fastIndex(Value& obj, Value& idx, int line);
+    Value fastIndexSet(Value& obj, Value& idx, Value& val, int line);
+    Value fastNeg(Value& v, int line);
+    void fastPrint(std::vector<Value>& vals);
+    struct FastGuard { void* prev; explicit FastGuard(Interpreter* i); ~FastGuard(); };
 
     // ---- OOP: class/struct/enum runtime (rin_interpreter.cpp) ----
     // اسم الصنف -> تعريفه (ClassDef). سجل عام واحد (بنفس فلسفة `containers` أعلاه: كل الأصناف
