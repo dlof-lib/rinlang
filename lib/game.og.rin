@@ -1,0 +1,494 @@
+// ============================================================================
+//  lib/game.og.rin — محرّك ألعاب صغير لـ Rin فوق piano
+//  استيراد:   @import "game";          (أو  @import "lib/game.og.rin";)
+//
+//  الفكرة: تكتب اللعبة مرة واحدة بأربع دوال (init · key · update · draw)،
+//  والمحرّك يشغّلها بثلاث طرق من دون أن تغيّر سطراً:
+//     1) صورة/لقطة SVG لأي لحظة            gm_save(g, "shot.svg")
+//     2) فيلم SVG متحرك (يلعبه روبوت)       gm_record(g, "play.svg", ticks, fps)
+//     3) لعب حيّ في الطرفية بالأسهم/WASD     gm_play(g)
+//
+//  مثال مصغّر:
+//     let g = gm_new("Demo", 12, 12, {});
+//     gm_on(g, "init",   fun(g) { g["s"]["x"] = 0; });
+//     gm_on(g, "key",    fun(g, k) { if (k == "space") { gm_score(g, 1); } });
+//     gm_on(g, "update", fun(g) { g["s"]["x"] = (g["s"]["x"] + 1) % 12; });
+//     gm_on(g, "draw",   fun(g) { gm_cell(g, g["s"]["x"], 5, "accent", "round"); });
+//     gm_start(g);   gm_save(g, "demo.svg");
+//
+//  كل الدوال بادئتها gm_ (كما تبدأ دوال piano بـ pn_). التوثيق: docs/GAME.md
+// ============================================================================
+@import "piano";
+
+// ---------------------------------------------------------------------------
+//  1) الثيمات — لوحة ألوان بأدوار (role → لون)
+// ---------------------------------------------------------------------------
+fun gm_themes() {
+    return {
+        "neon": {
+            "bg": "#0b1020", "bg2": "#1e1b4b", "board": "#0f172a", "grid": "#ffffff0d", "wall": "#334155",
+            "text": "#e2e8f0", "dim": "#94a3b8", "accent": "#22d3ee", "good": "#1db143", "bad": "#f43f5e",
+            "head": "#34d399", "body": "#10b981", "tail": "#0e7490", "food": "#f43f5e", "bonus": "#fbbf24",
+            "p1": "#22d3ee", "p2": "#f472b6", "ball": "#f8fafc",
+            "b0": "#f43f5e", "b1": "#fb923c", "b2": "#fbbf24", "b3": "#34d399", "b4": "#22d3ee", "b5": "#818cf8"
+        },
+        "classic": {
+            "bg": "#0f380f", "bg2": "#306230", "board": "#9bbc0f", "grid": "#8bac0f", "wall": "#306230",
+            "text": "#9bbc0f", "dim": "#8bac0f", "accent": "#0f380f", "good": "#306230", "bad": "#0f380f",
+            "head": "#0f380f", "body": "#306230", "tail": "#306230", "food": "#0f380f", "bonus": "#0f380f",
+            "p1": "#0f380f", "p2": "#306230", "ball": "#0f380f",
+            "b0": "#0f380f", "b1": "#306230", "b2": "#0f380f", "b3": "#306230", "b4": "#0f380f", "b5": "#306230"
+        },
+        "ocean": {
+            "bg": "#03045e", "bg2": "#0077b6", "board": "#023e8a", "grid": "#ffffff12", "wall": "#0096c7",
+            "text": "#caf0f8", "dim": "#90e0ef", "accent": "#00b4d8", "good": "#80ed99", "bad": "#ff6b6b",
+            "head": "#ffd166", "body": "#f4a261", "tail": "#e76f51", "food": "#ef476f", "bonus": "#ffd166",
+            "p1": "#ffd166", "p2": "#ef476f", "ball": "#ffffff",
+            "b0": "#ef476f", "b1": "#f78c6b", "b2": "#ffd166", "b3": "#06d6a0", "b4": "#118ab2", "b5": "#8338ec"
+        },
+        "sunset": {
+            "bg": "#2d1b3d", "bg2": "#7b2d5b", "board": "#1f1230", "grid": "#ffffff10", "wall": "#5b3a6e",
+            "text": "#ffe8d6", "dim": "#d4a5a5", "accent": "#ff9e5e", "good": "#a7e8bd", "bad": "#ff5d73",
+            "head": "#ffd23f", "body": "#ff9e5e", "tail": "#ee6c4d", "food": "#ff5d73", "bonus": "#ffd23f",
+            "p1": "#ff9e5e", "p2": "#a78bfa", "ball": "#fff1e6",
+            "b0": "#ff5d73", "b1": "#ff9e5e", "b2": "#ffd23f", "b3": "#a7e8bd", "b4": "#6ec6ff", "b5": "#a78bfa"
+        }
+    };
+}
+fun gm_theme_names() { return keys(gm_themes()); }
+
+// لون دور ما؛ إن بدأ النص بـ # فهو لون حرفي يُعاد كما هو
+fun gm_col(g, role) {
+    if (len(role) > 0 and substr(role, 0, 1) == "#") { return role; }
+    let t = g["pal"];
+    if (has(t, role)) { return t[role]; }
+    return "#ffffff";
+}
+
+// ---------------------------------------------------------------------------
+//  2) إنشاء اللعبة والخطّافات (hooks)
+// ---------------------------------------------------------------------------
+//  opts: cell (حجم الخلية px، 24) · theme ("neon") · tps (خطوات/ثانية، 10) · hud (true) · pad (16)
+fun gm_new(title, cols, rows, opts) {
+    let cell = 24;
+    if (has(opts, "cell")) { cell = opts["cell"]; }
+    let theme = "neon";
+    if (has(opts, "theme")) { theme = opts["theme"]; }
+    let tps = 10;
+    if (has(opts, "tps")) { tps = opts["tps"]; }
+    let hud = true;
+    if (has(opts, "hud")) { hud = opts["hud"]; }
+    let pad = 16;
+    if (has(opts, "pad")) { pad = opts["pad"]; }
+    let hudh = 0;
+    if (hud) { hudh = 52; }
+    let themes = gm_themes();
+    if (has(themes, theme) == false) { theme = "neon"; }
+    return {
+        "title": title, "cols": cols, "rows": rows, "cell": cell, "pad": pad, "hudh": hudh, "hud": hud,
+        "theme": theme, "pal": themes[theme], "tps": tps, "tps0": tps,
+        "s": {}, "hooks": {}, "cmds": [], "keys": [],
+        "score": 0, "best": 0, "tick": 0, "over": false, "won": false, "paused": false,
+        "msg": "", "auto": false, "started": false, "opts": opts
+    };
+}
+
+// تسجيل خطّاف: "init" (g) · "key" (g, key) · "update" (g) · "draw" (g) · "bot" (g) → اسم مفتاح أو nil
+fun gm_on(g, ev, fn) { g["hooks"][ev] = fn; return g; }
+
+fun gm_has_hook(g, ev) { return has(g["hooks"], ev); }
+
+// تغيير الثيم أثناء اللعب
+fun gm_set_theme(g, name) {
+    let themes = gm_themes();
+    if (has(themes, name)) { g["theme"] = name; g["pal"] = themes[name]; }
+    return g;
+}
+
+// ---------------------------------------------------------------------------
+//  3) دورة الحياة: بدء · ضغط مفتاح · خطوة
+// ---------------------------------------------------------------------------
+fun gm_start(g) {
+    g["s"] = {};
+    g["score"] = 0; g["tick"] = 0; g["over"] = false; g["won"] = false; g["paused"] = false;
+    g["msg"] = ""; g["keys"] = []; g["tps"] = g["tps0"];
+    if (gm_has_hook(g, "init")) { let f = g["hooks"]["init"]; f(g); }
+    g["started"] = true;
+    return g;
+}
+
+fun gm_press(g, key) { push(g["keys"], key); return g; }
+
+fun gm_score(g, n) {
+    g["score"] = g["score"] + n;
+    if (g["score"] > g["best"]) { g["best"] = g["score"]; }
+    return g["score"];
+}
+
+// إنهاء اللعبة (won=true للفوز)
+fun gm_end(g, won) {
+    g["over"] = true; g["won"] = won;
+    if (g["score"] > g["best"]) { g["best"] = g["score"]; }
+    return g;
+}
+
+fun gm_step(g) {
+    if (g["started"] == false) { gm_start(g); }
+    if (g["over"]) {
+        // بعد النهاية: r يعيد البدء
+        let i = 0;
+        while (i < len(g["keys"])) {
+            if (g["keys"][i] == "r" or g["keys"][i] == "enter") { let b = g["best"]; gm_start(g); g["best"] = b; return g; }
+            i = i + 1;
+        }
+        g["keys"] = [];
+        return g;
+    }
+    if (g["auto"] and gm_has_hook(g, "bot")) {
+        let bf = g["hooks"]["bot"];
+        let bk = bf(g);
+        if (bk != nil) { push(g["keys"], bk); }
+    }
+    let ks = g["keys"];
+    g["keys"] = [];
+    let j = 0;
+    while (j < len(ks)) {
+        let k = ks[j];
+        if (k == "p") { g["paused"] = (g["paused"] == false); }
+        else if (g["paused"] == false and gm_has_hook(g, "key")) { let kf = g["hooks"]["key"]; kf(g, k); }
+        j = j + 1;
+    }
+    if (g["paused"]) { return g; }
+    if (gm_has_hook(g, "update")) { let uf = g["hooks"]["update"]; uf(g); }
+    g["tick"] = g["tick"] + 1;
+    return g;
+}
+
+// يشغّل ticks خطوة بلا رسم (للاختبار/المحاكاة). keys: قائمة [[خطوة, "مفتاح"], ...] اختيارية
+fun gm_sim(g, ticks, keys) {
+    if (g["started"] == false) { gm_start(g); }
+    let i = 0;
+    while (i < ticks and g["over"] == false) {
+        let k = 0;
+        while (k < len(keys)) { if (keys[k][0] == g["tick"]) { gm_press(g, keys[k][1]); } k = k + 1; }
+        gm_step(g);
+        i = i + 1;
+    }
+    return g;
+}
+
+// اتجاه من اسم مفتاح: [dx, dy] أو nil — الأسهم أو WASD
+fun gm_dir(k) {
+    if (k == "up" or k == "w") { return [0, -1]; }
+    if (k == "down" or k == "s") { return [0, 1]; }
+    if (k == "left" or k == "a") { return [-1, 0]; }
+    if (k == "right" or k == "d") { return [1, 0]; }
+    return nil;
+}
+
+// عشوائي صحيح في [0, n)
+fun gm_rand(n) { return floor(random() * n); }
+
+// ---------------------------------------------------------------------------
+//  4) أوامر الرسم المجرّدة — تعمل على الخلفيتين (piano + الطرفية)
+//     الإحداثيات بوحدة الخلايا (قد تكون كسرية). role = اسم من الثيم أو لون #rrggbb
+//     shape: "rect" · "round" · "circle" · "diamond" · "head" (مع اتجاه dx,dy)
+// ---------------------------------------------------------------------------
+fun gm_cell(g, x, y, role, shape) { push(g["cmds"], ["cell", x, y, role, shape, 0, 0]); return g; }
+fun gm_head(g, x, y, role, dx, dy) { push(g["cmds"], ["cell", x, y, role, "head", dx, dy]); return g; }
+fun gm_rect(g, x, y, w, h, role, shape) { push(g["cmds"], ["rect", x, y, w, h, role, shape]); return g; }
+// نص بإحداثيات خلايا؛ anchor: "start" | "middle" | "end"
+fun gm_text(g, x, y, s, role, size, anchor) { push(g["cmds"], ["text", x, y, s, role, size, anchor]); return g; }
+
+// ---------------------------------------------------------------------------
+//  5) خلفية piano
+// ---------------------------------------------------------------------------
+fun gm_size(g) {
+    let w = g["cols"] * g["cell"] + g["pad"] * 2;
+    let h = g["rows"] * g["cell"] + g["pad"] * 2 + g["hudh"] + 18;   // 18px شريط سفلي لسطر الحالة
+    return [w, h];
+}
+
+fun gm_px(g, x) { return g["pad"] + x * g["cell"]; }
+fun gm_py(g, y) { return g["pad"] + g["hudh"] + y * g["cell"]; }
+
+fun gm_paint_cmd(g, c, m) {
+    let k = m[0];
+    let cs = g["cell"];
+    if (k == "cell") {
+        let px = gm_px(g, m[1]);
+        let py = gm_py(g, m[2]);
+        let col = gm_col(g, m[3]);
+        let shape = m[4];
+        let ins = 1.5;
+        if (shape == "rect") { pn_rect(c, px + 0.5, py + 0.5, cs - 1, cs - 1, {"fill": col}); }
+        else if (shape == "circle") { pn_circle(c, px + cs / 2, py + cs / 2, cs / 2 - 3, {"fill": col, "glow": 5}); }
+        else if (shape == "diamond") {
+            let h = cs / 2;
+            pn_polygon(c, [[px + h, py + 2], [px + cs - 2, py + h], [px + h, py + cs - 2], [px + 2, py + h]], {"fill": col, "glow": 6});
+        }
+        else if (shape == "head") {
+            pn_rrect(c, px + ins, py + ins, cs - ins * 2, cs - ins * 2, cs * 0.32, {"fill": col, "glow": 4});
+            // العينان تنظران في اتجاه الحركة
+            let dx = m[5]; let dy = m[6];
+            let cx = px + cs / 2 + dx * cs * 0.16;
+            let cy = py + cs / 2 + dy * cs * 0.16;
+            let sx = 0 - dy; let sy = dx;
+            if (dx == 0 and dy == 0) { sx = 1; sy = 0; }
+            let off = cs * 0.2;
+            pn_circle(c, cx + sx * off, cy + sy * off, cs * 0.12, {"fill": "#0b1020"});
+            pn_circle(c, cx - sx * off, cy - sy * off, cs * 0.12, {"fill": "#0b1020"});
+            pn_circle(c, cx + sx * off + dx * cs * 0.03, cy + sy * off + dy * cs * 0.03, cs * 0.05, {"fill": "#ffffff"});
+            pn_circle(c, cx - sx * off + dx * cs * 0.03, cy - sy * off + dy * cs * 0.03, cs * 0.05, {"fill": "#ffffff"});
+        }
+        else { pn_rrect(c, px + ins, py + ins, cs - ins * 2, cs - ins * 2, cs * 0.28, {"fill": col}); }
+    }
+    else if (k == "rect") {
+        let rx = gm_px(g, m[1]);
+        let ry = gm_py(g, m[2]);
+        let rw = m[3] * cs;
+        let rh = m[4] * cs;
+        let col2 = gm_col(g, m[5]);
+        if (m[6] == "rect") { pn_rect(c, rx, ry, rw, rh, {"fill": col2}); }
+        else if (m[6] == "circle") { pn_ellipse(c, rx + rw / 2, ry + rh / 2, rw / 2, rh / 2, {"fill": col2, "glow": 6}); }
+        else { pn_rrect(c, rx, ry, rw, rh, min(rw, rh) * 0.35, {"fill": col2}); }
+    }
+    else if (k == "text") {
+        let tx = gm_px(g, m[1]);
+        let ty = gm_py(g, m[2]);
+        pn_text(c, tx, ty, m[3], {"size": m[5], "weight": 700, "anchor": m[6], "fill": gm_col(g, m[4])});
+    }
+    return nil;
+}
+
+// يرسم حالة اللعبة الحالية على لوحة piano موجودة (تُستعمل مع pn_film أيضاً)
+fun gm_paint(g, c) {
+    let sz = gm_size(g);
+    let W = sz[0];
+    let H = sz[1];
+    let cs = g["cell"];
+    let pal = g["pal"];
+    pn_rect(c, 0, 0, W, H, {"grad": [pal["bg"], pal["bg2"]], "angle": 70});
+    // اللوح
+    let bx = g["pad"];
+    let by = g["pad"] + g["hudh"];
+    let bw = g["cols"] * cs;
+    let bh = g["rows"] * cs;
+    pn_rrect(c, bx - 6, by - 6, bw + 12, bh + 12, 12, {"fill": pal["board"], "stroke": pal["wall"], "sw": 2, "shadow": true});
+    // شبكة خفيفة (نقاط عند التقاطعات تكفي وتخفّف حجم الملف)
+    let gy = 1;
+    while (gy < g["rows"]) {
+        pn_line(c, bx, by + gy * cs, bx + bw, by + gy * cs, {"stroke": pal["grid"], "sw": 1});
+        gy = gy + 1;
+    }
+    let gx = 1;
+    while (gx < g["cols"]) {
+        pn_line(c, bx + gx * cs, by, bx + gx * cs, by + bh, {"stroke": pal["grid"], "sw": 1});
+        gx = gx + 1;
+    }
+    // محتوى اللعبة
+    g["cmds"] = [];
+    if (gm_has_hook(g, "draw")) { let df = g["hooks"]["draw"]; df(g); }
+    let i = 0;
+    while (i < len(g["cmds"])) { gm_paint_cmd(g, c, g["cmds"][i]); i = i + 1; }
+    // الشريط العلوي
+    if (g["hud"]) {
+        // اللوح الضيّق (أقل من 340px): عنوان أصغر وبلا BEST كي لا يتداخل الشريط
+        let narrow = W < 340;
+        let tsize = 20;
+        if (narrow) { tsize = 15; }
+        pn_text(c, g["pad"], 34, g["title"], {"size": tsize, "weight": 800, "fill": pal["text"]});
+        let right = W - g["pad"];
+        pn_rrect(c, right - 118, 14, 118, 30, 15, {"fill": "#ffffff14", "stroke": pal["wall"], "sw": 1});
+        pn_text(c, right - 59, 35, "SCORE " + str(g["score"]), {"size": 14, "weight": 700, "anchor": "middle", "fill": pal["accent"]});
+        if (g["best"] > 0 and narrow == false) {
+            pn_text(c, right - 130, 35, "BEST " + str(g["best"]), {"size": 12, "anchor": "end", "fill": pal["dim"]});
+        }
+    }
+    // طبقات الحالة
+    if (g["over"]) {
+        pn_rect(c, bx - 6, by - 6, bw + 12, bh + 12, {"fill": "#000000a0"});
+        let head = "GAME OVER";
+        let col = pal["bad"];
+        if (g["won"]) { head = "YOU WIN!"; col = pal["good"]; }
+        pn_text(c, bx + bw / 2, by + bh / 2 - 6, head, {"size": 34, "weight": 800, "anchor": "middle", "fill": col, "glow": 8});
+        pn_text(c, bx + bw / 2, by + bh / 2 + 26, "score " + str(g["score"]), {"size": 18, "anchor": "middle", "fill": pal["text"]});
+        pn_text(c, bx + bw / 2, by + bh / 2 + 52, "press R to restart", {"size": 13, "anchor": "middle", "fill": pal["dim"]});
+    }
+    else if (g["paused"]) {
+        pn_rect(c, bx - 6, by - 6, bw + 12, bh + 12, {"fill": "#00000080"});
+        pn_text(c, bx + bw / 2, by + bh / 2, "PAUSED", {"size": 30, "weight": 800, "anchor": "middle", "fill": pal["text"]});
+    }
+    if (g["msg"] != "") {
+        pn_text(c, bx + bw / 2, by + bh + 26, g["msg"], {"size": 11, "anchor": "middle", "fill": pal["dim"]});
+    }
+    return c;
+}
+
+// لوحة piano جديدة بحالة اللعبة الحالية
+fun gm_scene(g) {
+    let sz = gm_size(g);
+    let c = pn_canvas(sz[0], sz[1]);
+    pn_theme(c, "dark");
+    pn_title(c, g["title"]);
+    gm_paint(g, c);
+    return c;
+}
+
+// يحفظ لقطة بالامتداد: .svg · .puo · .html
+fun gm_save(g, path) { return pn_save(gm_scene(g), path); }
+
+// ---------------------------------------------------------------------------
+//  6) التسجيل: يلعب (بالروبوت أو بمفاتيح مكتوبة) ويخرج فيلماً متحركاً
+// ---------------------------------------------------------------------------
+let _gm_rec = {"g": nil, "keys": [], "every": 1};
+
+fun _gm_rec_frame(c, t, p, i, n) {
+    let g = _gm_rec["g"];
+    let ks = _gm_rec["keys"];
+    let k = 0;
+    while (k < len(ks)) { if (ks[k][0] == g["tick"]) { gm_press(g, ks[k][1]); } k = k + 1; }
+    gm_step(g);
+    gm_paint(g, c);
+    return nil;
+}
+
+//  ticks: عدد الخطوات (= عدد الإطارات) · fps: سرعة العرض · keys: [[خطوة, مفتاح], …] أو [] مع g["auto"]=true
+//  تُعيد فيلم piano؛ احفظه بـ pn_save(film, "x.svg") أو استعمل gm_record الذي يحفظ مباشرة.
+fun gm_film(g, ticks, fps, keys) {
+    if (g["started"] == false) { gm_start(g); }
+    _gm_rec["g"] = g;
+    _gm_rec["keys"] = keys;
+    let sz = gm_size(g);
+    return pn_film(sz[0], sz[1], fps, ticks / fps, "dark", _gm_rec_frame);
+}
+
+fun gm_record(g, path, ticks, fps, keys) {
+    let f = gm_film(g, ticks, fps, keys);
+    pn_save(f, path);
+    return f;
+}
+
+// ---------------------------------------------------------------------------
+//  7) خلفية الطرفية — لعب حيّ بالأسهم
+// ---------------------------------------------------------------------------
+fun _gm_hex(h, i) {
+    // يحوّل خانتين سداسيتين إلى رقم
+    let digits = "0123456789abcdef";
+    let a = indexOf(digits, substr(h, i, 1));
+    let b = indexOf(digits, substr(h, i + 1, 1));
+    return a * 16 + b;
+}
+
+fun _gm_bg(col) { return ansi("bg:" + substr(col, 0, 7)); }
+
+// يرسم حالة اللعبة كنص ملوّن (قائمة أسطر) — صالح للطباعة في أي طرفية تدعم ألوان 24-bit
+fun gm_text_frame(g) {
+    g["cmds"] = [];
+    if (gm_has_hook(g, "draw")) { let df = g["hooks"]["draw"]; df(g); }
+    let cols = g["cols"];
+    let rows = g["rows"];
+    // شبكة الأدوار
+    let buf = [];
+    let y = 0;
+    while (y < rows) {
+        let row = [];
+        let x = 0;
+        while (x < cols) { push(row, ""); x = x + 1; }
+        push(buf, row);
+        y = y + 1;
+    }
+    let i = 0;
+    while (i < len(g["cmds"])) {
+        let m = g["cmds"][i];
+        if (m[0] == "cell") {
+            let cx = floor(m[1]); let cy = floor(m[2]);
+            if (cx >= 0 and cx < cols and cy >= 0 and cy < rows) { buf[cy][cx] = m[3]; }
+        }
+        else if (m[0] == "rect") {
+            let x0 = floor(m[1] + 0.5); let y0 = floor(m[2] + 0.5);
+            let x1 = floor(m[1] + m[3] + 0.5) - 1; let y1 = floor(m[2] + m[4] + 0.5) - 1;
+            if (x1 < x0) { x1 = x0; }
+            if (y1 < y0) { y1 = y0; }
+            let yy = y0;
+            while (yy <= y1) {
+                let xx = x0;
+                while (xx <= x1) {
+                    if (xx >= 0 and xx < cols and yy >= 0 and yy < rows) { buf[yy][xx] = m[5]; }
+                    xx = xx + 1;
+                }
+                yy = yy + 1;
+            }
+        }
+        i = i + 1;
+    }
+    let lines = [];
+    let reset = ansi("/");
+    let boardbg = _gm_bg(gm_col(g, "board"));
+    push(lines, ansi("bold") + g["title"] + reset + "   SCORE " + str(g["score"]) + "   BEST " + str(g["best"]));
+    let frame = ansi("#" + substr(gm_col(g, "wall"), 1, 6));
+    push(lines, frame + "┌" + join(_gm_rep("──", cols), "") + "┐" + reset);
+    let r = 0;
+    while (r < rows) {
+        let s = frame + "│" + reset;
+        let c2 = 0;
+        let prev = "?";
+        while (c2 < cols) {
+            let role = buf[r][c2];
+            if (role != prev) {
+                if (role == "") { s = s + boardbg; } else { s = s + _gm_bg(gm_col(g, role)); }
+                prev = role;
+            }
+            s = s + "  ";
+            c2 = c2 + 1;
+        }
+        s = s + reset + frame + "│" + reset;
+        push(lines, s);
+        r = r + 1;
+    }
+    push(lines, frame + "└" + join(_gm_rep("──", cols), "") + "┘" + reset);
+    let status = "arrows/WASD move · P pause · Q quit";
+    if (g["over"]) { status = "GAME OVER — R restart · Q quit"; if (g["won"]) { status = "YOU WIN! — R restart · Q quit"; } }
+    else if (g["paused"]) { status = "PAUSED — P resume"; }
+    push(lines, status + "          ");
+    return lines;
+}
+
+fun _gm_rep(s, n) {
+    let out = [];
+    let i = 0;
+    while (i < n) { push(out, s); i = i + 1; }
+    return out;
+}
+
+// حلقة اللعب الحيّ. تحتاج طرفية حقيقية (tty). Q أو Esc للخروج.
+fun gm_play(g) {
+    if (rawMode(true) == false) {
+        print "gm_play تحتاج طرفية تفاعلية (tty). استعمل gm_record أو gm_save لإخراج صورة.";
+        return nil;
+    }
+    let esc = uchr(27);
+    print esc + "[2J" + esc + "[?25l";
+    if (g["started"] == false) { gm_start(g); }
+    let quit = false;
+    let next = clockMs();
+    while (quit == false) {
+        let k = keyPoll();
+        while (k != nil) {
+            if (k == "q" or k == "esc" or k == "ctrl-c") { quit = true; }
+            else { gm_press(g, k); }
+            k = keyPoll();
+        }
+        let now = clockMs();
+        if (now >= next) {
+            gm_step(g);
+            next = now + 1000 / g["tps"];
+            let lines = gm_text_frame(g);
+            print esc + "[H" + join(lines, "\n");
+        }
+        sleepMs(2);
+    }
+    rawMode(false);
+    print esc + "[?25h" + esc + "[0m";
+    return g;
+}
