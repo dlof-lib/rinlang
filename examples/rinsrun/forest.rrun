@@ -1,0 +1,18 @@
+# forest.rrun — مستوى «الغابة»: ركض متوسط الصعوبة مع نهاية عند 6000px
+rinsrun 1
+name Forest Dash
+seed 42
+theme ocean
+speed 600
+maxspeed 1200
+accel 20
+gravity 90
+jump 1500
+jumps 2
+length 6000
+start 600
+gap 300 560
+coinvalue 10
+obstacle spike w 40 h 50 weight 3
+obstacle block w 60 h 80 weight 2
+coin h 110 weight 2
