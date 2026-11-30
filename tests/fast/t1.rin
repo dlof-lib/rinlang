@@ -1,0 +1,32 @@
+let g = 10;
+let s = "";
+let arr = [1,2,3];
+let m = {"a": 1, "b": 2};
+fun add(a, b) { return a + b; }
+fun cat(x, y) { return x + y; }
+fun fact(n) { if (n <= 1) { return 1; } return n * fact(n - 1); }
+fun sumTo(n) { let t = 0; let i = 0; while (i < n) { t = t + i; i = i + 1; } return t; }
+fun usesGlobal(n) { let k = 0; for (let i = 0; i < n; i = i + 1) { g = g + 1; s = s + "x"; k = k + g; } return k; }
+fun arrs(n) { let a = []; for (let i = 0; i < n; i = i + 1) { a[i] = i * 2; push(a, i); } let t = 0; for (let j = 0; j < len(a); j = j + 1) { t = t + a[j]; } return t; }
+fun strs(n) { let r = ""; for (let i = 0; i < n; i = i + 1) { r = r + i + ","; } return r; }
+fun mixed(x) { if (x == 1) { return "one"; } else if (x == 2) { return [1,2]; } else if (x == 3) { return {"k": x}; } return nil; }
+fun logic(a, b) { return (a and b) or (!a and !b); }
+fun tern(a) { return a > 2 ? "big" : "small"; }
+fun neg(a) { return -a; }
+fun brk(n) { let c = 0; for (let i = 0; i < n; i = i + 1) { if (i == 3) { continue; } if (i == 7) { break; } c = c + i; } return c; }
+fun nested(n) { let c = 0; for (let i = 0; i < n; i = i + 1) { for (let j = 0; j < n; j = j + 1) { if ((i + j) % 2 == 0) { c = c + 1; } } } return c; }
+fun pr(x, y) { print x, y; print "done"; return x; }
+fun mp(k) { return m[k]; }
+fun idxs(s, i) { return s[i]; }
+fun shadow(x) { let x = x + 1; { let x = 100; print x; } return x; }
+fun noret(x) { x = x + 1; }
+fun cmpstr(a, b) { return a == b; }
+fun lt(a, b) { return a < b; }
+print add(1,2), add("a","b"), add("a", 1), cat("q", 2);
+print fact(10), sumTo(1000), usesGlobal(10), g, s, arrs(10), strs(5);
+print mixed(1), mixed(2), mixed(3), mixed(4);
+print logic(true,false), logic(false,false), logic(0,1), tern(5), tern(1), neg(5);
+print brk(20), nested(10);
+pr(1, "z"); print mp("a"), mp("zz"), idxs("hello", 1), idxs([5,6,7], 2), shadow(1), noret(1);
+print cmpstr("a","a"), cmpstr(1,1), cmpstr(nil,nil), cmpstr([1],[1]), lt(1,2), lt("a","b");
+print 7 % 3, 7.5 % 2, abs(-3), sqrt(16), floor(2.7), min(3,2), max(3,2), pow(2,10), len("abc"), len([1,2]);
