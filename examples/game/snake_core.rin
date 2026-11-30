@@ -1,0 +1,221 @@
+// examples/game/snake_core.rin — لعبة الدودة (Snake) فوق lib/game.og.rin + piano
+// تُستورد من snake.rin (لعب حيّ) ومن snake_preview.rin (صور وفيلم SVG).
+@import "game";
+
+// ---- أدوات مساعدة ----------------------------------------------------------
+fun snake_occupied(s, x, y) {
+    let i = 0;
+    while (i < len(s["snake"])) {
+        if (s["snake"][i][0] == x and s["snake"][i][1] == y) { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fun snake_spawn(g, kind) {
+    let s = g["s"];
+    let tries = 0;
+    while (tries < 400) {
+        let x = gm_rand(g["cols"]);
+        let y = gm_rand(g["rows"]);
+        let bad = snake_occupied(s, x, y);
+        if (s["food"] != nil and s["food"][0] == x and s["food"][1] == y) { bad = true; }
+        if (s["bonus"] != nil and s["bonus"][0] == x and s["bonus"][1] == y) { bad = true; }
+        if (bad == false) { return [x, y]; }
+        tries = tries + 1;
+    }
+    return nil;
+}
+
+fun snake_init(g) {
+    let s = g["s"];
+    let cx = floor(g["cols"] / 2);
+    let cy = floor(g["rows"] / 2);
+    s["snake"] = [[cx, cy], [cx - 1, cy], [cx - 2, cy]];   // الرأس أولاً
+    s["dir"] = [1, 0];
+    s["pending"] = [];
+    s["food"] = nil;
+    s["bonus"] = nil;
+    s["bonusLeft"] = 0;
+    s["eaten"] = 0;
+    s["grow"] = 0;
+    s["food"] = snake_spawn(g, "food");
+}
+
+fun snake_key(g, k) {
+    let d = gm_dir(k);
+    if (d == nil) { return nil; }
+    let s = g["s"];
+    // الاتجاه المرجعي: آخر اتجاه في الطابور أو الحالي (يمنع الانعكاس الفوري)
+    let ref = s["dir"];
+    if (len(s["pending"]) > 0) { ref = s["pending"][len(s["pending"]) - 1]; }
+    if (d[0] == 0 - ref[0] and d[1] == 0 - ref[1]) { return nil; }
+    if (d[0] == ref[0] and d[1] == ref[1]) { return nil; }
+    if (len(s["pending"]) < 2) { push(s["pending"], d); }
+    return nil;
+}
+
+fun snake_update(g) {
+    let s = g["s"];
+    if (len(s["pending"]) > 0) {
+        s["dir"] = s["pending"][0];
+        s["pending"] = slice(s["pending"], 1, len(s["pending"]));
+    }
+    let head = s["snake"][0];
+    let nx = head[0] + s["dir"][0];
+    let ny = head[1] + s["dir"][1];
+    if (has(g["opts"], "wrap") and g["opts"]["wrap"]) {
+        nx = (nx + g["cols"]) % g["cols"];
+        ny = (ny + g["rows"]) % g["rows"];
+    }
+    // اصطدام بالجدار
+    if (nx < 0 or ny < 0 or nx >= g["cols"] or ny >= g["rows"]) { gm_end(g, false); return nil; }
+    // اصطدام بالجسم (الذيل يتحرّك فلا يُحسب إلا إن كبرنا)
+    let n = len(s["snake"]);
+    let limit = n - 1;
+    if (s["grow"] > 0) { limit = n; }
+    let i = 0;
+    while (i < limit) {
+        if (s["snake"][i][0] == nx and s["snake"][i][1] == ny) { gm_end(g, false); return nil; }
+        i = i + 1;
+    }
+    // تقدّم: رأس جديد، وأزل الذيل ما لم نكبر
+    let body = [[nx, ny]];
+    if (s["grow"] > 0) {
+        body = concat(body, s["snake"]);
+        s["grow"] = s["grow"] - 1;
+    } else {
+        body = concat(body, slice(s["snake"], 0, n - 1));
+    }
+    s["snake"] = body;
+    // أكل الطعام
+    if (s["food"] != nil and s["food"][0] == nx and s["food"][1] == ny) {
+        gm_score(g, 10);
+        s["grow"] = s["grow"] + 1;
+        s["eaten"] = s["eaten"] + 1;
+        s["food"] = snake_spawn(g, "food");
+        // تسارع تدريجي كل 4 تفاحات
+        let lvl = floor(s["eaten"] / 4);
+        g["tps"] = min(g["tps0"] + lvl * 1.5, g["tps0"] * 2.2);
+        // مكافأة نادرة كل 5 تفاحات
+        if (s["eaten"] % 5 == 0 and s["bonus"] == nil) { s["bonus"] = snake_spawn(g, "bonus"); s["bonusLeft"] = 40; }
+        if (s["food"] == nil) { gm_end(g, true); }
+    }
+    else if (s["bonus"] != nil and s["bonus"][0] == nx and s["bonus"][1] == ny) {
+        gm_score(g, 50);
+        s["grow"] = s["grow"] + 2;
+        s["bonus"] = nil;
+    }
+    if (s["bonus"] != nil) {
+        s["bonusLeft"] = s["bonusLeft"] - 1;
+        if (s["bonusLeft"] <= 0) { s["bonus"] = nil; }
+    }
+}
+
+fun snake_draw(g) {
+    let s = g["s"];
+    if (s["food"] != nil) { gm_cell(g, s["food"][0], s["food"][1], "food", "circle"); }
+    if (s["bonus"] != nil) { gm_cell(g, s["bonus"][0], s["bonus"][1], "bonus", "diamond"); }
+    let n = len(s["snake"]);
+    let i = n - 1;
+    while (i >= 1) {
+        // تدرّج من الرأس إلى الذيل
+        let t = i / n;
+        let col = pn_mix(gm_col(g, "body"), gm_col(g, "tail"), t);
+        gm_cell(g, s["snake"][i][0], s["snake"][i][1], col, "round");
+        i = i - 1;
+    }
+    let h = s["snake"][0];
+    gm_head(g, h[0], h[1], "head", s["dir"][0], s["dir"][1]);
+}
+
+// ---- روبوت: يمشي نحو الطعام بأمان (BFS) وإلا يلاحق ذيله ------------------------
+fun snake_name_of(d) {
+    if (d[0] == 1) { return "right"; }
+    if (d[0] == -1) { return "left"; }
+    if (d[1] == 1) { return "down"; }
+    return "up";
+}
+
+// أول خطوة في أقصر مسار من (sx,sy) إلى (tx,ty) تتجنّب cells المحجوزة؛ nil إن لم يوجد مسار
+fun snake_bfs(g, blocked, sx, sy, tx, ty) {
+    let cols = g["cols"];
+    let rows = g["rows"];
+    let seen = [];
+    let k = 0;
+    while (k < cols * rows) { push(seen, 0); k = k + 1; }
+    let qx = [sx]; let qy = [sy]; let first = [nil];
+    seen[sy * cols + sx] = 1;
+    let head = 0;
+    let dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+    while (head < len(qx)) {
+        let x = qx[head]; let y = qy[head]; let f = first[head];
+        head = head + 1;
+        let d = 0;
+        while (d < 4) {
+            let nx = x + dirs[d][0];
+            let ny = y + dirs[d][1];
+            if (nx >= 0 and ny >= 0 and nx < cols and ny < rows) {
+                let id = ny * cols + nx;
+                if (seen[id] == 0) {
+                    let isGoal = (nx == tx and ny == ty);
+                    if (blocked[id] == 0 or isGoal) {
+                        seen[id] = 1;
+                        let ff = f;
+                        if (ff == nil) { ff = dirs[d]; }
+                        if (isGoal) { return ff; }
+                        push(qx, nx); push(qy, ny); push(first, ff);
+                    }
+                }
+            }
+            d = d + 1;
+        }
+    }
+    return nil;
+}
+
+fun snake_bot(g) {
+    let s = g["s"];
+    let cols = g["cols"];
+    let rows = g["rows"];
+    let blocked = [];
+    let k = 0;
+    while (k < cols * rows) { push(blocked, 0); k = k + 1; }
+    let n = len(s["snake"]);
+    let i = 0;
+    while (i < n - 1) { blocked[s["snake"][i][1] * cols + s["snake"][i][0]] = 1; i = i + 1; }   // الذيل سيتحرّك
+    let h = s["snake"][0];
+    let step = nil;
+    if (s["food"] != nil) { step = snake_bfs(g, blocked, h[0], h[1], s["food"][0], s["food"][1]); }
+    if (step == nil) {
+        let t = s["snake"][n - 1];
+        step = snake_bfs(g, blocked, h[0], h[1], t[0], t[1]);
+    }
+    if (step == nil) {
+        // أي جار حرّ
+        let dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+        let d = 0;
+        while (d < 4) {
+            let nx = h[0] + dirs[d][0]; let ny = h[1] + dirs[d][1];
+            if (nx >= 0 and ny >= 0 and nx < cols and ny < rows and blocked[ny * cols + nx] == 0) { step = dirs[d]; break; }
+            d = d + 1;
+        }
+    }
+    if (step == nil) { return nil; }
+    if (step[0] == s["dir"][0] and step[1] == s["dir"][1]) { return nil; }
+    return snake_name_of(step);
+}
+
+// ---- المُنشئ ---------------------------------------------------------------
+//  opts: cols rows cell theme tps wrap
+fun snake_new(opts) {
+    let cols = 20; if (has(opts, "cols")) { cols = opts["cols"]; }
+    let rows = 16; if (has(opts, "rows")) { rows = opts["rows"]; }
+    let g = gm_new("SNAKE", cols, rows, opts);
+    gm_on(g, "init", snake_init);
+    gm_on(g, "key", snake_key);
+    gm_on(g, "update", snake_update);
+    gm_on(g, "draw", snake_draw);
+    gm_on(g, "bot", snake_bot);
+    return g;
+}
