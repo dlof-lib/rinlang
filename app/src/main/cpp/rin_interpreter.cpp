@@ -10351,6 +10351,7 @@ Interpreter::Flow Interpreter::exec(const StmtPtr& stmt, const EnvPtr& env, Valu
     }
     case StmtKind::WhileStmt: { auto s = std::static_pointer_cast<WhileStmt>(stmt);
         if (accelOn_ && accelLoop(stmt, env)) return Flow::None; // Rin Accel
+        if (fastEnabled_) { Flow fastFlow; if (fastTryLoop(stmt, env, ret, fastFlow)) return fastFlow; } // RinFast
         bool broke = false;
         while (evaluate(s->condition, env).isTruthy()) {
             Flow f = Flow::None;
@@ -10374,6 +10375,7 @@ Interpreter::Flow Interpreter::exec(const StmtPtr& stmt, const EnvPtr& env, Valu
     // الغائب يُعامل كـ true دائماً. increment يُنفَّذ بعد كل تكرار، بما في ذلك بعد continue.
     case StmtKind::ForStmt: { auto s = std::static_pointer_cast<ForStmt>(stmt);
         if (accelOn_ && accelLoop(stmt, env)) return Flow::None; // Rin Accel
+        if (fastEnabled_) { Flow fastFlow; if (fastTryLoop(stmt, env, ret, fastFlow)) return fastFlow; } // RinFast
         auto forEnv = std::make_shared<Environment>(env);
         if (s->initializer) execute(s->initializer, forEnv);
         bool broke = false;
@@ -12900,6 +12902,7 @@ Value Interpreter::instantiateClass(const std::string& className, std::vector<Va
 
 Value Interpreter::callFunction(const std::shared_ptr<Callable>& fn, std::vector<Value>& args, int line) {
     if (accelOn_) { Value accelOut; if (accelCall(fn, args, accelOut)) return accelOut; } // Rin Accel: نواة عددية نقيّة (docs/accel.md)
+    if (fastEnabled_) { Value fastRet; if (fastTryCall(fn, args, line, fastRet)) return fastRet; } // RinFast
     if (args.size() > fn->declaration->params.size() || args.size() < (fn->declaration->minArgs >= 0 ? static_cast<size_t>(fn->declaration->minArgs) : fn->declaration->params.size())) {
         auto d = diagErr(diag::Code::E0007_InvalidArguments, line,
                      "invalid number of arguments for `" + fn->declaration->name + "`");
@@ -15716,3 +15719,7 @@ void Interpreter::dialogAction(const std::shared_ptr<LiveActionStmt>& s, const E
 #include "rin_input.cpp"
 #include "rin_bcvm_compiler.cpp" // RinVM: مترجم AST -> بايتكود + مفكّك
 #include "rin_bcvm_exec.cpp"     // RinVM: حلقة التنفيذ
+#include "rin_fast_glue.inc"      // RinFast: مساعدات بطيئة مطابقة للمفسّر
+#ifndef RIN_FAST_SEPARATE            // المحرك السريع (للتطوير يُبنى منفصلاً: -DRIN_FAST_SEPARATE)
+#include "rin_fast.cpp"
+#endif
