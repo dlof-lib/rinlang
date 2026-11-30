@@ -535,6 +535,9 @@ struct FunctionStmt : Stmt { FunctionStmt() { stmtKind = StmtKind::FunctionStmt;
     // ---- RinVM: بايتكود متن الدالة (rin_vm.h)، يُملأ كسولاً عند أول نداء؛ لا يغيّر أي سلوك موجود ----
     mutable std::shared_ptr<void> vmProto;
     mutable bool vmProtoTicks = false;
+    // RinFast: بايتكود السجلات. fastState: 0 لم تُحاوَل · 1 مؤهَّلة · 2 غير مؤهَّلة.
+    mutable std::shared_ptr<void> fastProto;
+    mutable signed char fastState = 0;
 };
 
 // ---- OOP: class / struct / enum declarations (additive language layer) ----
