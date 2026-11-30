@@ -36,6 +36,7 @@ em++ -O2 -std=c++23 -fexceptions \
   "$CPP_DIR"/rin_lexer.cpp \
   "$CPP_DIR"/rin_parser.cpp \
   "$CPP_DIR"/rin_make.cpp \
+  "$CPP_DIR"/rin_accel.cpp \
   "$CPP_DIR"/rin_interpreter.cpp \
   "$CPP_DIR"/rin_c_api.cpp \
   "$CPP_DIR"/indsin/rin_indsin_c_api.cpp \
