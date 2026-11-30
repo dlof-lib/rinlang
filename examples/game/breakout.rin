@@ -1,0 +1,4 @@
+// Breakout — لعب حيّ:   rin run examples/game/breakout.rin     (←/→ أو A/D)
+@import "./breakout_core.rin";
+let g = breakout_new({"cols": 16, "rows": 18, "tps": 30});
+gm_play(g);
