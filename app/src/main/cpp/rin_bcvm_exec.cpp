@@ -453,6 +453,7 @@ Interpreter::Flow Interpreter::vmLoop(vm::RunState& rs, Value& ret) {
 
     // نداء قيمة دالة: داخل الآلة (إطار جديد)
     auto callFn = [&](const std::shared_ptr<Callable>& fn, std::vector<Value>& args, int line) {
+        if (accelOn_) { Value accelOut; if (accelCall(fn, args, accelOut)) { stack.push_back(std::move(accelOut)); return; } } // Rin Accel
         f->pc = pc;
         vmEnterCall(rs, fn, args, line);
         reload();
