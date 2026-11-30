@@ -1,0 +1,7 @@
+# broken.rrun — مستوى فيه أخطاء متعمّدة لاختبار رسائل الأخطاء (يجب أن تتطابق في Rin وC++ وC#)
+rinsrun 2
+speed fast
+gap 500 100
+obstacle spike w 40 h 50
+jetpack 1
+coin weight 1
