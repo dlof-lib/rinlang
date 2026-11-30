@@ -10350,6 +10350,7 @@ Interpreter::Flow Interpreter::exec(const StmtPtr& stmt, const EnvPtr& env, Valu
         return Flow::None;
     }
     case StmtKind::WhileStmt: { auto s = std::static_pointer_cast<WhileStmt>(stmt);
+        if (accelOn_ && accelLoop(stmt, env)) return Flow::None; // Rin Accel
         bool broke = false;
         while (evaluate(s->condition, env).isTruthy()) {
             Flow f = Flow::None;
@@ -10372,6 +10373,7 @@ Interpreter::Flow Interpreter::exec(const StmtPtr& stmt, const EnvPtr& env, Valu
     // متغيّر يُعلَن فيها (let i = 0) محصوراً ضمن نطاق الحلقة تماماً كسلوك for المعتاد. condition
     // الغائب يُعامل كـ true دائماً. increment يُنفَّذ بعد كل تكرار، بما في ذلك بعد continue.
     case StmtKind::ForStmt: { auto s = std::static_pointer_cast<ForStmt>(stmt);
+        if (accelOn_ && accelLoop(stmt, env)) return Flow::None; // Rin Accel
         auto forEnv = std::make_shared<Environment>(env);
         if (s->initializer) execute(s->initializer, forEnv);
         bool broke = false;
@@ -12897,6 +12899,7 @@ Value Interpreter::instantiateClass(const std::string& className, std::vector<Va
 }
 
 Value Interpreter::callFunction(const std::shared_ptr<Callable>& fn, std::vector<Value>& args, int line) {
+    if (accelOn_) { Value accelOut; if (accelCall(fn, args, accelOut)) return accelOut; } // Rin Accel: نواة عددية نقيّة (docs/accel.md)
     if (args.size() > fn->declaration->params.size() || args.size() < (fn->declaration->minArgs >= 0 ? static_cast<size_t>(fn->declaration->minArgs) : fn->declaration->params.size())) {
         auto d = diagErr(diag::Code::E0007_InvalidArguments, line,
                      "invalid number of arguments for `" + fn->declaration->name + "`");
