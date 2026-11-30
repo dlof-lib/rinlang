@@ -784,6 +784,10 @@ private:
 
 } // namespace flow
 
+// ---- Rin Accel (محرك التسريع): rin_accel.cpp / rin_accel_core.h / docs/accel.md ----
+struct AccelState;
+bool accelDefaultOn(); // RIN_ACCEL=0 يعطّله
+
 class Interpreter;
 // خطّافات تثبيت مكتبات المضيف: كل دالة هنا تُستدعى على كل Interpreter جديد بعد تسجيل الدوال المدمجة
 // (مثلاً indsin.* و indsin.mount/tap/... من rin_indsin_c_api.cpp)، فتعمل في أي برنامج Rin عادي لا داخل indsin فقط.
@@ -1875,8 +1879,20 @@ public:
     static void setDefaultMaxCallDepth(int d) { if (d > 0) defaultMaxCallDepth_ = d; }
     void setMaxCallDepth(int d) { if (d > 0) maxCallDepth_ = d; }
     int maxCallDepth() const { return maxCallDepth_; }
+    // ---- Rin Accel: طبقة تسريع فوق المفسّر (لا تغيّر أي سلوك مرصود؛ انظر docs/accel.md) ----
+    // accelCall: إن كانت الدالة «نقيّة عددية» تُنفَّذ كنواة مسجّلية وتُعاد القيمة في out (true)؛ وإلا false فيكمل المفسّر.
+    // accelLoop: نفس الفكرة لحلقة while/for كاملة (تُكتب المتغيّرات العددية الخارجية عند النجاح فقط).
+    bool accelCall(const std::shared_ptr<Callable>& fn, std::vector<Value>& args, Value& out);
+    bool accelLoop(const StmtPtr& loop, const EnvPtr& env);
+    void setAccelEnabled(bool on) { accelOn_ = on; }
+    bool accelEnabled() const { return accelOn_; }
+    std::string accelReport() const;
+    bool accelIsNative(const std::string& n) const { return natives.count(n) != 0; }
+    bool accelIsClass(const std::string& n) const { return classes.count(n) != 0; }
 private:
     int callDepth = 0;
+    bool accelOn_ = accelDefaultOn();
+    std::shared_ptr<AccelState> accel_;
     // ---- Execution budget (Live Preview infinite-loop protection; see setExecutionBudget()) ----
     long long execBudget_ = 0;  // 0 = unlimited (unchanged default behavior for every existing caller)
     long long execCount_ = 0;   // total execute() calls so far on this Interpreter instance
