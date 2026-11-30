@@ -1,0 +1,32 @@
+name: rins run — parity check (Rin · C++ · C#)
+
+# يبني مفسّر Rin وC++ وC# ثم يشغّل tools/rinsrun_check.py الذي يقارن الطبقات الثلاث.
+on:
+  push:
+    paths:
+      - "lib/rinsrun.og.rin/**"
+      - "tools/rinsrun_check.py"
+      - "tools/rinsrun_cli.rin"
+      - "examples/rinsrun/**"
+      - "tests/verification/rinsrun_basic.*"
+      - ".github/workflows/rinsrun.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build rin CLI
+        run: |
+          set -euo pipefail
+          cmake -B cli/linux/build -S cli/linux -DCMAKE_BUILD_TYPE=Release
+          cmake --build cli/linux/build --target rin -- -j"$(nproc)"
+      - name: Parity check
+        run: python3 tools/rinsrun_check.py --rin "$PWD/cli/linux/build/rin" --fuzz 20
