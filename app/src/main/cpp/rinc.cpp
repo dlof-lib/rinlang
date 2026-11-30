@@ -964,7 +964,7 @@ private:
         for (size_t i = 0; i < n; i++) out << (i ? ", " : "") << "args[" << i << "].num";
         if (!n) out << "0";
         out << "}, r_ = 0;\n";
-        pad(); out << "    if (rk_" << fn->name << "_entry(a_, 0, 300, &r_)) return "
+        pad(); out << "    if (rk_" << fn->name << "_entry(a_, 0, 300, &r_, 0)) return "
                    << (it->second == rinacc::Ty::Bool ? "rt_bool(r_ != 0)" : "rt_num(r_)") << ";\n";
         pad(); out << "}\n";
     }
