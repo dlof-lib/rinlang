@@ -1,0 +1,58 @@
+// اختبار نواة rinsrun — يُقارَن ناتجه بـ rinsrun_basic.expected (شغّله من جذر المستودع)
+@import "rinsrun";
+
+// 1) المولّد العشوائي MINSTD (قيم معروفة: 48271، ثم 48271² mod (2^31-1) = 182605794)
+let g0 = {"rng": 1};
+print rr_rng_next(g0), rr_rng_next(g0);
+
+// 2) فحص الأعداد
+print rr_isint("0"), rr_isint("123456789"), rr_isint("1234567890"), rr_isint(""), rr_isint("12a"), rr_isint("-5");
+
+// 3) لغة المستويات: كلمات إنجليزية وعربية تعطي النتيجة نفسها
+let en = rr_parse("rinsrun 1\nname T\nseed 5\nobstacle a w 40 h 50 weight 1\n");
+let ar = rr_parse("لعبة 1\nاسم T\nبذرة 5\nعائق a عرض 40 ارتفاع 50 وزن 1\n");
+print en["ok"], ar["ok"], rr_dump(en["level"]) == rr_dump(ar["level"]);
+print rr_dump(en["level"]);
+
+// 4) أخطاء: كل خطأ برقم السطر
+let bad = rr_parse("speed x\nfoo 1\ngap 9 3\nobstacle q w 0 h 1 weight 1\ncoin weight 1\n# تعليق\n// تعليق\n");
+print bad["ok"];
+for (let e in bad["errors"]) { print e; }
+print rr_parse("name only\n")["errors"];
+
+// 5) محاكاة حتمية: التشغيل مرتين يعطي المجموع الاختباري نفسه
+let L = en["level"];
+let a = rr_run(L, 500, "bot", [], 0)["g"];
+let b = rr_run(L, 500, "bot", [], 0)["g"];
+print rr_summary(a);
+print rr_summary(a) == rr_summary(b);
+
+// 6) فيزياء القفز: إطار القفز الأول ثم السقوط (gravity 90, jump 1500)
+let g = rr_new(L);
+rr_step(g, true);
+print rr_trace_line(g);
+rr_step(g, false);
+print rr_trace_line(g);
+let n = 2;
+while (g["py"] > 0) { rr_step(g, false); n = n + 1; }
+print "landed after", n, "frames; jumps reset:", g["jumps"];
+
+// 7) قفزة ثانية في الهواء، وثالثة ممنوعة (jumps = 2 افتراضياً)
+let h = rr_new(L);
+rr_step(h, true); rr_step(h, true); rr_step(h, true);
+print "jumps used:", h["jumps"];
+
+// 8) إعادة التسجيل = ذكاء آلي لو سجّلنا إطاراته
+let rec = rr_new(L);
+let frames = [];
+while (rec["state"] == RR_ALIVE and rec["frame"] < 300) {
+    let j = rr_bot(rec);
+    if (j) { push(frames, rec["frame"]); }
+    rr_step(rec, j);
+}
+let rep = rr_new(L);
+rr_play_jumps(rep, frames, 300);
+print rr_summary(rec) == rr_summary(rep), len(frames);
+
+// 9) قسمة الأرضية للعرض
+print rr_px(0), rr_px(250), rr_px(-1), rr_px(-100), rr_px(-101);
