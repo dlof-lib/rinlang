@@ -1,0 +1,26 @@
+fun fib(n) { if (n < 2) { return n; } return fib(n - 1) + fib(n - 2); }
+print fib(20);
+fun gcd(a, b) { while (b != 0) { let t = b; b = a % b; a = t; } return a; }
+print gcd(1071, 462);
+fun isPrime(n) {
+  if (n < 2) { return false; }
+  let i = 2;
+  while (i * i <= n) { if (n % i == 0) { return false; } i = i + 1; }
+  return true;
+}
+let c = 0;
+for (let k = 0; k < 300; k = k + 1) { if (isPrime(k)) { c = c + 1; } }
+print c;
+print isPrime(97), isPrime(100);
+fun collatz(n) { let s = 0; while (n != 1) { if (n % 2 == 0) { n = n / 2; } else { n = 3 * n + 1; } s = s + 1; } return s; }
+print collatz(27);
+fun pw(b, e) { return pow(b, e) + abs(0 - 3) + sqrt(16) + floor(2.7) + ceil(2.1) + round(2.5) + min(4, 2, 9) + max(1, 8, 3); }
+print pw(2, 10);
+fun sel(x) { return x > 5 ? x * 2 : x - 1; }
+print sel(10), sel(2);
+fun lg(a, b) { return a or b; }
+print lg(0, 7), lg(3, 7);
+fun lg2(a, b) { return a and b; }
+print lg2(0, 7), lg2(3, 7);
+fun nt(x) { return !x; }
+print nt(0), nt(5), nt(true);
