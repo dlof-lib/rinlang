@@ -1,0 +1,45 @@
+// يولّد معاينات لعبة الدودة (SVG): لقطات + فيلم متحرك يلعبه الروبوت
+//   rin run examples/game/snake_preview.rin
+@import "./snake_core.rin";
+
+let out = "examples/game/out/";
+seed(11);
+
+// 1) لقطة البداية
+let g = snake_new({"cols": 20, "rows": 16, "tps": 10, "theme": "neon"});
+gm_start(g);
+gm_save(g, out + "snake_start.svg");
+
+// 2) لقطة وسط اللعب: الروبوت يلعب 140 خطوة
+g["auto"] = true;
+gm_sim(g, 140, []);
+print "tick", g["tick"], "score", g["score"], "len", len(g["s"]["snake"]);
+gm_save(g, out + "snake_play.svg");
+
+// 3) لقطة الخسارة: لاعب بشري ينحرف إلى الجدار
+let h = snake_new({"cols": 20, "rows": 16, "tps": 10, "theme": "neon"});
+gm_start(h);
+gm_sim(h, 3, []);
+gm_sim(h, 60, [[3, "up"]]);
+print "over:", h["over"], "score", h["score"];
+gm_save(h, out + "snake_over.svg");
+
+// 4) ثيمات أخرى
+let names = ["classic", "ocean", "sunset"];
+let i = 0;
+while (i < len(names)) {
+    seed(11);
+    let t = snake_new({"cols": 20, "rows": 16, "theme": names[i]});
+    t["auto"] = true;
+    gm_start(t);
+    gm_sim(t, 90, []);
+    gm_save(t, out + "snake_" + names[i] + ".svg");
+    i = i + 1;
+}
+
+// 5) فيلم متحرك: 150 إطاراً بسرعة 12 إطار/ثانية
+seed(11);
+let m = snake_new({"cols": 20, "rows": 16, "theme": "neon"});
+m["auto"] = true;
+let film = gm_record(m, out + "snake_play_anim.svg", 150, 12, []);
+print "film frames:", pn_frame_count(film);
