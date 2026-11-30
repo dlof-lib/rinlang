@@ -67,6 +67,20 @@ inline const char* opName(Op o) {
     return n[static_cast<int>(o)];
 }
 
+// باقي القسمة: fmod كثيرة الكلفة (~10ns)؛ للأعداد الصحيحة الموجبة (الحالة الغالبة) % الصحيحة تعطي النتيجة نفسها بالضبط.
+// (a>0 يستبعد ±0 كي تبقى إشارة الصفر كما في fmod.)
+inline double fastMod(double a, double b) {
+    if (a > 0 && a < 9007199254740992.0 && b > 0 && b < 9007199254740992.0) {
+        if (a < 4294967296.0 && b < 4294967296.0) { // قسمة 32-بت أسرع بكثير من 64-بت
+            const uint32_t ua = static_cast<uint32_t>(a), ub = static_cast<uint32_t>(b);
+            if (static_cast<double>(ua) == a && static_cast<double>(ub) == b) return static_cast<double>(ua % ub);
+        }
+        const int64_t ia = static_cast<int64_t>(a), ib = static_cast<int64_t>(b);
+        if (static_cast<double>(ia) == a && static_cast<double>(ib) == b) return static_cast<double>(ia % ib);
+    }
+    return std::fmod(a, b);
+}
+
 struct Ins {
     Op op = Op::BAIL;
     int32_t d = 0, a = 0, b = 0;
@@ -192,7 +206,7 @@ inline bool run(const Module& m, const double* args, int nargs, const double* in
         case Op::SUB: R[in.d] = R[in.a] - R[in.b]; break;
         case Op::MUL: R[in.d] = R[in.a] * R[in.b]; break;
         case Op::DIV: if (R[in.b] == 0) return false; R[in.d] = R[in.a] / R[in.b]; break;
-        case Op::MOD: if (R[in.b] == 0) return false; R[in.d] = std::fmod(R[in.a], R[in.b]); break;
+        case Op::MOD: if (R[in.b] == 0) return false; R[in.d] = fastMod(R[in.a], R[in.b]); break;
         case Op::NEG: R[in.d] = -R[in.a]; break;
         case Op::NOT: R[in.d] = (R[in.a] == 0) ? 1.0 : 0.0; break;
         case Op::LT: R[in.d] = R[in.a] <  R[in.b] ? 1.0 : 0.0; break;
@@ -258,7 +272,8 @@ inline bool run(const Module& m, const double* args, int nargs, const double* in
 // ---------------------------------------------------------------------------
 // مولِّد C (للـ rinc ولطبقة المضيف الأصلية). كل دالة نواة ← دالة C بمتغيّرات double محلية
 // (يستطيع مترجم C تخصيص سجلات حقيقية لها) + goto لتدفق التحكم.
-//   الاستدعاء:  int <prefix>_entry(const double* args, const double* in, long limit, double* ret)
+//   الاستدعاء:  int <prefix>_entry(const double* args, const double* in, long limit, double* ret, double* outv)
+//   outv: مخرجات نواة الحلقة بترتيب Module::outputs (يجوز null إن لم توجد مخرجات)
 //   يعيد 1 عند النجاح و 0 عند BAIL (يجب على المستدعي حينها تنفيذ المسار الديناميكي العادي).
 //   ابنِ بـ  -O2 -ffp-contract=off  و -lm.
 // ---------------------------------------------------------------------------
@@ -274,19 +289,31 @@ inline std::string emitC(const Module& m, const std::string& prefix) {
     std::string o;
     char b[256];
     o += "#include <math.h>\n";
+    o += "#include <stdint.h>\n";
+    o += "static inline double " + prefix + "_fm(double a, double b) {\n"
+         "  if (a > 0 && a < 9007199254740992.0 && b > 0 && b < 9007199254740992.0) {\n"
+         "    if (a < 4294967296.0 && b < 4294967296.0) {\n"
+         "      uint32_t ua = (uint32_t)a, ub = (uint32_t)b;\n"
+         "      if ((double)ua == a && (double)ub == b) return (double)(ua % ub);\n    }\n"
+         "    int64_t ia = (int64_t)a, ib = (int64_t)b;\n"
+         "    if ((double)ia == a && (double)ib == b) return (double)(ia % ib);\n  }\n  return fmod(a, b);\n}\n";
     o += "#define " + prefix + "_BAILOUT do { *bail = 1; return 0.0; } while (0)\n";
     for (size_t fi = 0; fi < m.fns.size(); fi++) {
         std::snprintf(b, sizeof b, "static double %s_f%zu(", prefix.c_str(), fi);
         o += b;
         for (int i = 0; i < m.fns[fi].nparams; i++) { std::snprintf(b, sizeof b, "double r%d, ", i); o += b; }
-        o += "const double* in, int* bail, long depth, long limit);\n";
+        o += "const double* in, int* bail, long depth, long limit";
+        if (fi == 0 && !m.outputs.empty()) o += ", double* outv";
+        o += ");\n";
     }
     for (size_t fi = 0; fi < m.fns.size(); fi++) {
         const Func& f = m.fns[fi];
         std::snprintf(b, sizeof b, "static double %s_f%zu(", prefix.c_str(), fi);
         o += b;
         for (int i = 0; i < f.nparams; i++) { std::snprintf(b, sizeof b, "double r%d, ", i); o += b; }
-        o += "const double* in, int* bail, long depth, long limit) {\n";
+        o += "const double* in, int* bail, long depth, long limit";
+        if (fi == 0 && !m.outputs.empty()) o += ", double* outv";
+        o += ") {\n";
         if (f.nregs > f.nparams) {
             o += "  double ";
             for (int i = f.nparams; i < f.nregs; i++) { std::snprintf(b, sizeof b, "%sr%d = 0.0", i == f.nparams ? "" : ", ", i); o += b; }
@@ -317,7 +344,7 @@ inline std::string emitC(const Module& m, const std::string& prefix) {
             case Op::SUB: bin("-"); break;
             case Op::MUL: bin("*"); break;
             case Op::DIV: std::snprintf(b, sizeof b, "  if (r%d == 0) %s_BAILOUT;\n  r%d = r%d / r%d;\n", in.b, prefix.c_str(), in.d, in.a, in.b); o += b; break;
-            case Op::MOD: std::snprintf(b, sizeof b, "  if (r%d == 0) %s_BAILOUT;\n  r%d = fmod(r%d, r%d);\n", in.b, prefix.c_str(), in.d, in.a, in.b); o += b; break;
+            case Op::MOD: std::snprintf(b, sizeof b, "  if (r%d == 0) %s_BAILOUT;\n  r%d = %s_fm(r%d, r%d);\n", in.b, prefix.c_str(), in.d, prefix.c_str(), in.a, in.b); o += b; break;
             case Op::NEG: std::snprintf(b, sizeof b, "  r%d = -r%d;\n", in.d, in.a); o += b; break;
             case Op::NOT: std::snprintf(b, sizeof b, "  r%d = (r%d == 0) ? 1.0 : 0.0;\n", in.d, in.a); o += b; break;
             case Op::LT: cmp("<"); break;  case Op::LE: cmp("<="); break;
@@ -346,17 +373,21 @@ inline std::string emitC(const Module& m, const std::string& prefix) {
                 for (int i = 0; i < cf.nparams; i++) { std::snprintf(b, sizeof b, "r%d, ", in.b + i); o += b; }
                 o += "in, bail, depth + 1, limit);\n  if (*bail) return 0.0;\n";
                 break; }
-            case Op::RET: std::snprintf(b, sizeof b, "  return r%d;\n", in.a); o += b; break;
+            case Op::RET:
+                if (fi == 0) for (size_t k = 0; k < m.outputs.size(); k++) { std::snprintf(b, sizeof b, "  outv[%zu] = r%d;\n", k, m.outputs[k].second); o += b; }
+                std::snprintf(b, sizeof b, "  return r%d;\n", in.a); o += b; break;
             case Op::BAIL: std::snprintf(b, sizeof b, "  %s_BAILOUT;\n", prefix.c_str()); o += b; break;
             default: break;
             }
         }
         o += "}\n";
     }
-    std::snprintf(b, sizeof b, "int %s_entry(const double* args, const double* in, long limit, double* ret) {\n  int bail = 0;\n  if (limit < 1) return 0;\n  double v = %s_f0(", prefix.c_str(), prefix.c_str());
+    std::snprintf(b, sizeof b, "int %s_entry(const double* args, const double* in, long limit, double* ret, double* outv) {\n  int bail = 0;\n  if (limit < 1) return 0;\n  double v = %s_f0(", prefix.c_str(), prefix.c_str());
     o += b;
     for (int i = 0; i < m.fns[0].nparams; i++) { std::snprintf(b, sizeof b, "args[%d], ", i); o += b; }
-    o += "in, &bail, 0, limit);\n  if (bail) return 0;\n  *ret = v;\n  return 1;\n}\n";
+    o += "in, &bail, 0, limit";
+    if (!m.outputs.empty()) o += ", outv";
+    o += ");\n  if (bail) return 0;\n  *ret = v;\n  return 1;\n}\n";
     return o;
 }
 
