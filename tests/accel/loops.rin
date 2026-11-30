@@ -1,0 +1,25 @@
+let i = 0; let s = 0;
+while (i < 100000) { s = s + i % 7 * 2; i = i + 1; }
+print s, i;
+let total = 0;
+for (let a = 0; a < 200; a = a + 1) {
+  for (let b = 0; b < 200; b = b + 1) {
+    if (b == 150) { break; }
+    if (b % 2 == 0) { continue; }
+    total = total + a * b;
+  }
+}
+print total;
+let n = 10; let acc = 1;
+while (n > 1) { acc = acc * n; n = n - 1; }
+print acc;
+let flag = false; let q = 0;
+while (q < 10) { q = q + 1; if (q == 7) { flag = true; break; } }
+print flag, q;
+let w = 0;
+while (w < 5) { w = w + 1; } #done { print "done"; }
+print w;
+fun bump(x) { return x + 1; }
+let z = 0; let r = 0;
+while (z < 1000) { z = bump(z); r = r + z; }
+print z, r;
