@@ -1,0 +1,33 @@
+48271 182605794
+true true false false false false
+true true true
+name=T
+seed=5
+theme=piano
+speed=600
+maxspeed=1400
+accel=20
+gravity=90
+jump=1500
+jumps=2
+length=0
+start=600
+gapmin=260
+gapmax=520
+coinvalue=10
+ent=0,a,40,50,1
+false
+L1: 'speed' needs one integer
+L2: unknown directive 'foo'
+L3: gap min > max
+L4: 'obstacle' needs w >= 1 and h >= 1
+L5: 'coin' needs h
+["level needs at least one obstacle or coin"]
+frames=500 dist=336800 score=336 coins=0 state=0 chk=462165766
+true
+f=1 py=1410 vy=1410 sp=600 d=600 c=0 s=0 st=0
+f=2 py=2730 vy=1320 sp=600 d=1200 c=0 s=1 st=0
+landed after 33 frames; jumps reset: 0
+jumps used: 2
+true 4
+0 2 -1 -1 -2
