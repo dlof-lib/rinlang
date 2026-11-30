@@ -1,0 +1,146 @@
+// ============================================================================
+//  rinsrun / lang — لغة المستويات .rrun
+//
+//  سطر لكل أمر، التعليق بـ # ، الكلمات بالإنجليزية أو العربية (نفس المعنى):
+//
+//      rinsrun 1                      لعبة 1
+//      name Forest Dash               اسم ...
+//      seed 42                        بذرة 42
+//      theme sunset                   سمة sunset
+//      speed 600                      سرعة 600         (u/إطار)
+//      maxspeed 1400                  اقصى_سرعة 1400
+//      accel 20                       تسارع 20         (يُضاف كل 60 إطاراً)
+//      gravity 90                     جاذبية 90
+//      jump 1500                      قفزة 1500
+//      jumps 2                        قفزات 2          (عدد القفزات المتتالية)
+//      length 6000                    طول 6000         (px، 0 = لا نهائي)
+//      start 600                      بداية 600        (px قبل أول عنصر)
+//      gap 260 520                    فجوة 260 520     (px بين العناصر)
+//      coinvalue 10                   قيمة_عملة 10
+//      obstacle spike w 40 h 50 weight 3     عائق spike عرض 40 ارتفاع 50 وزن 3
+//      coin h 120 weight 2                   عملة ارتفاع 120 وزن 2
+// ============================================================================
+
+// الكلمات العربية ← الكلمات المعيارية
+fun rr_keywords() {
+    return {
+        "rinsrun": "rinsrun", "name": "name", "seed": "seed", "theme": "theme",
+        "speed": "speed", "maxspeed": "maxspeed", "accel": "accel", "gravity": "gravity",
+        "jump": "jump", "jumps": "jumps", "length": "length", "start": "start",
+        "gap": "gap", "coinvalue": "coinvalue", "obstacle": "obstacle", "coin": "coin",
+        "w": "w", "h": "h", "weight": "weight",
+        "لعبة": "rinsrun", "اسم": "name", "بذرة": "seed", "سمة": "theme",
+        "سرعة": "speed", "اقصى_سرعة": "maxspeed", "تسارع": "accel", "جاذبية": "gravity",
+        "قفزة": "jump", "قفزات": "jumps", "طول": "length", "بداية": "start",
+        "فجوة": "gap", "قيمة_عملة": "coinvalue", "عائق": "obstacle", "عملة": "coin",
+        "عرض": "w", "ارتفاع": "h", "وزن": "weight"
+    };
+}
+
+fun rr_default_level() {
+    return {
+        "name": "Rins Run", "seed": 1, "theme": "piano",
+        "speed": 600, "maxspeed": 1400, "accel": 20, "gravity": 90, "jump": 1500, "jumps": 2,
+        "length": 0, "start": 600, "gapmin": 260, "gapmax": 520, "coinvalue": 10,
+        "ents": []
+    };
+}
+
+// تقسيم سطر إلى كلمات (مسافة/تبويب) بلا فراغات
+fun rr_words(line) {
+    let parts = split(replace(line, "\t", " "), " ");
+    let out = [];
+    for (let p in parts) {
+        if (len(p) > 0) { push(out, p); }
+    }
+    return out;
+}
+
+// تحليل مصدر .rrun  →  {"ok": bool, "errors": [نصوص], "level": {...}}
+fun rr_parse(src) {
+    let kw = rr_keywords();
+    let lv = rr_default_level();
+    let errors = [];
+    let lines = split(replace(src, "\r", ""), "\n");
+    let n = 0;
+    for (let raw in lines) {
+        n = n + 1;
+        let line = split(raw, "#")[0];
+        let w = rr_words(line);
+        if (len(w) == 0) { continue; }
+        if (slice(w[0], 0, 2) == "//") { continue; }
+        let tag = "L" + str(n) + ": ";
+        if (!has(kw, w[0])) {
+            push(errors, tag + "unknown directive '" + w[0] + "'");
+            continue;
+        }
+        let d = kw[w[0]];
+        if (d == "rinsrun") {
+            if (len(w) != 2 or w[1] != "1") { push(errors, tag + "unsupported version (expected 'rinsrun 1')"); }
+        } else if (d == "name") {
+            if (len(w) < 2) { push(errors, tag + "'name' needs a value"); }
+            else { lv["name"] = join(slice(w, 1, len(w)), " "); }
+        } else if (d == "theme") {
+            if (len(w) != 2) { push(errors, tag + "'theme' needs one word"); }
+            else { lv["theme"] = w[1]; }
+        } else if (d == "seed" or d == "speed" or d == "maxspeed" or d == "accel" or d == "gravity"
+                   or d == "jump" or d == "jumps" or d == "length" or d == "start" or d == "coinvalue") {
+            if (len(w) != 2 or !rr_isint(w[1])) { push(errors, tag + "'" + d + "' needs one integer"); }
+            else { lv[d] = toNumber(w[1]); }
+        } else if (d == "gap") {
+            if (len(w) != 3 or !rr_isint(w[1]) or !rr_isint(w[2])) { push(errors, tag + "'gap' needs two integers"); }
+            else if (toNumber(w[1]) > toNumber(w[2])) { push(errors, tag + "gap min > max"); }
+            else { lv["gapmin"] = toNumber(w[1]); lv["gapmax"] = toNumber(w[2]); }
+        } else if (d == "obstacle" or d == "coin") {
+            // obstacle <اسم> w N h N weight N   |   coin h N weight N
+            let i = 1;
+            let nm = "coin";
+            if (d == "obstacle") {
+                if (len(w) < 2) { push(errors, tag + "'obstacle' needs a name"); continue; }
+                nm = w[1];
+                i = 2;
+            }
+            let vals = {};
+            let bad = false;
+            while (i < len(w)) {
+                if (i + 1 >= len(w) or !has(kw, w[i]) or !rr_isint(w[i + 1])) { bad = true; break; }
+                let key = kw[w[i]];
+                if (key != "w" and key != "h" and key != "weight") { bad = true; break; }
+                vals[key] = toNumber(w[i + 1]);
+                i = i + 2;
+            }
+            if (bad) { push(errors, tag + "'" + d + "' expects pairs: w/h/weight <integer>"); }
+            else if (!has(vals, "weight") or vals["weight"] < 1) { push(errors, tag + "'" + d + "' needs weight >= 1"); }
+            else if (d == "obstacle" and (!has(vals, "w") or !has(vals, "h") or vals["w"] < 1 or vals["h"] < 1)) {
+                push(errors, tag + "'obstacle' needs w >= 1 and h >= 1");
+            } else if (d == "coin" and !has(vals, "h")) { push(errors, tag + "'coin' needs h"); }
+            else {
+                if (d == "obstacle") { push(lv["ents"], {"k": 0, "name": nm, "w": vals["w"], "h": vals["h"], "weight": vals["weight"]}); }
+                else { push(lv["ents"], {"k": 1, "name": "coin", "w": 30, "h": vals["h"], "weight": vals["weight"]}); }
+            }
+        }
+    }
+    // فحوص عامة
+    if (len(errors) == 0) {
+        if (len(lv["ents"]) == 0) { push(errors, "level needs at least one obstacle or coin"); }
+        if (lv["speed"] < 1) { push(errors, "speed must be >= 1"); }
+        if (lv["maxspeed"] < lv["speed"]) { push(errors, "maxspeed < speed"); }
+        if (lv["gravity"] < 1) { push(errors, "gravity must be >= 1"); }
+        if (lv["jump"] < 1) { push(errors, "jump must be >= 1"); }
+        if (lv["jumps"] < 1) { push(errors, "jumps must be >= 1"); }
+    }
+    return {"ok": len(errors) == 0, "errors": errors, "level": lv};
+}
+
+// تفريغ معياري للمستوى (نفس الصيغة في C++ وC# للمقارنة الحرفية)
+fun rr_dump(lv) {
+    let o = [];
+    push(o, "name=" + lv["name"]);
+    for (let k in ["seed", "theme", "speed", "maxspeed", "accel", "gravity", "jump", "jumps", "length", "start", "gapmin", "gapmax", "coinvalue"]) {
+        push(o, k + "=" + str(lv[k]));
+    }
+    for (let e in lv["ents"]) {
+        push(o, "ent=" + str(e["k"]) + "," + e["name"] + "," + str(e["w"]) + "," + str(e["h"]) + "," + str(e["weight"]));
+    }
+    return join(o, "\n");
+}
