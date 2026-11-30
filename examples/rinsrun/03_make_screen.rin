@@ -1,0 +1,8 @@
+// rins run — يولّد شاشة indsin كاملة لأي مستوى ثم تشغّلها:
+//   rin examples/rinsrun/03_make_screen.rin
+//   rin indsin examples/rinsrun/rins_run.indsin        (طرفية)   ·   indsin2web examples/rinsrun/rins_run.indsin -o game.html
+@import "rinsrun";
+
+let src = readFile("examples/rinsrun/forest.rrun");
+writeFile("examples/rinsrun/rins_run.indsin", rr_indsin_source(src, 8));
+print "تم: examples/rinsrun/rins_run.indsin";
