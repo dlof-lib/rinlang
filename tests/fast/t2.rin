@@ -1,0 +1,27 @@
+fun e1(a) { return a / 0; }
+fun e2(a) { return a % 0; }
+fun e3(a) { return a + nil; }
+fun e4(a) { return undefinedVar + a; }
+fun e5(a) { return [1,2][5]; }
+fun e6(a) { return a[1]; }
+fun e7(a) { return -a; }
+fun e8(a) { let z = [1]; z[5] = 1; return z; }
+fun e9(a) { return nofunc(a); }
+fun e10(a) { return a < "x"; }
+fun e11(a, b) { return a - b; }
+fun e12(n) { return e12(n + 1); }
+fun e13(a: Number) { return a; }
+fun e14(a): String { return a; }
+fun e15(a) { let t: Number = a; return t; }
+fun e16(a) { return sqrt(0 - a); }
+fun e17(a) { undefinedAssign = 1; return 1; }
+fun e18(a) { return "abc"[10]; }
+fun e19(a) { let q = {"a":1}; return q.a; }
+fun e20() { return 1; }
+fun t(f, a) { try { print f(a); } catch (e) { print "ERR", e; } }
+t(e1, 1); t(e2, 1); t(e3, 1); t(e4, 1); t(e5, 1); t(e6, 1); t(e7, "s"); t(e8, 1); t(e9, 1); t(e10, 1);
+try { print e11(1); } catch (e) { print "ERR", e; }
+t(e12, 0);
+t(e13, "x"); t(e14, 5); t(e15, "s"); t(e16, 4); t(e17, 1); t(e18, 1); t(e19, 1);
+try { print e20(1,2); } catch (e) { print "ERR", e; }
+print e1(1);
