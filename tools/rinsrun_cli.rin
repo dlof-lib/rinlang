@@ -1,0 +1,44 @@
+// rinsrun_cli.rin — نفس واجهة rinsrun_cli (C++) وRinsRun.Cli (C#) لكن بـ Rin (أجزاء zpp)
+//   rin tools/rinsrun_cli.rin parse <level.rrun>
+//   rin tools/rinsrun_cli.rin run   <level.rrun> [--frames N] [--bot | --jumps a,b,c] [--trace K]
+//   rin tools/rinsrun_cli.rin svg   <level.rrun> [--frames N] [--bot | --jumps a,b,c]   (SVG آخر إطار)
+// شغّله من جذر المستودع (حيث lib/).
+@import "piano";
+@import "rinsrun";
+
+let A = slab.args();
+if (len(A) < 2) { print "usage: rin tools/rinsrun_cli.rin parse|run|svg <level.rrun> [--frames N] [--bot|--jumps a,b] [--trace K]"; exit(2); }
+let CMD = A[0];
+let PATH = A[1];
+let FRAMES = 600;
+let MODE = "none";
+let JUMPS = [];
+let TRACE = 0;
+let i = 2;
+while (i < len(A)) {
+    if (A[i] == "--frames") { FRAMES = toNumber(A[i + 1]); i = i + 2; }
+    else if (A[i] == "--bot") { MODE = "bot"; i = i + 1; }
+    else if (A[i] == "--jumps") {
+        MODE = "replay";
+        for (let s in split(A[i + 1], ",")) { if (rr_isint(s)) { push(JUMPS, toNumber(s)); } }
+        i = i + 2;
+    }
+    else if (A[i] == "--trace") { TRACE = toNumber(A[i + 1]); i = i + 2; }
+    else { print "unknown option " + A[i]; exit(2); }
+}
+let R = rr_parse(readFile(PATH));
+if (!R["ok"]) {
+    for (let e in R["errors"]) { print e; }
+    exit(1);
+}
+if (CMD == "parse") { print rr_dump(R["level"]); exit(0); }
+let RUN = rr_run(R["level"], FRAMES, MODE, JUMPS, TRACE);
+if (CMD == "run") {
+    for (let l in RUN["trace"]) { print l; }
+    print rr_summary(RUN["g"]);
+} else if (CMD == "svg") {
+    print rr_svg(RUN["g"]);
+} else {
+    print "unknown command " + CMD;
+    exit(2);
+}
