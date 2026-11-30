@@ -1,0 +1,65 @@
+// ============================================================================
+//  rinsrun / indsin — واجهة اللعبة بـ indsin
+//
+//  indsin لا تملك حلقة زمنية حقيقية للإطارات، فتُدار اللعبة بخطوات:
+//      قفز   = خطوة واحدة بقفزة ثم عدة إطارات بلا ضغط
+//      تقدّم = n إطاراً بالذكاء الآلي
+//      إعادة = مستوى من جديد
+//  rr_indsin_source(rrunText, stepFrames) يولّد ملف .indsin كاملاً لأي مستوى.
+// ============================================================================
+
+fun rr_hud_text(g) {
+    let st = "يلعب";
+    if (g["state"] == RR_DEAD) { st = "خسرت"; }
+    if (g["state"] == RR_WON) { st = "فزت"; }
+    return "النقاط " + str(g["score"]) + "  ·  العملات " + str(g["coins"]) + "  ·  المسافة " + str(rr_px(g["dist"])) + "px  ·  " + st;
+}
+
+// خطوات اللاعب من الواجهة: jumpFirst = اضغط قفز في أول إطار فقط
+fun rr_ui_step(g, n, jumpFirst) {
+    let i = 0;
+    while (i < n and g["state"] == RR_ALIVE) {
+        rr_step(g, jumpFirst and i == 0);
+        i = i + 1;
+    }
+    return g;
+}
+fun rr_ui_bot(g, n) {
+    let i = 0;
+    while (i < n and g["state"] == RR_ALIVE) { rr_step(g, rr_bot(g)); i = i + 1; }
+    return g;
+}
+
+// يولّد مصدر شاشة indsin كاملة. rrun = نص المستوى (يُضمَّن كنص داخل الشاشة)
+fun rr_indsin_source(rrun, stepFrames) {
+    let q = "\"";
+    let lines = [];
+    push(lines, "<!-- rins run — شاشة اللعبة (مولَّدة بـ rr_indsin_source) · rin indsin هذا_الملف -->");
+    push(lines, "<warp art={" + q + q + "} />");
+    push(lines, "<warp hud={" + q + q + "} />");
+    push(lines, "<Rin>");
+    push(lines, "@import " + q + "rinsrun" + q + ";");
+    push(lines, "@import " + q + "piano" + q + ";");
+    push(lines, "let SRC = " + q + replace(replace(rrun, "\\", "\\\\"), q, "\\" + q) + q + ";");
+    push(lines, "let LV = rr_parse(SRC);");
+    push(lines, "let G = rr_new(LV[" + q + "level" + q + "]);");
+    push(lines, "fun redraw() { art = rr_frame_uri(G); hud = rr_hud_text(G); }");
+    push(lines, "fun doJump() { rr_ui_step(G, " + str(stepFrames) + ", true); redraw(); }");
+    push(lines, "fun doBot() { rr_ui_bot(G, " + str(stepFrames * 4) + "); redraw(); }");
+    push(lines, "fun doWait() { rr_ui_step(G, " + str(stepFrames) + ", false); redraw(); }");
+    push(lines, "fun doReset() { G = rr_new(LV[" + q + "level" + q + "]); redraw(); }");
+    push(lines, "redraw();");
+    push(lines, "</Rin>");
+    push(lines, "<Column#root padding=16 gap=12>");
+    push(lines, "  <Text#title text=" + q + "rins run" + q + " size=" + q + "title" + q + " />");
+    push(lines, "  <Card#screen padding=8><Image#art src={art} width=400 /></Card>");
+    push(lines, "  <Text#hud text={hud} />");
+    push(lines, "  <Wrap#ctl gap=8>");
+    push(lines, "    <Button#bj onTap={doJump()}>قفز</Button>");
+    push(lines, "    <Button#bw onTap={doWait()}>تقدّم</Button>");
+    push(lines, "    <Button#bb onTap={doBot()}>الذكاء الآلي</Button>");
+    push(lines, "    <Button#br onTap={doReset()}>إعادة</Button>");
+    push(lines, "  </Wrap>");
+    push(lines, "</Column>");
+    return join(lines, "\n") + "\n";
+}
