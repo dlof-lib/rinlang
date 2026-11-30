@@ -1231,6 +1231,7 @@ inline const char* const kLibModules[] = {
   "passkitdb.og.rin",
   "passkitlang.og.rin",
   "physics.og.rin",
+  "game.og.rin",
   "previewkit.og.rin",
   "query.og.rin",
   "queue.og.rin",
