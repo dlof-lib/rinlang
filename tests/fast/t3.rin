@@ -1,0 +1,22 @@
+let total = 0;
+let i = 0;
+let words = [];
+while (i < 20000) { total = total + i * 2; if (i % 5000 == 0) { push(words, "w" + i); } i = i + 1; }
+print total, words;
+let s = "";
+for (let k = 0; k < 50; k = k + 1) { s = s + k; }
+print s;
+let a = [0,0,0,0];
+for (let k = 0; k < 4; k = k + 1) { a[k] = k * k; }
+print a;
+let c = 0;
+for (let x = 0; x < 100; x = x + 1) { for (let y = 0; y < 100; y = y + 1) { if (x * y > 5000) { break; } c = c + 1; } }
+print c;
+fun inner() { let r = 0; let j = 0; while (j < 10) { j = j + 1; if (j == 5) { continue; } r = r + j; } return r; }
+print inner();
+fun early(n) { let k = 0; while (true) { k = k + 1; if (k > n) { return k; } } }
+print early(100);
+let z = 5;
+while (z > 0) { z = z - 1; } #done { print "done", z; }
+for (let q = 0; q < 3; q = q + 1) { print q; }
+for (let q = 0; q < 10; q = q + 1) { if (q == 2) { break; } } #done { print "nobreak"; }
