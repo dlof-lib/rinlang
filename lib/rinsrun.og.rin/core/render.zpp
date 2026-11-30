@@ -1,0 +1,76 @@
+// ============================================================================
+//  rinsrun / render — رسم إطار اللعبة بمكتبة piano (مشهد .puo ← SVG)
+//
+//  كل الإحداثيات أعداد صحيحة بالبكسل، والألوان نصوص ثابتة، فيخرج المشهد نفسه
+//  حرفياً من Rin ومن C++ ومن C# (يُفحص بـ tools/rinsrun_check.py).
+//  يلزم أن يستورد برنامجك المكتبتين:  @import "piano"; @import "rinsrun";
+//  (المكتبات الداخلية لا تستورد بعضها — كعرف بقية مكتبات Rin).
+// ============================================================================
+
+// لوحات الألوان: [خلفية، أرض، خط الأرض، عائق1، عائق2، عملة، لاعب، نص]
+fun rr_palette(name) {
+    if (name == "ocean") { return ["#0b2545", "#13315c", "#8da9c4", "#ef476f", "#ffd166", "#06d6a0", "#eef4ed", "#eef4ed"]; }
+    if (name == "sunset") { return ["#2d1b3d", "#4a1942", "#ff9e5e", "#ff4d6d", "#ffb703", "#ffe66d", "#fff1e6", "#fff1e6"]; }
+    if (name == "neon") { return ["#05010f", "#12082b", "#00f5d4", "#f72585", "#fee440", "#9b5de5", "#00bbf9", "#e9f1ff"]; }
+    return ["#0b1020", "#1e1b4b", "#818cf8", "#f43f5e", "#f59e0b", "#22d3ee", "#e0e7ff", "#e0e7ff"];
+}
+
+// قسمة صحيحة بالأرضية تدعم القيم السالبة الصغيرة (|a| < 10^7) — مطابقة لـ C++ وC#
+fun rr_px(u) { return floor((u + 10000000) / 100) - 100000; }
+
+// يرسم الحالة g على لوحة piano ويعيدها
+fun rr_scene(g) {
+    let lv = g["lv"];
+    let p = rr_palette(lv["theme"]);
+    let c = pn_canvas(800, 300);
+    pn_bg(c, p[0]);
+    pn_title(c, lv["name"]);
+    pn_rect(c, 0, 240, 800, 60, {"fill": p[1]});
+    pn_rect(c, 0, 240, 800, 4, {"fill": p[2]});
+    for (let e in g["ents"]) {
+        let sx = rr_px(e["x"] - g["dist"]);
+        if (sx > 800) { continue; }
+        let wpx = rr_px(e["w"]);
+        let hpx = rr_px(e["h"]);
+        let ypx = rr_px(e["y"]);
+        if (e["k"] == 0) {
+            let col = p[3];
+            if (e["i"] % 2 == 1) { col = p[4]; }
+            pn_rect(c, sx, 240 - ypx - hpx, wpx, hpx, {"fill": col, "rx": 4});
+        } else {
+            pn_circle(c, sx + 15, 240 - ypx - 15, 15, {"fill": p[5]});
+        }
+    }
+    let ptop = 240 - rr_px(g["py"]) - 50;
+    let pcol = p[6];
+    if (g["state"] == RR_DEAD) { pcol = "#ef4444"; }
+    pn_rect(c, 120, ptop, 40, 50, {"fill": pcol, "rx": 8});
+    pn_circle(c, 148, ptop + 14, 4, {"fill": p[0]});
+    pn_text(c, 16, 28, "score " + str(g["score"]), {"size": 18, "weight": 700, "fill": p[7]});
+    pn_text(c, 784, 28, "coins " + str(g["coins"]), {"size": 18, "weight": 700, "anchor": "end", "fill": p[7]});
+    if (g["state"] == RR_DEAD) { pn_text(c, 400, 150, "GAME OVER", {"size": 36, "weight": 800, "anchor": "middle", "fill": "#ef4444"}); }
+    if (g["state"] == RR_WON) { pn_text(c, 400, 150, "YOU WIN", {"size": 36, "weight": 800, "anchor": "middle", "fill": p[5]}); }
+    return c;
+}
+
+fun rr_svg(g) { return pn_svg(rr_scene(g)); }
+fun rr_frame_uri(g) { return pn_data_uri(rr_scene(g)); }
+fun rr_save_frame(g, path) { return pn_save(rr_scene(g), path); }
+
+// يلعب الآلي ويحفظ لقطة كل `every` إطار (count لقطات كحد أقصى): dir/frame_0000.svg ...
+// يرجع قائمة المسارات المحفوظة. (المجلد يجب أن يكون موجوداً)
+fun rr_film_frames(lv, dir, every, count) {
+    let g = rr_new(lv);
+    let paths = [];
+    let k = 0;
+    while (len(paths) < count and g["state"] == RR_ALIVE) {
+        if (k % every == 0) {
+            let name = dir + "/frame_" + substr("0000" + str(len(paths)), len(str(len(paths))), 4) + ".svg";
+            rr_save_frame(g, name);
+            push(paths, name);
+        }
+        rr_step(g, rr_bot(g));
+        k = k + 1;
+    }
+    return paths;
+}
