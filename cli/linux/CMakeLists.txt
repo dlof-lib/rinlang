@@ -25,6 +25,13 @@ find_package(ZLIB REQUIRED)
 
 set(RIN_CORE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../app/src/main/cpp)
 
+# RinFast: افتراضياً يُضمَّن rin_fast.cpp داخل rin_interpreter.cpp (عُرف المشروع). للتطوير فقط:
+#   cmake -B build -DRIN_FAST_SEPARATE=ON  => وحدة ترجمة مستقلة (إعادة بناء أسرع بكثير).
+option(RIN_FAST_SEPARATE "Build rin_fast.cpp as its own translation unit (dev only)" OFF)
+if (RIN_FAST_SEPARATE)
+    add_compile_definitions(RIN_FAST_SEPARATE)
+endif()
+
 add_executable(rin
     src/main.cpp
     # الطرفية التفاعلية الكاملة (rin terminal / rin بلا وسائط): محرّر سطر + تاريخ + إكمال + تلوين.
@@ -89,6 +96,10 @@ set_target_properties(rin PROPERTIES OUTPUT_NAME "rin")
 
 # RIN_AVA — أداة بناء بواجهة g++ (rin_ava prog.rin -o prog). سائق مستقل بلا اعتماديات خارجية؛
 # يفحص بـ `rin check` ويبني تنفيذياً بنسخ rin + إلحاق البرنامج (انظر src/rin_ava_payload.h).
+if (RIN_FAST_SEPARATE)
+    target_sources(rin PRIVATE ${RIN_CORE_DIR}/rin_fast.cpp)
+endif()
+
 add_executable(rin_ava ${CMAKE_CURRENT_SOURCE_DIR}/../rin_ava/src/rin_ava.cpp)
 target_include_directories(rin_ava PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/../rin_vm/include)
 set_target_properties(rin_ava PROPERTIES OUTPUT_NAME "rin_ava")
