@@ -1,0 +1,6 @@
+// لعبة الدودة — لعب حيّ في الطرفية:   rin run examples/game/snake.rin
+// الأسهم أو WASD للتحرّك · P إيقاف مؤقت · R إعادة بعد الخسارة · Q خروج
+@import "./snake_core.rin";
+
+let g = snake_new({"cols": 22, "rows": 16, "tps": 8, "theme": "neon"});
+gm_play(g);
