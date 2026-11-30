@@ -35,6 +35,7 @@ add_executable(rin
     # rin_make.cpp: validateMakeUnit/validateContainerPolicy — يستدعيهما execute() في
     # rin_interpreter.cpp أدناه لكل @make/@container، فيفشل الربط (undefined reference) بدونه.
     ${RIN_CORE_DIR}/rin_make.cpp
+    ${RIN_CORE_DIR}/rin_accel.cpp
     ${RIN_CORE_DIR}/rin_container_sql.cpp
     ${RIN_CORE_DIR}/rin_artifact.cpp
     ${RIN_CORE_DIR}/rin_interpreter.cpp
@@ -122,6 +123,7 @@ add_executable(rinvm
     ${RIN_CORE_DIR}/rin_lexer.cpp
     ${RIN_CORE_DIR}/rin_parser.cpp
     ${RIN_CORE_DIR}/rin_make.cpp
+    ${RIN_CORE_DIR}/rin_accel.cpp
     ${RIN_CORE_DIR}/rin_container_sql.cpp
     ${RIN_CORE_DIR}/rin_artifact.cpp
     ${RIN_CORE_DIR}/rin_interpreter.cpp
