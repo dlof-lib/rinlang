@@ -1,0 +1,25 @@
+let g = 10;
+fun rg(x) { return x + g; }
+print rg(1);
+g = 20;
+print rg(1);
+g = "text";
+try { print rg(1); } catch (e) { print "caught type"; }
+let v = 5;
+fun shadow(a) { let v = a * 2; { let v = 100; a = a + v; } return a + v; }
+print shadow(3), v;
+let k = 0; let m = 1;
+while (k < 5) { let m2 = m * 2; m = m2; k = k + 1; }
+print m, k;
+let t = 0;
+while (t < 3) { t = t + 1; }
+t = "now a string";
+print t;
+let u = 1;
+let acc = 0;
+while (u < 4) { acc = acc + u; u = u + 1; print "tick"; }
+print acc;
+fun mk() { let base = 7; fun inner(x) { return x + base; } return inner(1) + inner(2); }
+print mk();
+fun typed(a: Number): Number { return a * 2; }
+print typed(4);
