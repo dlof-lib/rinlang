@@ -3,6 +3,7 @@
 #include <cstdio>
 #include "diagnostics/source_manager.h"
 #include "rin_escape.h"   // نظام رموز الهروب الموحّد (docs/ESCAPES.md)
+#include "rin_preproc.h"   // المعالج المسبق (##define/##if/##include ...) — docs/PREPROCESSOR.md
 #include <cctype>
 #include <unordered_map>
 
@@ -297,7 +298,30 @@ std::string expandCludeDirective(const std::string& s, const std::string& filena
 }
 }  // namespace
 
-Lexer::Lexer(std::string source, std::string filename) : src(expandCludeDirective(expandPianoBlocks(source, filename), filename)), file(std::move(filename)) {
+namespace {
+// المعالج المسبق: يعمل أولاً على المصدر الخام. بلا توجيهات `##` وبلا -D فهو لا يكلّف شيئاً (فحص خطّي واحد).
+std::string rinPreprocess(std::string s, const std::string& filename) {
+    auto& g = pp::global();
+    if (g.disabled || (!pp::needsPreprocess(s) && g.opts.defines.empty() && g.opts.undefs.empty())) return s;
+    pp::Result r = pp::process(s, filename, g.opts);
+    for (auto& m : r.messages) {
+        if (!m.isError) std::fprintf(stderr, "%s\n", pp::format(m).c_str());
+    }
+    if (!r.ok) {
+        for (auto& m : r.messages) {
+            if (!m.isError) continue;
+            diag::globalSourceManager().addFile(filename, s);
+            diag::Diagnostic d(diag::Code::E0011_UnexpectedToken, "preprocessor: " + m.text,
+                               diag::SourceLocation::point(m.file == filename || m.file.empty() ? filename : m.file, m.line, 1));
+            d.withReason("raised by the Rin preprocessor (##directives); see docs/PREPROCESSOR.md");
+            throw RinError(std::move(d));
+        }
+    }
+    return std::move(r.text);
+}
+}  // namespace
+
+Lexer::Lexer(std::string source, std::string filename) : src(expandCludeDirective(expandPianoBlocks(rinPreprocess(std::move(source), filename), filename), filename)), file(std::move(filename)) {
     diag::globalSourceManager().addFile(file, src);
 }
 
