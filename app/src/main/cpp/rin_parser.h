@@ -298,6 +298,7 @@ private:
     ExprPtr logicAnd();
     ExprPtr equality();
     ExprPtr comparison();
+    ExprPtr bitwise(); // band/bor/bxor/shl/shr (docs/NUMBER_PLUS.md)
     ExprPtr term();
     ExprPtr factor();
     ExprPtr unary();
