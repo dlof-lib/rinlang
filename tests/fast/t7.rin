@@ -1,0 +1,19 @@
+@container=Box
+    state n = 0;
+    let name = "b";
+    fun inc() { n = n + 1; return n; }
+.end/container
+let m = {"a": 1};
+let arr = [1, 2];
+fun f1() { Box.n = 10; Box.name = "z"; return [Box.n, Box.name, Box.inc()]; }
+fun f2() { m.b = 2; m.a = m.a + 5; return m; }
+fun f3() { Box.nope = 1; }
+fun f4(x) { Box.n = x + 1; return Box.n; }
+fun f5() { let q = {"k": 0}; q.k = 4; return q; }
+fun f6() { return Box.nofield; }
+print f1(), f2(), f4(7), f5();
+try { f3(); } catch (e) { print "ERR", e["message"]; }
+try { print f6(); } catch (e) { print "ERR", e["message"]; }
+for (let i = 0; i < 3; i = i + 1) { Box.n = Box.n + i; m.c = i; }
+print Box.n, m;
+try { undefinedHead.x = 1; } catch (e) { print "ERR", e["message"]; }
