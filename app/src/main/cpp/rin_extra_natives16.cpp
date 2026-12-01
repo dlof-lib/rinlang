@@ -47,8 +47,167 @@ namespace extra16 {
 using Args = std::vector<Value>;
 using u64 = unsigned long long;
 using i64 = long long;
+
+// ---------------------------------------------------------------------------
+// Portable 128-bit integers.
+// Native __int128 is available on most 64-bit targets (x86_64, aarch64, ...)
+// but is NOT supported by Clang/NDK for 32-bit ARM (armeabi-v7a). We provide
+// a two-limb software implementation for those targets so the same source
+// builds for every ABI requested by the Android release pipeline.
+// ---------------------------------------------------------------------------
+#if defined(__SIZEOF_INT128__)
 using u128 = unsigned __int128;
 using i128 = __int128;
+#else
+struct u128 {
+    u64 lo = 0, hi = 0;
+    constexpr u128() = default;
+    constexpr u128(u64 v) : lo(v), hi(0) {}
+    constexpr u128(u64 h, u64 l) : lo(l), hi(h) {}
+    explicit constexpr operator u64() const { return lo; }
+    explicit constexpr operator bool() const { return lo || hi; }
+    friend constexpr bool operator==(u128 a, u128 b) { return a.lo == b.lo && a.hi == b.hi; }
+    friend constexpr bool operator!=(u128 a, u128 b) { return !(a == b); }
+    friend constexpr bool operator<(u128 a, u128 b) { return a.hi < b.hi || (a.hi == b.hi && a.lo < b.lo); }
+    friend constexpr bool operator>(u128 a, u128 b) { return b < a; }
+    friend constexpr bool operator<=(u128 a, u128 b) { return !(b < a); }
+    friend constexpr bool operator>=(u128 a, u128 b) { return !(a < b); }
+    friend constexpr u128 operator+(u128 a, u128 b) {
+        u128 r; r.lo = a.lo + b.lo; r.hi = a.hi + b.hi + (r.lo < a.lo);
+        return r;
+    }
+    friend constexpr u128 operator-(u128 a, u128 b) {
+        u128 r; r.lo = a.lo - b.lo; r.hi = a.hi - b.hi - (a.lo < b.lo);
+        return r;
+    }
+    friend u128 operator*(u128 a, u128 b) {
+        // (a.hi*2^64 + a.lo) * (b.hi*2^64 + b.lo)  — keep low 128 bits only
+        const u64 a0 = a.lo & 0xffffffffull, a1 = a.lo >> 32;
+        const u64 b0 = b.lo & 0xffffffffull, b1 = b.lo >> 32;
+        u64 p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0, p11 = a1 * b1;
+        u64 mid = (p00 >> 32) + (p01 & 0xffffffffull) + (p10 & 0xffffffffull);
+        u64 lo = (p00 & 0xffffffffull) | (mid << 32);
+        u64 hi = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32);
+        hi += a.lo * b.hi + a.hi * b.lo;
+        return u128(hi, lo);
+    }
+    friend u128 operator/(u128 a, u128 b); // defined after helpers
+    friend u128 operator%(u128 a, u128 b);
+    u128& operator+=(u128 o) { return *this = *this + o; }
+    u128& operator-=(u128 o) { return *this = *this - o; }
+    u128& operator*=(u128 o) { return *this = *this * o; }
+    u128& operator/=(u128 o) { return *this = *this / o; }
+    u128& operator%=(u128 o) { return *this = *this % o; }
+};
+
+struct i128 {
+    u128 raw; // two's complement
+    constexpr i128() = default;
+    constexpr i128(i64 v) : raw(v < 0 ? u128(~0ull, static_cast<u64>(v)) : u128(static_cast<u64>(v))) {}
+    constexpr i128(u64 v) : raw(v) {}
+    constexpr i128(int v) : i128(static_cast<i64>(v)) {}
+    constexpr i128(long v) : i128(static_cast<i64>(v)) {}
+    constexpr i128(unsigned v) : i128(static_cast<u64>(v)) {}
+    constexpr i128(unsigned long v) : i128(static_cast<u64>(v)) {}
+    constexpr i128(u128 r) : raw(r) {}
+    constexpr i128(u64 h, u64 l) : raw(h, l) {}
+    // from double (trunc toward zero, used by fraction helpers)
+    i128(double v) {
+        if (v >= 0) {
+            // split into high/low 64-bit chunks via ldexp-style
+            double hi_d = std::floor(v / 18446744073709551616.0); // 2^64
+            double lo_d = v - hi_d * 18446744073709551616.0;
+            raw = u128(static_cast<u64>(hi_d), static_cast<u64>(lo_d));
+        } else {
+            *this = -i128(-v);
+        }
+    }
+    explicit constexpr operator i64() const { return static_cast<i64>(raw.lo); }
+    explicit constexpr operator u64() const { return raw.lo; }
+    explicit constexpr operator bool() const { return static_cast<bool>(raw); }
+    constexpr bool is_neg() const { return (raw.hi >> 63) != 0; }
+    friend constexpr bool operator==(i128 a, i128 b) { return a.raw == b.raw; }
+    friend constexpr bool operator!=(i128 a, i128 b) { return !(a == b); }
+    friend constexpr bool operator<(i128 a, i128 b) {
+        if (a.is_neg() != b.is_neg()) return a.is_neg();
+        return a.raw < b.raw;
+    }
+    friend constexpr bool operator>(i128 a, i128 b) { return b < a; }
+    friend constexpr bool operator<=(i128 a, i128 b) { return !(b < a); }
+    friend constexpr bool operator>=(i128 a, i128 b) { return !(a < b); }
+    friend constexpr i128 operator-(i128 a) { return i128(u128(0) - a.raw); }
+    friend constexpr i128 operator+(i128 a, i128 b) { return i128(a.raw + b.raw); }
+    friend constexpr i128 operator-(i128 a, i128 b) { return i128(a.raw - b.raw); }
+    friend i128 operator*(i128 a, i128 b) {
+        bool neg = a.is_neg() != b.is_neg();
+        u128 ua = a.is_neg() ? (u128(0) - a.raw) : a.raw;
+        u128 ub = b.is_neg() ? (u128(0) - b.raw) : b.raw;
+        u128 p = ua * ub;
+        return neg ? i128(u128(0) - p) : i128(p);
+    }
+    friend i128 operator/(i128 a, i128 b);
+    friend i128 operator%(i128 a, i128 b);
+    i128& operator+=(i128 o) { return *this = *this + o; }
+    i128& operator-=(i128 o) { return *this = *this - o; }
+    i128& operator*=(i128 o) { return *this = *this * o; }
+    i128& operator/=(i128 o) { return *this = *this / o; }
+    i128& operator%=(i128 o) { return *this = *this % o; }
+};
+
+// Binary long division for u128 (restoring-division style)
+inline void udivmod128(u128 n, u128 d, u128& q, u128& r) {
+    if (d.hi == 0 && d.lo == 0) { q = r = u128(0); return; } // undefined; avoid crash
+    q = u128(0); r = u128(0);
+    for (int i = 127; i >= 0; --i) {
+        // r <<= 1
+        r.hi = (r.hi << 1) | (r.lo >> 63);
+        r.lo <<= 1;
+        // bring in bit i of n
+        u64 bit = (i >= 64) ? ((n.hi >> (i - 64)) & 1ull) : ((n.lo >> i) & 1ull);
+        r.lo |= bit;
+        if (r >= d) {
+            r = r - d;
+            if (i >= 64) q.hi |= (1ull << (i - 64));
+            else         q.lo |= (1ull << i);
+        }
+    }
+}
+inline u128 operator/(u128 a, u128 b) { u128 q, r; udivmod128(a, b, q, r); return q; }
+inline u128 operator%(u128 a, u128 b) { u128 q, r; udivmod128(a, b, q, r); return r; }
+
+inline i128 operator/(i128 a, i128 b) {
+    bool neg = a.is_neg() != b.is_neg();
+    u128 ua = a.is_neg() ? (u128(0) - a.raw) : a.raw;
+    u128 ub = b.is_neg() ? (u128(0) - b.raw) : b.raw;
+    u128 q = ua / ub;
+    return neg ? i128(u128(0) - q) : i128(q);
+}
+inline i128 operator%(i128 a, i128 b) {
+    // C++ towards-zero remainder: a - (a/b)*b
+    return a - (a / b) * b;
+}
+
+// Software overflow helpers (same contract as GCC/Clang __builtin_*_overflow).
+static inline bool rin_mul_overflow128(i128 a, i128 b, i128* r) {
+    bool neg = a.is_neg() != b.is_neg();
+    u128 ua = a.is_neg() ? (u128(0) - a.raw) : a.raw;
+    u128 ub = b.is_neg() ? (u128(0) - b.raw) : b.raw;
+    // For our domain (magnitudes ≤ ~10^37) a non-zero high limb on both
+    // operands means the product cannot fit in a signed 128-bit integer.
+    if (ua.hi && ub.hi) { *r = i128(0); return true; }
+    u128 p = ua * ub;
+    if (p.hi > 0x7fffffffffffffffull) { *r = i128(0); return true; }
+    *r = neg ? i128(u128(0) - p) : i128(p);
+    return false;
+}
+static inline bool rin_add_overflow128(i128 a, i128 b, i128* r) {
+    i128 s = a + b;
+    bool ov = (a.is_neg() == b.is_neg()) && (s.is_neg() != a.is_neg());
+    *r = s;
+    return ov;
+}
+#endif // !__SIZEOF_INT128__
+
 static const double kExact16 = 9007199254740992.0; // 2^53
 
 static Value S16(const std::string& s) { return Value::string(s); }
@@ -1937,8 +2096,20 @@ static std::string cxStr16(const Cx16& z, int places) {
 
 // ------------------------------------------------------------------ العشرية الدقيقة (نص)
 struct Dec16 { i128 m = 0; int s = 0; }; // القيمة = m / 10^s
-static bool mulOv16(i128 a, i128 b, i128& r) { return __builtin_mul_overflow(a, b, &r); }
-static bool addOv16(i128 a, i128 b, i128& r) { return __builtin_add_overflow(a, b, &r); }
+static bool mulOv16(i128 a, i128 b, i128& r) {
+#if defined(__SIZEOF_INT128__)
+    return __builtin_mul_overflow(a, b, &r);
+#else
+    return rin_mul_overflow128(a, b, &r);
+#endif
+}
+static bool addOv16(i128 a, i128 b, i128& r) {
+#if defined(__SIZEOF_INT128__)
+    return __builtin_add_overflow(a, b, &r);
+#else
+    return rin_add_overflow128(a, b, &r);
+#endif
+}
 static i128 pow10i16(int e, const char* fn, int line) {
     if (e < 0 || e > 37) failRun16(fn, "precision too large (at most 37 digits)", line);
     i128 r = 1; for (int i = 0; i < e; ++i) r *= 10; return r;
