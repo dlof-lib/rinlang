@@ -116,7 +116,6 @@ struct i128 {
     constexpr i128(long v) : i128(static_cast<i64>(v)) {}
     constexpr i128(unsigned v) : i128(static_cast<u64>(v)) {}
     constexpr i128(unsigned long v) : i128(static_cast<u64>(v)) {}
-    constexpr i128(unsigned long long v) : i128(static_cast<u64>(v)) {}
     constexpr i128(u128 r) : raw(r) {}
     constexpr i128(u64 h, u64 l) : raw(h, l) {}
     // from double (trunc toward zero) — used by fraction / decimal helpers
@@ -136,6 +135,9 @@ struct i128 {
     explicit constexpr operator int() const { return static_cast<int>(raw.lo); }
     explicit constexpr operator long() const { return static_cast<long>(static_cast<i64>(raw.lo)); }
     explicit constexpr operator bool() const { return static_cast<bool>(raw); }
+    // أي نوع صحيح آخر (size_t على armeabi-v7a هو unsigned int ...): تحويل صريح غير ملتبس (الأفضلية للمُحوِّلات غير القالبية عند التساوي)
+    template <class T, class = std::enable_if_t<std::is_integral_v<T> && !std::is_same_v<T, bool>>>
+    explicit constexpr operator T() const { return static_cast<T>(raw.lo); }
     // Needed by N16(static_cast<double>(i128)) and similar call sites throughout this file.
     explicit operator double() const {
         if (!is_neg()) {
@@ -2532,7 +2534,7 @@ void Interpreter::registerNumPlusDecimal() {
         for (size_t i = 0; i < w.size(); ++i) { i128 prod; if (mulOv16(T, wi[i], prod)) failRun16("decAllocate", "total too large", line); share[i] = prod / W; rem[i] = prod % W; given += share[i]; }
         std::vector<size_t> idx(w.size()); std::iota(idx.begin(), idx.end(), 0);
         std::stable_sort(idx.begin(), idx.end(), [&](size_t x, size_t y) { return rem[x] > rem[y]; });
-        for (i128 left = T - given, k = 0; left > 0; --left, ++k) share[idx[static_cast<size_t>(k) % idx.size()]] += 1;
+        for (i128 left = T - given, k = 0; left > 0; --left, ++k) share[idx[static_cast<size_t>(static_cast<u64>(k) % idx.size())]] += 1;
         auto arr = std::make_shared<ArrayData>();
         for (size_t i = 0; i < w.size(); ++i) { Dec16 r; r.s = places; r.m = neg ? -share[i] : share[i]; arr->push_back(S16(decStr16(r))); }
         return Value::makeArray(arr);
