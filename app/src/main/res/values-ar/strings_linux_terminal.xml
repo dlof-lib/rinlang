@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_lt_section_title" formatted="false">طرفية لينكس</string>
+    <string name="settings_lt_pack_title" formatted="false">حزمة طرفية لينكس</string>
+    <string name="settings_lt_pack_hint" formatted="false">تثبيت الحزمة أو حذفها (تعمل بلا إنترنت)</string>
+    <string name="settings_lt_open_title" formatted="false">فتح طرفية لينكس</string>
+    <string name="settings_lt_open_hint" formatted="false">صفحة مستقلة بشكل Ubuntu</string>
+    <string name="settings_lt_enabled" formatted="false">تفعيل طرفية لينكس</string>
+    <string name="settings_lt_enabled_hint" formatted="false">المفتاح الرئيسي للميزة كلها</string>
+    <string name="settings_lt_chips" formatted="false">أزرار في طرفية المحرّر</string>
+    <string name="settings_lt_chips_hint" formatted="false">إظهار زري ‎&gt;_‎ و REPL/LINUX</string>
+    <string name="settings_lt_default_native" formatted="false">وضع لينكس افتراضياً</string>
+    <string name="settings_lt_default_native_hint" formatted="false">طرفية المحرّر تشغّل الشيفرة في جلسة لينكس</string>
+    <string name="settings_lt_translate" formatted="false">أوامر بأسلوب bash</string>
+    <string name="settings_lt_translate_hint" formatted="false">ls وcd وcat وcp وgrep… تعمل بلا : أو $</string>
+    <string name="settings_lt_tabcomplete" formatted="false">إكمال Tab</string>
+    <string name="settings_lt_tabcomplete_hint" formatted="false">إكمال أسماء الملفات</string>
+    <string name="settings_lt_history" formatted="false">حفظ التاريخ</string>
+    <string name="settings_lt_history_hint" formatted="false">إبقاء الأوامر بين الجلسات</string>
+    <string name="settings_lt_rc" formatted="false">تشغيل ملف البدء</string>
+    <string name="settings_lt_rc_hint" formatted="false">تشغيل rinrc من الحزمة عند بدء الجلسة</string>
+    <string name="settings_lt_banner" formatted="false">شعار الترحيب</string>
+    <string name="settings_lt_banner_hint" formatted="false">إظهار الشعار ورسالة اليوم</string>
+    <string name="settings_lt_menubar" formatted="false">شريط القوائم</string>
+    <string name="settings_lt_menubar_hint" formatted="false">File Edit View Search Terminal Help</string>
+    <string name="settings_lt_winbtns" formatted="false">أزرار النافذة</string>
+    <string name="settings_lt_winbtns_hint" formatted="false">تصغير وتكبير وإغلاق في شريط العنوان</string>
+    <string name="settings_lt_keys" formatted="false">صف المفاتيح الإضافية</string>
+    <string name="settings_lt_keys_hint" formatted="false">Esc وTab وCtrl والأسهم والرموز</string>
+    <string name="settings_lt_keep_screen" formatted="false">إبقاء الشاشة مضاءة</string>
+    <string name="settings_lt_keep_screen_hint" formatted="false">أثناء فتح طرفية لينكس</string>
+    <string name="settings_lt_haptic" formatted="false">اهتزاز المفاتيح</string>
+    <string name="settings_lt_haptic_hint" formatted="false">نقرة اهتزاز قصيرة على المفاتيح</string>
+    <string name="settings_lt_theme" formatted="false">نمط الألوان</string>
+    <string name="settings_lt_theme_hint" formatted="false">مظهر صفحة طرفية لينكس</string>
+    <string name="lt_theme_ubuntu" formatted="false">Ubuntu</string>
+    <string name="lt_theme_classic" formatted="false">كلاسيكي</string>
+    <string name="lt_theme_solarized" formatted="false">Solarized</string>
+    <string name="lt_theme_dracula" formatted="false">Dracula</string>
+    <string name="settings_lt_font" formatted="false">حجم الخط</string>
+    <string name="settings_lt_font_hint" formatted="false">حجم النص في طرفية لينكس</string>
+    <string name="settings_lt_prompt" formatted="false">شكل الموجِّه</string>
+    <string name="settings_lt_prompt_hint" formatted="false">كيف يظهر سطر الأوامر</string>
+    <string name="lt_prompt_full" formatted="false">user@host:~$</string>
+    <string name="lt_prompt_short" formatted="false">~ $</string>
+    <string name="lt_prompt_minimal" formatted="false">$</string>
+    <string name="lt_pack_card_title" formatted="false">طرفية لينكس</string>
+    <string name="lt_pack_card_desc" formatted="false">صفحة طرفية بشكل Ubuntu بجلسة Rin دائمة، أوامر بأسلوب bash، ملف بدء وأمثلة.</string>
+    <string name="lt_pack_state_installed" formatted="true">مثبّتة • %1$s</string>
+    <string name="lt_pack_state_not" formatted="true">مدمجة • %1$s • بلا تنزيل</string>
+    <string name="lt_pack_install_btn" formatted="false">تثبيت</string>
+    <string name="lt_pack_open_btn" formatted="false">فتح</string>
+    <string name="lt_pack_settings_btn" formatted="false">الإعدادات</string>
+    <string name="lt_pack_install_title" formatted="false">تثبيت طرفية لينكس؟</string>
+    <string name="lt_pack_install_msg" formatted="true">ستُثبَّت حزمة طرفية لينكس (%1$s) على هذا الجهاز وتعمل بلا إنترنت.</string>
+    <string name="lt_pack_installed_toast" formatted="false">تم تثبيت طرفية لينكس</string>
+    <string name="lt_pack_install_failed" formatted="false">تعذّر تثبيت الحزمة</string>
+    <string name="lt_pack_remove_title" formatted="false">حذف طرفية لينكس؟</string>
+    <string name="lt_pack_remove_msg" formatted="false">ستُحذف ملفات الحزمة (rinrc والأمثلة والتاريخ).</string>
+    <string name="lt_pack_removed_toast" formatted="false">تم حذف طرفية لينكس</string>
+    <string name="lt_pack_disabled_msg" formatted="false">طرفية لينكس معطّلة من الإعدادات.</string>
+    <string name="lt_pack_enable_btn" formatted="false">تفعيل</string>
+    <string name="packs_section_features" formatted="false">الميزات</string>
+</resources>
