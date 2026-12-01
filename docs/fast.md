@@ -19,10 +19,22 @@
 `try/catch/finally` و`throw` و`for (let x in ...)` واستدعاءات الدوال بالنقطة (`obj.method()`) وقراءة/كتابة الخصائص وأوامر `print` ذات السمات لا تُترجَم لبايتكود؛ بل تُنفَّذ بالمفسّر الشجري عبر بيئة مرآة تحمل المحليات المستعملة فقط، ثم تُعاد القيم المعدَّلة إلى السجلات (وتُترجَم `break`/`continue`/`return` الصادرة منها). يسبق ذلك ماسح يرفض أي عقدة قد تلتقط البيئة (lambda/دوال/أصناف) فتبقى الدالة كلها على المسار القديم.
 
 ## ما لا يُسرَّع
-class/struct وlambda وملف يعرّف حاويات؛ وكذلك `let ... else` و`let [a,b] = ...` والدوال ذات القيم الافتراضية للمعاملات.
+lambda؛ (كتابة `Name.field = v` سريعة عندما يكون الطرف الأيمن نقياً بلا نداءات)؛ وكذلك `let ... else` و`let [a,b] = ...` والدوال ذات القيم الافتراضية للمعاملات.
+
+## الحاويات (Containers)
+المحرك يعمل مع الحاويات والمساحات الاسمية (`@container`، `container.*`، `Name.fn()`، `Name.field`):
+- الإسناد لحقل حاوية/حالة (`state`/`state fixed`) يمرّ بنفس `findOwner` + `assignStateAware` التي يستعملها المفسّر، فتُطلَق `on update(prev)` وتُرمى أخطاء `fixed` وروابط القراءة فقط بنفس الرسائل.
+- `Name.fn(...)` يُحلّ عبر شجرة الأسماء (`nsResolveHead`) ثم يُنادى مباشرة بلا `invokeCallee`؛ و`Name.field` قراءة سريعة (`NSGET`) تعود للمفسّر إن لم تكن مساحة أسماء.
+- مؤشرات الحقول المخبّأة تُبطَل تلقائياً عند أي حذف حقل (`container.deleteField/clearFields/moveField` ← `fastEpoch_`).
+- الإلحاق في المكان للنصوص لا يُستعمل على حقول الحاويات (كما في `tryAppendInPlace`).
+
+## الأصناف (class/struct)
+- الدوال والطرق تُترجَم كالمعتاد (`self` متغيّر حرّ في بيئة الربط)؛ نسخ struct بدلالة القيمة عند الربط والوسائط عبر `copyForBinding` نفسها.
+- `ClassName(...)` عبر `instantiateClass`، و`obj.method(...)` عبر `callMethodOn` مباشرة، و`obj.field` / `obj.field = v` عبر `readMember`/`writeMember` (صلاحيات private/protected والخصائص والأخطاء كما هي)؛ الصنف يغلب المتغيّر في النداء كما في المفسّر.
+- المعاملات الحسابية على الكائنات (`__add__` ...) تمرّ عبر `vmBinary` نفسها.
 
 ## بوابة الأمان
-يتعطّل المحرك تلقائياً لحظة وجود أي من: class/struct، حاويات/namespaces، `live` variables، `link`، autoload، magic hooks، RinFlow، ميزانية تنفيذ (Live Preview)، `--vm`.
+يتعطّل المحرك تلقائياً لحظة وجود أي من: `live` variables، روابط OOP/Indsin (`linksExist_`)، autoload، magic hooks (`on get/set/call`)، RinFlow، ميزانية تنفيذ (Live Preview)، `--vm`.
 
 ## التحكم
 - `RIN_FAST=0` يعطّله. `RIN_FAST_TRACE=1` يطبع ما تُرجم/تُخطّي ولماذا. `RIN_FAST_STATS=1` ملخّص عند الخروج.
@@ -41,4 +53,4 @@ class/struct وlambda وملف يعرّف حاويات؛ وكذلك `let ... els
 | bubble sort | 0.95 | 0.04 |
 | نصوص | 2.44 | 0.08 |
 | متغيّرات عامة | 0.34 | 0.05 |
-| OOP | 0.67 | 0.64 (خارج النطاق: classes) |
+| OOP | 0.94 | 0.66 |
