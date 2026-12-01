@@ -114,6 +114,8 @@ class RinTerminalView @JvmOverloads constructor(
     private val statusDot = TextView(context)
     private val statusLabel = TextView(context)
     private val statusInfo = TextView(context)
+    /** خيار الطرفية: REPL (المعتادة) ⇄ LINUX (جلسة cli/linux الأصلية الدائمة الحالة). */
+    private val modeChip: TextView by lazy { chip("REPL") }
 
     /** غير null = برنامج ينتظر جواباً الآن (وضع input). */
     private var deliver: ((String?) -> Unit)? = null
@@ -392,6 +394,7 @@ class RinTerminalView @JvmOverloads constructor(
         activity.setTextColor(ACCENT)
         statusLabel.setTextColor(FG); statusInfo.setTextColor(DIM)
         for (c in chips) { restyleChip(c); c.setTextColor(DIM) }
+        refreshModeChip()
         fsDialog?.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(BG))
         (fsDialog?.window?.decorView as? View)?.setBackgroundColor(BG)
         updateMode(); refresh(true)
@@ -968,15 +971,15 @@ class RinTerminalView @JvmOverloads constructor(
                 if (n == null || n < 1) RinTerminal.system(context.getString(R.string.terminal_goto_usage), TermRole.ERROR)
                 else onGoToLine?.invoke(n)
             }
-            "native" -> when (arg.lowercase()) {
-                "on" -> if (RinNativeTerminal.isAvailable()) {
-                    RinNativeTerminal.nativeMode = true
-                    RinTerminal.system(context.getString(R.string.terminal_native_on))
-                } else RinTerminal.system(context.getString(R.string.terminal_native_unavailable), TermRole.ERROR)
-                "off" -> {
-                    RinNativeTerminal.nativeMode = false
-                    RinTerminal.system(context.getString(R.string.terminal_native_off))
-                }
+            "native", "linux" -> when (arg.lowercase()) {
+                "on" -> setNativeMode(true)
+                "off" -> setNativeMode(false)
+                "open", "page" -> LinuxTerminalPack.openTerminal(context)
+                "settings" -> LinuxTerminalPack.openSettings(context)
+                "install" -> if (LinuxTerminalPack.isInstalled(context)) RinTerminal.system("linux: already installed")
+                             else LinuxTerminalPack.confirmInstall(context) { }
+                "remove", "uninstall" -> if (LinuxTerminalPack.isInstalled(context)) LinuxTerminalPack.confirmUninstall(context) { refreshModeChip() }
+                                         else RinTerminal.system("linux: not installed")
                 else -> RinTerminal.system(
                     context.getString(if (RinNativeTerminal.nativeMode) R.string.terminal_native_on else R.string.terminal_native_off)
                 )
@@ -1093,6 +1096,30 @@ class RinTerminalView @JvmOverloads constructor(
 
     // ---- الرسم ----
 
+    /** يبدّل بين الـ REPL وطرفية Linux (cli/linux). يعيد false إن كانت الطرفية الأصلية غير متاحة في هذا البناء. */
+    private fun setNativeMode(on: Boolean): Boolean {
+        if (on && !LinuxTerminalPack.isReady(context)) {
+            LinuxTerminalPack.ensureReady(context) { setNativeMode(true) }
+            return false
+        }
+        if (on && !RinNativeTerminal.isAvailable()) {
+            RinTerminal.system(context.getString(R.string.terminal_native_unavailable), TermRole.ERROR)
+            return false
+        }
+        RinNativeTerminal.nativeMode = on
+        prefs.edit().putBoolean(KEY_NATIVE_MODE, on).apply()
+        refreshModeChip()
+        RinTerminal.system(context.getString(if (on) R.string.terminal_native_on else R.string.terminal_native_off))
+        updateMode()
+        return true
+    }
+
+    private fun refreshModeChip() {
+        val on = RinNativeTerminal.nativeMode
+        modeChip.text = if (on) "LINUX" else "REPL"
+        modeChip.setTextColor(if (on) OK_GREEN else DIM)
+    }
+
     /** شريط الحالة العلوي: نقطة ملوّنة + حالة الجلسة (READY/RUNNING/INPUT/NATIVE) + عدد الأسطر. */
     private fun buildHeader() {
         header.apply {
@@ -1119,6 +1146,29 @@ class RinTerminalView @JvmOverloads constructor(
         header.addView(statusDot, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         header.addView(statusLabel, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         header.addView(statusInfo, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        // الميزة حزمة: الوضع المحفوظ/الافتراضي لا يُطبَّق إلا إن كانت مثبّتة ومفعّلة.
+        if (LinuxTerminalPack.isReady(context) && RinNativeTerminal.isAvailable() &&
+            (prefs.getBoolean(KEY_NATIVE_MODE, false) || LinuxTerminalPrefs.defaultNative(context))) {
+            RinNativeTerminal.nativeMode = true
+        }
+        modeChip.apply {
+            minWidth = dp(44)
+            setPadding(dp(6), 0, dp(6), 0)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setOnClickListener { setNativeMode(!RinNativeTerminal.nativeMode) }
+        }
+        refreshModeChip()
+        // زر صفحة طرفية Linux المستقلة (بشكل Ubuntu): `>_`
+        val openLinux = chip(">_").apply {
+            minWidth = dp(30)
+            setPadding(dp(6), 0, dp(6), 0)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11f)
+            setOnClickListener { LinuxTerminalPack.openTerminal(context) }
+            setOnLongClickListener { LinuxTerminalPack.openSettings(context); true }
+        }
+        header.addView(openLinux, LayoutParams(LayoutParams.WRAP_CONTENT, dp(22)).apply { marginStart = dp(4) })
+        header.addView(modeChip, LayoutParams(LayoutParams.WRAP_CONTENT, dp(22)).apply { marginStart = dp(4) })
+        if (!LinuxTerminalPrefs.chips(context)) { openLinux.visibility = View.GONE; modeChip.visibility = View.GONE }
         // أزرار سريعة: ↓ للأسفل · ⎘ نسخ الكل · ⇪ مشاركة · ⌫ مسح الشاشة · ⛶ ملء الشاشة
         for ((icon, action) in listOf<Pair<Int, () -> Unit>>(
             R.drawable.rs_ic_arrow_down to { stickToBottom = true; scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }; Unit },
@@ -1147,7 +1197,7 @@ class RinTerminalView @JvmOverloads constructor(
         statusDot.setTextColor(color)
         statusLabel.text = label
         val lines = RinTerminal.buffer.snapshot().lines.size
-        statusInfo.text = (if (native) "NATIVE · " else "REPL · ") + lines + " ln · " + fontSp.toInt() + "sp"
+        statusInfo.text = (if (native) "LINUX · " else "REPL · ") + lines + " ln · " + fontSp.toInt() + "sp"
     }
 
     /** اسم المجلد الحالي للموجّه (مجلد المشروع)، أو `~`. */
@@ -1377,6 +1427,7 @@ class RinTerminalView @JvmOverloads constructor(
         val SPINNER = arrayOf("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")
         const val KEY_FONT = "font_sp"
         const val KEY_THEME = "theme"
+        const val KEY_NATIVE_MODE = "native_mode"
         const val KEY_BG_DIM = "bg_dim"
         const val KEY_BG_MODE = "bg_mode"
         const val KEY_BG_ANIM = "bg_anim"
@@ -1406,11 +1457,11 @@ class RinTerminalView @JvmOverloads constructor(
         /** الأوامر الأساسية تُقترح بالإكمال؛ البدائل (cls/vars/cancel/?) تُقبل عند الكتابة فقط. */
         val SHELL_COMMANDS = listOf(
             "help", "run", "stop", "clear", "history", "version", "reset", "session", "grep", "goto", "ocr", "share", "copy",
-            "pwd", "ls", "tree", "cat", "alias", "unalias", "fullscreen", "theme", "size", "spacing", "style", "background", "banner", "libs", "lib", "about", "colors", "font", "echo", "native", "find", "head", "tail", "wc", "log", "cls", "vars", "cancel", "?"
+            "pwd", "ls", "tree", "cat", "alias", "unalias", "fullscreen", "theme", "size", "spacing", "style", "background", "banner", "libs", "lib", "about", "colors", "font", "echo", "native", "linux", "find", "head", "tail", "wc", "log", "cls", "vars", "cancel", "?"
         )
         /** أوامر ملفات أسماؤها شائعة كمتغيرات؛ تُعامَل كشيفرة إن تلاها `=` أو `(`. */
         val FILE_TOOLS = setOf("find", "head", "tail", "wc", "log")
-        val COMMANDS_WITH_ARG = setOf("grep", "goto", "ocr", "native", "lib", "font", "echo", "ls", "tree", "cat", "alias", "unalias", "theme", "size", "spacing", "background", "find", "head", "tail", "wc", "help", "history")
+        val COMMANDS_WITH_ARG = setOf("grep", "goto", "ocr", "native", "linux", "lib", "font", "echo", "ls", "tree", "cat", "alias", "unalias", "theme", "size", "spacing", "background", "find", "head", "tail", "wc", "help", "history")
         val ALIAS_ONLY = setOf("cls", "vars", "cancel")
 
         // الterminal داكن دائماً (مثل أي terminal) بغضّ النظر عن سمة التطبيق.
