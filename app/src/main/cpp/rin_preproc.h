@@ -18,6 +18,7 @@
 //  ماكروات مدمجة: __LINE__  __FILE__  __OS__  __RIN_PP__  __CONTAINER__  __CONTAINER_KIND__  __CONTAINER_DEPTH__
 //  حاويات (انظر docs/PREPROCESSOR.md): RIN___container T(p) ... RIN___endcontainer ثم RIN___make T(args) as Name [kind=K] أو RIN___with T(args)
 //  أقواس الاستدعاء: RIN___define F(a, b) | F[a, b] | F{a, b} (يُستدعى بالقوس نفسه)؛ معاملات مفصولة بـ `;` ← استدعاء بـ `;`: MAX2(a; b)
+//  اختصارات التوجيهات: def un ifd ifn ei el fi inc ct endct mk wi err warn once ؛ ولك: RIN___alias SHORT DIRECTIVE / RIN___unalias SHORT
 //
 //  الضمانات:
 //   • أرقام الأسطر محفوظة: كل توجيه/منطقة متجاوَزة تُستبدل بأسطر فارغة بالعدد نفسه، واستدعاء ماكرو
@@ -198,6 +199,28 @@ private:
             i++;
         }
         return o;
+    }
+
+    // ---- اختصارات التوجيهات ----
+    // مدمجة: def un ifd ifn ei el fi inc ct endct mk wi err warn once ؛ ومعرَّفة من المستخدم: RIN___alias SHORT FULL
+    std::map<std::string, std::string> dirAlias;
+    static bool isCanonicalDirective(const std::string& d) {
+        static const char* const k[] = {"define", "undef", "if", "ifdef", "ifndef", "elif", "else", "endif", "include", "pragma",
+                                        "error", "warning", "container", "endcontainer", "make", "with", "alias", "unalias"};
+        for (const char* x : k) if (d == x) return true;
+        return false;
+    }
+    static const char* builtinAlias(const std::string& d) {
+        static const char* const t[][2] = {{"def", "define"}, {"un", "undef"}, {"ifd", "ifdef"}, {"ifn", "ifndef"}, {"ei", "elif"}, {"el", "else"},
+                                           {"fi", "endif"}, {"inc", "include"}, {"ct", "container"}, {"endct", "endcontainer"}, {"mk", "make"},
+                                           {"wi", "with"}, {"err", "error"}, {"warn", "warning"}};
+        for (auto& e : t) if (d == e[0]) return e[1];
+        return nullptr;
+    }
+    std::string canonDirective(const std::string& d) const {
+        if (const char* b = builtinAlias(d)) return b;
+        auto it = dirAlias.find(d);
+        return it == dirAlias.end() ? d : it->second;
     }
 
     static char closerOf(char o) { return o == '(' ? ')' : o == '[' ? ']' : '}'; }
@@ -524,7 +547,7 @@ private:
                     {   // RIN___container NAME(params) ... RIN___endcontainer : قالب حاوية — يُلتقط جسمه خاماً حتى RIN___endcontainer
                         std::string t0 = trim(text);
                         size_t pw = 0; while (pw < t0.size() && idChar((unsigned char)t0[pw])) pw++;
-                        if (t0.substr(0, pw) == "container" && active()) {
+                        if (canonDirective(t0.substr(0, pw)) == "container" && active()) {
                             std::string body; bool closed = false; int taken = 0;
                             while (i < n) {
                                 size_t e = src.find('\n', i); if (e == std::string::npos) e = n;
@@ -533,7 +556,8 @@ private:
                                 std::string tl = trim(ln);
                                 if (tl.compare(0, 6, "RIN___") == 0) {
                                     std::string dn = trim(tl.substr(6));
-                                    if (dn.compare(0, 12, "endcontainer") == 0) { closed = true; break; }
+                                    size_t dw = 0; while (dw < dn.size() && idChar((unsigned char)dn[dw])) dw++;
+                                    if (canonDirective(dn.substr(0, dw)) == "endcontainer") { closed = true; break; }
                                     err(dline + taken, "directives are not allowed inside a RIN___container template (found `" + tl + "`)");
                                 }
                                 body += ln; body += '\n';
@@ -613,8 +637,10 @@ private:
 
     void directive(const std::string& text, int line, std::vector<Cond>& conds, std::string& out, int depth) {
         size_t p = 0; while (p < text.size() && idChar((unsigned char)text[p])) p++;
-        const std::string d = text.substr(0, p);
-        const std::string rest = trim(text.substr(p));
+        const std::string d0 = text.substr(0, p);
+        std::string d = canonDirective(d0);
+        std::string rest = trim(text.substr(p));
+        if (d0 == "once") { d = "pragma"; rest = "once"; }   // اختصار RIN___pragma once
         auto active = [&] { return conds.empty() || conds.back().active; };
         if (d == "if" || d == "ifdef" || d == "ifndef") {
             Cond c; c.parentActive = active(); c.line = line; c.sawElse = false;
@@ -646,6 +672,20 @@ private:
             conds.pop_back(); return;
         }
         if (!active()) return;
+        if (d == "alias") {   // RIN___alias SHORT FULL   (أو SHORT = FULL)
+            size_t q = 0; while (q < rest.size() && idChar((unsigned char)rest[q])) q++;
+            const std::string sh = rest.substr(0, q);
+            std::string full = trim(rest.substr(q));
+            if (!full.empty() && full[0] == '=') full = trim(full.substr(1));
+            if (sh.empty() || !idStart((unsigned char)sh[0]) || full.empty()) { err(line, "RIN___alias expects: RIN___alias SHORT DIRECTIVE"); return; }
+            if (isCanonicalDirective(sh) || builtinAlias(sh) || sh == "once") { err(line, "RIN___alias: `" + sh + "` is already a directive name"); return; }
+            const std::string target = canonDirective(full);
+            if (!isCanonicalDirective(target) || target == "alias" || target == "unalias") { err(line, "RIN___alias: unknown or non-aliasable directive `" + full + "`"); return; }
+            auto old = dirAlias.find(sh);
+            if (old != dirAlias.end() && old->second != target) warn(line, "alias `" + sh + "` redefined");
+            dirAlias[sh] = target; return;
+        }
+        if (d == "unalias") { dirAlias.erase(trim(rest)); return; }
         if (d == "define") {
             size_t i = 0; while (i < rest.size() && idChar((unsigned char)rest[i])) i++;
             std::string name = rest.substr(0, i);
