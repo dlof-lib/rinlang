@@ -1,0 +1,7 @@
+debug on
+not release
+level ok
+expr ok
+elif taken
+os known
+1
