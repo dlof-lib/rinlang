@@ -1,0 +1,13 @@
+// دودة بلا طرفية: مفاتيح مبرمجة بالإطار، ساعة افتراضية، نتائج حتمية
+@import "examples/games/snake_logic.rin";
+seed(7);
+let st = newState();
+let r = gameRun({"state": st, "update": update, "draw": draw, "fps": 60,
+    "headless": true, "cols": 60, "rows": 24, "maxFrames": 400,
+    "keys": {"2": "enter", "40": "down", "80": "left", "120": "up", "160": "q"}});
+print `scene=${r["scene"]} score=${r["score"]} len=${len(r["body"])} mode=${r["mode"]}`;
+game.init({"headless": true, "cols": 60, "rows": 24});
+draw(r);
+game.render();
+print game.snapshot();
+game.close();
