@@ -1,0 +1,91 @@
+// الأرقام الموسّعة (number+): docs/NUMBER_PLUS.md
+// 1) ثوابت/فحوص/حساب/نظرية أعداد/توافقيات
+print INF; print NAN; print EPSILON; print MAX_SAFE_INT; print numberConst("sqrt2");
+print numberIsInt(5); print numberIsInt(5.5); print numberIsEven(4); print numberIsOdd(-3); print numberIsNegZero(0);
+print numberCompare(1, 2); print numberCompare(1.0, 1.05, 0.1); print numberToInt(-3.7); print numberToInt(-3.7, "floor");
+print numberTrunc(3.14159, 2); print numberTrunc(-3.999, 1); print numberFrac(3.14); print numberFrac(-2.75);
+print numberSnap(7.3, 0.5); print numberSnap(17, 5); print numberFloorTo(17, 5); print numberCeilTo(12.1, 0.5);
+print numberInRange(5, 1, 5); print numberInRange(5, 1, 5, "[)");
+print numberRoot(27, 3); print numberRoot(-8, 3); print numberRoot(16, 4); print numberLog(8, 2); print numberLog(1000, 10);
+print numberHypot(3, 4); print numberMod(-7, 3); print numberIntDiv(-7, 2); print numberDivmod(-7, 3);
+print numberMod(5.5, 2); print numberDegrees(PI); print numberSigmoid(0);
+print numberModPow(4, 13, 497); print numberModInv(3, 11); print numberModInv(2, 4); print numberExtGcd(240, 46);
+print numberCrt([2,3,2],[3,5,7]); print numberTotient(36); print numberSigma(28); print numberClassify(28); print numberClassify(12);
+print numberPrimesUpTo(30); print numberPrimesBetween(90, 110); print numberNextPrime(100); print numberPrevPrime(100); print numberNthPrime(100); print numberPrimeCount(1000);
+print numberIsSquare(144); print numberIsCube(-27); print numberIsPowerOf(81, 3); print numberIsPalindrome(12321); print numberIsArmstrong(153);
+print numberDigitSum(9875); print numberDigitalRoot(9875); print numberReverse(-1230); print numberIsqrt(99); print numberIcbrt(-65);
+print numberFactorial(10); print numberFactorial(20); print numberBinomial(52, 5); print numberPermutations(10, 3); print numberFib(50); print numberFib(-6); print numberLucas(10);
+print numberCatalan(10); print numberPartitions(100); print numberDerangements(10); print numberTriangular(100); print numberPolygonal(5, 10); print numberCollatz(27); print numberMobius(30);
+// 2) بتّات/IEEE/numVar
+print numberBits(10); print numberBits(10, 8, {group:4}); print numberBits(-1, 8); print numberFromBits("0b1010_1111");
+print numberBitAnd(12, 10); print numberBitOr(12, 10); print numberBitXor(12, 10); print numberBitNot(5, 8); print numberShl(3, 4); print numberShr(256, 4);
+print numberBitGet(5, 2); print numberBitSet(0, 3); print numberBitSet(15, 0, false); print numberBitToggle(5, 1);
+print numberPopcount(255); print numberBitLength(255); print numberTrailingZeros(8); print numberLeadingZeros(1, 8);
+print numberRotl(129, 1, 8); print numberRotr(1, 1, 8); print numberReverseBits(1, 8); print numberMask(12); print numberIsPow2(64); print numberNextPow2(100); print numberGray(7); print numberFromGray(4);
+print numberFloatBits(1); print numberFloatBits(-2.5, {group:true}); print numberFloatBits(1, {format:"hex"}); print numberFromFloatBits("0x3FF0000000000000");
+print numberFrexp(8); print numberLdexp(0.5, 4); print numberUlp(1); print numberNextUp(1); print numberToFloat32(0.1);
+numVar("hp", 100, {min:0, max:100});
+print numVarSub("hp", 30); print numVarSub("hp", 200); print numVarAdd("hp", 5); print numVarHistory("hp"); print numVarUndo("hp"); print numVarRatio("hp");
+numVar("angle", 350, {min:0, max:360, mode:"wrap"}); print numVarAdd("angle", 20);
+numVar("vol", 5, {min:0, max:10, mode:"bounce"}); print numVarAdd("vol", 8);
+numVar("price", 0.1, {places:2}); print numVarAdd("price", 0.2);
+numVar("lvl", 1, {int:true, min:1, mode:"error"});
+print numVarInfo("hp"); print numVarList(); print numVarText("hp");
+// 3) متتاليات/عشوائية/عرض/كسور/مركّبة/عشرية
+print numberLinspace(0, 1, 5); print numberGeomspace(1, 1000, 4); print numberArith(2, 3, 5); print numberGeom(1, 2, 6); print numberSumRange(1, 100); print numberSumRange(0, 1, 0.25);
+print numberCumsum([1,2,3,4]); print numberDiff([1,4,9,16]); print numberNormalize([10,20,30]); print numberGeoMean([1,4,16]); print numberHarmMean([1,2,4]); print numberMovAvg([1,2,3,4,5], 3);
+seed(7); let r1 = numberRandomInt(1, 6); seed(7); let r2 = numberRandomInt(1, 6); print r1 == r2;
+print len(numberRandomList(5, 1, 10, {int:true, unique:true}));
+print numberToWords(123456); print numberToWords(-42.5); print numberToWords(1005, "en", {"and":true});
+print numberToWords(0, "ar"); print numberToWords(12, "ar"); print numberToWords(2024, "ar"); print numberToWords(345678, "ar"); print numberToWords(1000000, "ar"); print numberToWords(3.14, "ar");
+print numberOrdinal(21); print numberOrdinal(112); print numberOrdinal(3, "en", true); print numberOrdinal(2, "ar"); print numberOrdinal(30, "ar");
+print numberToRoman(1994); print numberToRoman(4, true); print numberFromRoman("MCMXCIV");
+print numberSI(1234567); print numberSI(0.00042); print numberSI(999999); print numberSI(1500, {unit:"B", space:true}); print numberFromSI("12.5k"); print numberFromSI("2Ki"); print numberFromSI("250u");
+print numberSci(123456); print numberSci(0.000123, 3); print numberSci(12345, 3, "eng");
+print numberDigitsTo(2026, "arabic"); print numberDigitsTo("٣٤", "latin"); print numberSuperscript(10); print numberSubscript(2);
+print fraction(0.75); print fraction("1 1/2"); print fraction(6, 8); print fracAdd("1/3", "1/6"); print fracMul("2/3", "3/4"); print fracDiv(1, 3); print fracPow("2/3", -2);
+print fracToString("7/2", {mixed:true}); print fracFromNumber(3.14159, 100); print fracFromNumber(0.333333333); print fracFloor("-7/2"); print fracCeil("-7/2"); print fracRound("5/2"); print fracRound("-5/2"); print fracCmp("1/3", "2/6");
+print fracContinued("415/93"); print fracFromContinued([4,2,6,7]); print fracParts("-7/2"); print fracSum(["1/2","1/3","1/6"]); print fraction("50%");
+print complex("3+4i"); print cxMul("1+2i", "3-1i"); print cxDiv("1+2i", "3-1i"); print cxAbs("3+4i"); print cxPow("i", 2); print cxSqrt(-4); print cxExp(complex(0, PI)); print cxToString(cxPolar(1, PI/2)); print cxRoots(-1, 3); print cxToString(complex(1,-1)); print cxToString("-i");
+print decAdd("0.1", "0.2"); print decMul("1.5", "2.0"); print decDiv(1, 3, 5); print decDiv("10", "4", 0, "half-even"); print decRound("2.675", 2); print decRound("-2.5", 0, "half-even");
+print decCmp("1.10", "1.1"); print decNormalize("1.2300"); print decSum(["0.1","0.2","0.3"]); print decPow("1.1", 3); print decPercent("200", "7.5");
+print decAllocate("100.00", 3); print decAllocate("10", [1,1,1]); print decFormat("1234567.891", {places:2, group:",", prefix:"$"}); print decSub(1, "0.9999999999");
+// 4) أشكال حرفية وعوامل بتّات وطرائق
+print 0xFF; print 0b1010_1111; print 0o17; print 1_000_000; print 0xFF_FF;
+print 5k; print 2.5M; print 3B; print 1T; print 1.5e3; print 7K + 1;
+print 12 band 10; print 12 bor 3; print 12 bxor 10; print 1 shl 10; print 1024 shr 3;
+print 1 shl 4 + 1;
+print (6 band 3) == 2; print 6 band 3 == 2;
+let x = 3.14159;
+print x.round(2); print (17).isPrime(); print (255).toString(); print (1994).toRoman(); print (5).toWords("ar");
+print (9).sqrt(); print (-4).abs(); print (0.75).fraction(); print (0.5).fracAdd("1/3"); print (0.1).decAdd(0.2);
+print (10).bits(8); print (2024).toWords();
+let k = 5k; print k * 2;
+fun f(n) { return n.numberIsEven(); }
+print f(4);
+print (255).toBase(2);
+// 5) الأخطاء
+// أخطاء: كلها يجب أن تُلتقط
+try { numberFactorial(171); } catch (e) { print "caught factorial"; }
+try { numberFib(79); } catch (e) { print "caught fib"; }
+try { numberBinomial(100, 50); } catch (e) { print "caught binomial"; }
+try { numberRoot(-4, 2); } catch (e) { print "caught root"; }
+try { numberToRoman(4000); } catch (e) { print "caught roman"; }
+try { numberFromRoman("IIII"); } catch (e) { print "caught roman2"; }
+try { numberShl(1, 60); } catch (e) { print "caught shl"; }
+try { numberBitAnd(-1, 3); } catch (e) { print "caught bitand"; }
+try { numVar("lv", 5, {min:0, max:3, mode:"error"}); } catch (e) { print "caught numvar"; }
+try { numVarGet("nope"); } catch (e) { print "caught numvar missing"; }
+try { fraction("1/0"); } catch (e) { print "caught frac zero"; }
+try { fraction("abc"); } catch (e) { print "caught frac text"; }
+try { cxDiv("1+i", 0); } catch (e) { print "caught cx div"; }
+try { decDiv(1, 0); } catch (e) { print "caught dec div"; }
+try { decAdd("1.2.3", 1); } catch (e) { print "caught dec text"; }
+try { numberToWords(1e19); } catch (e) { print "caught words"; }
+try { numberPrimesUpTo(20000000); } catch (e) { print "caught primes cap"; }
+print numberToWords(NAN); print numberIsInt("5"); print numberIsNaN(NAN);
+print numVarGet("missing", 42);
+numVar("t", 1); numVarSet("t", 9); numVarLock("t");
+try { numVarSet("t", 1); } catch (e) { print "caught readonly"; }
+try { numVarUndo("t"); } catch (e) { print "caught readonly undo"; }
+numVarUnlock("t"); print numVarUndo("t");
