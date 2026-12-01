@@ -1,0 +1,3 @@
+##pragma once
+##include "util.rin"
+fun scaledPlus(x, y) { return scaled(x) + y; }
