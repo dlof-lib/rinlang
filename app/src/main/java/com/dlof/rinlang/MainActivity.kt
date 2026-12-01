@@ -2153,7 +2153,8 @@ class MainActivity : RinBaseActivity() {
      */
     private fun contentForSave(): String {
         val original = editCode.text.toString()
-        val transformed = EditorTextTransforms.applyOnSave(original, AppSettings.saveOptions(this))
+        // الملف المختوم (#!rin seal) يُعاد ختمه بعد أي تحويل حتى لا ينكسر الختم بمجرد الحفظ من RinStudio
+        val transformed = RinShebang.resealIfSealed(EditorTextTransforms.applyOnSave(original, AppSettings.saveOptions(this)))
         if (transformed != original) loadIntoEditor(transformed)
         return transformed
     }
@@ -2304,6 +2305,8 @@ class MainActivity : RinBaseActivity() {
             c(R.string.menu_edit_insert_snippet) { showSnippetsDialog() },
             c(R.string.menu_edit_trim_now) { toastChanged(editorController.trimTrailingWhitespaceNow(), R.string.trailing_trimmed_toast) },
             c(R.string.menu_edit_convert_tabs_now) { toastChanged(editorController.convertTabsToSpacesNow(AppSettings.getTabSize(this)), R.string.tabs_converted_toast) },
+            c(R.string.menu_edit_insert_header) { toastChanged(editorController.insertShebangHeaderNow(), R.string.header_inserted_toast) },
+            c(R.string.menu_edit_seal_file) { toastChanged(editorController.sealFileNow(), R.string.file_sealed_toast) },
             c(R.string.menu_edit_editor_design) { EditorThemeDesigner.show(this) { applyEditorDesign() } },
             // View
             c(R.string.menu_view_explorer, "Ctrl+B") { openExplorerDrawer(preferOutlineTab = false) },
