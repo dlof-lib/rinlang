@@ -73,6 +73,24 @@ object AppSettings {
         const val HAPTIC = "haptic_feedback"
 
         const val PROJECT_SORT = "project_sort"
+
+        // ---- طرفية لينكس (حزمة linux-terminal) ----
+        const val LT_ENABLED = "lt_enabled"
+        const val LT_CHIPS = "lt_chips"
+        const val LT_DEFAULT_NATIVE = "lt_default_native"
+        const val LT_TRANSLATE = "lt_translate"
+        const val LT_TABCOMPLETE = "lt_tabcomplete"
+        const val LT_HISTORY = "lt_history"
+        const val LT_RC = "lt_rc"
+        const val LT_BANNER = "lt_banner"
+        const val LT_MENUBAR = "lt_menubar"
+        const val LT_WINBTNS = "lt_winbtns"
+        const val LT_KEYS = "lt_keys"
+        const val LT_KEEP_SCREEN = "lt_keep_screen"
+        const val LT_HAPTIC = "lt_haptic"
+        const val LT_THEME = "lt_theme"
+        const val LT_FONT = "lt_font"
+        const val LT_PROMPT = "lt_prompt"
     }
 
     /** القيمة الافتراضية لكل إعداد منطقي. أي مفتاح منطقي غير مذكور هنا افتراضيه false. */
@@ -101,7 +119,20 @@ object AppSettings {
         Key.SHOW_TOOLBAR to true,
         Key.SHOW_CONSOLE to true,
         Key.KEEP_SCREEN_ON to false,
-        Key.HAPTIC to true
+        Key.HAPTIC to true,
+        Key.LT_ENABLED to true,
+        Key.LT_CHIPS to true,
+        Key.LT_DEFAULT_NATIVE to false,
+        Key.LT_TRANSLATE to true,
+        Key.LT_TABCOMPLETE to true,
+        Key.LT_HISTORY to true,
+        Key.LT_RC to true,
+        Key.LT_BANNER to true,
+        Key.LT_MENUBAR to true,
+        Key.LT_WINBTNS to true,
+        Key.LT_KEYS to true,
+        Key.LT_KEEP_SCREEN to false,
+        Key.LT_HAPTIC to true
     )
 
     private const val PREFS_NAME = "rin_app_settings"
@@ -117,6 +148,12 @@ object AppSettings {
     fun setBoolean(context: Context, key: String, value: Boolean) {
         prefs(context).edit().putBoolean(key, value).apply()
     }
+
+    /** قيمة نصية خام (تستعملها إعدادات طرفية لينكس؛ التحقق من القيم المسموحة عند القارئ). */
+    fun getRawString(context: Context, key: String, default: String): String =
+        prefs(context).getString(key, default) ?: default
+
+    fun setRawString(context: Context, key: String, value: String) = setString(context, key, value)
 
     private fun getString(context: Context, key: String, default: String, allowed: Set<String>): String {
         val stored = prefs(context).getString(key, default) ?: default
