@@ -1,6 +1,6 @@
 #include <vector>
 #include "rin_lexer.h"
-#include "rin_shebang.h"
+#include <cstdio>
 #include "diagnostics/source_manager.h"
 #include "rin_escape.h"   // نظام رموز الهروب الموحّد (docs/ESCAPES.md)
 #include <cctype>
@@ -297,10 +297,7 @@ std::string expandCludeDirective(const std::string& s, const std::string& filena
 }
 }  // namespace
 
-// سطر الـ shebang (#!/bin/rin) يُحذف قبل أي معالجة مسبقة: يبقى '\n' فتثبت أرقام الأسطر (rin_shebang.h).
-static std::string withoutShebang(std::string s) { stripShebang(s); return s; }
-
-Lexer::Lexer(std::string source, std::string filename) : src(expandCludeDirective(expandPianoBlocks(withoutShebang(std::move(source)), filename), filename)), file(std::move(filename)) {
+Lexer::Lexer(std::string source, std::string filename) : src(expandCludeDirective(expandPianoBlocks(source, filename), filename)), file(std::move(filename)) {
     diag::globalSourceManager().addFile(file, src);
 }
 
@@ -626,28 +623,69 @@ void Lexer::scanTemplateParts(char term) {
 }
 
 void Lexer::scanNumber() {
-    while (isdigit((unsigned char)peek())) advance();
+    auto push = [&](const std::string& text, double value) {
+        Token t;
+        t.type = TokenType::NUMBER;
+        t.lexeme = text;
+        t.number = value;
+        t.line = line;
+        t.col = columnOf(start);
+        t.endCol = columnOf(current);
+        tokens.push_back(t);
+    };
+    // أرقام بأسس: 0xFF · 0b1010 · 0o17 (مع _ فواصل: 0xFF_FF) — docs/NUMBER_PLUS.md
+    if (src[start] == '0' && (peek() == 'x' || peek() == 'X' || peek() == 'b' || peek() == 'B' || peek() == 'o' || peek() == 'O')) {
+        const char k = static_cast<char>(std::tolower(static_cast<unsigned char>(peek())));
+        const int base = k == 'x' ? 16 : (k == 'b' ? 2 : 8);
+        auto dv = [&](char c) -> int {
+            int d = (c >= '0' && c <= '9') ? c - '0' : ((c >= 'a' && c <= 'f') ? c - 'a' + 10 : ((c >= 'A' && c <= 'F') ? c - 'A' + 10 : -1));
+            return d >= 0 && d < base ? d : -1;
+        };
+        if (dv(peekNext()) >= 0) {
+            advance(); // x / b / o
+            long double v = 0;
+            for (;;) {
+                const char c = peek();
+                if (c == '_' && dv(peekNext()) >= 0) { advance(); continue; }
+                const int d = dv(c);
+                if (d < 0) break;
+                v = v * base + d; advance();
+            }
+            char buf[64]; std::snprintf(buf, sizeof buf, "%.0Lf", v);
+            push(buf, static_cast<double>(v));
+            return;
+        }
+    }
+    // فواصل الأرقام: 1_000_000 (يُشترط رقم بعد _)
+    while (isdigit((unsigned char)peek()) || (peek() == '_' && isdigit((unsigned char)peekNext()))) advance();
     if (peek() == '.' && isdigit((unsigned char)peekNext())) {
         advance();
-        while (isdigit((unsigned char)peek())) advance();
+        while (isdigit((unsigned char)peek()) || (peek() == '_' && isdigit((unsigned char)peekNext()))) advance();
     }
     // الصيغة العلمية: 1e18 · 2.5E-3 · 4e+2 — تُستهلك فقط إن تبعها رقم فعلاً (فلا تتأثر الأسماء بعد الأرقام)
+    bool hasExp = false;
     if (peek() == 'e' || peek() == 'E') {
         size_t save = current;
         advance();
         if (peek() == '+' || peek() == '-') advance();
-        if (isdigit((unsigned char)peek())) { while (isdigit((unsigned char)peek())) advance(); }
+        if (isdigit((unsigned char)peek())) { while (isdigit((unsigned char)peek())) advance(); hasExp = true; }
         else current = save;
     }
-    std::string text = src.substr(start, current - start);
-    Token t;
-    t.type = TokenType::NUMBER;
-    t.lexeme = text;
-    t.number = std::stod(text);
-    t.line = line;
-    t.col = columnOf(start);
-    t.endCol = columnOf(current);
-    tokens.push_back(t);
+    std::string text;
+    for (size_t i = start; i < current; ++i) if (src[i] != '_') text += src[i];
+    // لواحق المقدار: 5k = 5000 · 2.5M · 3B (مليار) · 1T (تريليون) — فقط إن لم يتبعها حرف/رقم/_ (فلا تتأثر الأسماء)
+    if (!hasExp) {
+        const char s = peek();
+        const int ex = s == 'k' || s == 'K' ? 3 : (s == 'M' ? 6 : (s == 'B' ? 9 : (s == 'T' ? 12 : 0)));
+        if (ex) {
+            const char nx = peekNext();
+            if (!(isalnum((unsigned char)nx) || nx == '_')) {
+                advance();
+                text += "e" + std::to_string(ex);
+            }
+        }
+    }
+    push(text, std::stod(text));
 }
 
 void Lexer::scanIdentifier() {
