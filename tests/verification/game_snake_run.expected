@@ -1,0 +1,25 @@
+📦 @import: تم استيراد "lib/gamekit.og.rin" (مكتبة مدمجة)
+📥 @import: تم استيراد "examples/games/snake_logic.rin" (من القرص)
+scene=play score=0 len=3 mode=walls
+  SNAKE  WALLS   Score 0   Best 0                    Len 3
+ ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+ ┃                                                        ┃
+ ┃                                                        ┃
+ ┃                                                        ┃
+ ┃                                                        ┃
+ ┃                                                        ┃
+ ┃                                                        ┃
+ ┃                                                        ┃
+ ┃                                                        ┃
+ ┃                                                        ┃
+ ┃                                                        ┃
+ ┃                          ██                            ┃
+ ┃                          ██                            ┃
+ ┃                          ██                            ┃
+ ┃                                                        ┃
+ ┃                                                        ┃
+ ┃                          ██                            ┃
+ ┃                                                        ┃
+ ┃                                                        ┃
+ ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+           Arrows/WASD steer · P pause · Q quit
