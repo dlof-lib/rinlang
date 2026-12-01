@@ -1,15 +1,17 @@
 // ============================================================================
 //  rin_mir_builder.cpp — بناء RinMIR من AST
 // ============================================================================
-//  يغطي النواة الإجرائية: ثوابت، متغيرات، حساب، مقارنة، منطق،
-//  if / while / for، استدعاءات بسيطة، return، وتفويض ExecStmt لباقي العبارات.
+//  يغطي النواة الإجرائية + تمثيل هيكلي للحاويات (container.begin/body/end).
+//  حزمة تحسينات M1: fold / algebraic / copy-prop / DCE / jump-simplify.
 //  انظر docs/mir.md و rin_mir.h.
 // ============================================================================
 #include "rin_mir.h"
 #include "rin_lexer.h"
 #include "rin_parser.h"
 
+#include <cmath>
 #include <sstream>
+#include <unordered_map>
 
 namespace rin {
 namespace mir {
@@ -61,10 +63,14 @@ const char* opName(MirOp op) {
         case MirOp::Jmp:          return "jmp";
         case MirOp::Ret:          return "ret";
         case MirOp::RetVoid:      return "ret.void";
-        case MirOp::ExecStmt:     return "exec.stmt";
-        case MirOp::Label:        return "label";
-        case MirOp::Comment:      return "comment";
-        default:                  return "?";
+        case MirOp::ExecStmt:        return "exec.stmt";
+        case MirOp::ContainerBegin:  return "container.begin";
+        case MirOp::ContainerEnd:    return "container.end";
+        case MirOp::ContainerBody:   return "container.body";
+        case MirOp::NsCall:          return "ns.call";
+        case MirOp::Label:           return "label";
+        case MirOp::Comment:         return "comment";
+        default:                     return "?";
     }
 }
 
@@ -150,11 +156,11 @@ Operand Builder::emitExpr(const ExprPtr& e) {
         int32_t t = newTemp(c.type);
         Instr in;
         in.op = MirOp::LoadConst;
-        in.dst = Operand::temp(t, c.type);
+        in.dst = Operand::makeTemp(t, c.type);
         in.src1 = c;
         in.line = e->line;
         emit(std::move(in));
-        return Operand::temp(t, c.type);
+        return Operand::makeTemp(t, c.type);
     }
 
     case ExprKind::Variable: {
@@ -162,11 +168,11 @@ Operand Builder::emitExpr(const ExprPtr& e) {
         int32_t t = newTemp();
         Instr in;
         in.op = MirOp::LoadVar;
-        in.dst = Operand::temp(t);
-        in.src1 = Operand::name(v->name);
+        in.dst = Operand::makeTemp(t);
+        in.src1 = Operand::makeName(v->name);
         in.line = e->line;
         emit(std::move(in));
-        return Operand::temp(t);
+        return Operand::makeTemp(t);
     }
 
     case ExprKind::Assign: {
@@ -175,7 +181,7 @@ Operand Builder::emitExpr(const ExprPtr& e) {
         Instr st;
         st.op = MirOp::StoreVar;
         st.src1 = val;
-        st.dst = Operand::name(a->name);
+        st.dst = Operand::makeName(a->name);
         st.line = e->line;
         emit(std::move(st));
         return val;
@@ -210,12 +216,12 @@ Operand Builder::emitExpr(const ExprPtr& e) {
         int32_t t = newTemp(ty);
         Instr in;
         in.op = mop;
-        in.dst = Operand::temp(t, ty);
+        in.dst = Operand::makeTemp(t, ty);
         in.src1 = L;
         in.src2 = R;
         in.line = e->line;
         emit(std::move(in));
-        return Operand::temp(t, ty);
+        return Operand::makeTemp(t, ty);
     }
 
     case ExprKind::Unary: {
@@ -230,11 +236,11 @@ Operand Builder::emitExpr(const ExprPtr& e) {
         int32_t t = newTemp(ty);
         Instr in;
         in.op = mop;
-        in.dst = Operand::temp(t, ty);
+        in.dst = Operand::makeTemp(t, ty);
         in.src1 = R;
         in.line = e->line;
         emit(std::move(in));
-        return Operand::temp(t, ty);
+        return Operand::makeTemp(t, ty);
     }
 
     case ExprKind::Logical: {
@@ -280,7 +286,7 @@ Operand Builder::emitExpr(const ExprPtr& e) {
         {
             Instr mv;
             mv.op = MirOp::LoadConst;
-            mv.dst = Operand::temp(t, MirType::Bool);
+            mv.dst = Operand::makeTemp(t, MirType::Bool);
             mv.src1 = Operand::cbool(true);
             emit(std::move(mv));
             Instr j; j.op = MirOp::Jmp; j.label_true = b_end; emit(std::move(j));
@@ -289,13 +295,13 @@ Operand Builder::emitExpr(const ExprPtr& e) {
         {
             Instr mv;
             mv.op = MirOp::LoadConst;
-            mv.dst = Operand::temp(t, MirType::Bool);
+            mv.dst = Operand::makeTemp(t, MirType::Bool);
             mv.src1 = Operand::cbool(false);
             emit(std::move(mv));
             Instr j; j.op = MirOp::Jmp; j.label_true = b_end; emit(std::move(j));
         }
         switchTo(b_end);
-        return Operand::temp(t, MirType::Bool);
+        return Operand::makeTemp(t, MirType::Bool);
     }
 
     case ExprKind::Conditional: {
@@ -317,17 +323,17 @@ Operand Builder::emitExpr(const ExprPtr& e) {
         switchTo(b_then);
         Operand vthen = emitExpr(c->whenTrue);
         {
-            Instr mv; mv.op = MirOp::Move; mv.dst = Operand::temp(t); mv.src1 = vthen; emit(std::move(mv));
+            Instr mv; mv.op = MirOp::Move; mv.dst = Operand::makeTemp(t); mv.src1 = vthen; emit(std::move(mv));
             Instr j; j.op = MirOp::Jmp; j.label_true = b_end; emit(std::move(j));
         }
         switchTo(b_else);
         Operand velse = emitExpr(c->whenFalse);
         {
-            Instr mv; mv.op = MirOp::Move; mv.dst = Operand::temp(t); mv.src1 = velse; emit(std::move(mv));
+            Instr mv; mv.op = MirOp::Move; mv.dst = Operand::makeTemp(t); mv.src1 = velse; emit(std::move(mv));
             Instr j; j.op = MirOp::Jmp; j.label_true = b_end; emit(std::move(j));
         }
         switchTo(b_end);
-        return Operand::temp(t);
+        return Operand::makeTemp(t);
     }
 
     case ExprKind::Call: {
@@ -337,13 +343,13 @@ Operand Builder::emitExpr(const ExprPtr& e) {
         int32_t t = newTemp();
         Instr in;
         in.op = MirOp::Call;
-        in.dst = Operand::temp(t);
+        in.dst = Operand::makeTemp(t);
         in.str_arg = c->callee;
         in.extra = std::move(args);
         in.line = e->line;
         in.expr_ref = e;
         emit(std::move(in));
-        return Operand::temp(t);
+        return Operand::makeTemp(t);
     }
 
     case ExprKind::Index: {
@@ -353,12 +359,12 @@ Operand Builder::emitExpr(const ExprPtr& e) {
         int32_t t = newTemp();
         Instr in;
         in.op = MirOp::IndexGet;
-        in.dst = Operand::temp(t);
+        in.dst = Operand::makeTemp(t);
         in.src1 = base;
         in.src2 = idx;
         in.line = e->line;
         emit(std::move(in));
-        return Operand::temp(t);
+        return Operand::makeTemp(t);
     }
 
     case ExprKind::Get: {
@@ -367,12 +373,12 @@ Operand Builder::emitExpr(const ExprPtr& e) {
         int32_t t = newTemp();
         Instr in;
         in.op = MirOp::FieldGet;
-        in.dst = Operand::temp(t);
+        in.dst = Operand::makeTemp(t);
         in.src1 = obj;
         in.str_arg = g->name;
         in.line = e->line;
         emit(std::move(in));
-        return Operand::temp(t);
+        return Operand::makeTemp(t);
     }
 
     case ExprKind::MethodCall: {
@@ -384,13 +390,13 @@ Operand Builder::emitExpr(const ExprPtr& e) {
         int32_t t = newTemp();
         Instr in;
         in.op = MirOp::Call;
-        in.dst = Operand::temp(t);
+        in.dst = Operand::makeTemp(t);
         in.str_arg = m->method;
         in.extra = std::move(args);
         in.line = e->line;
         in.expr_ref = e;
         emit(std::move(in));
-        return Operand::temp(t);
+        return Operand::makeTemp(t);
     }
 
     case ExprKind::Array: {
@@ -400,12 +406,12 @@ Operand Builder::emitExpr(const ExprPtr& e) {
         int32_t t = newTemp();
         Instr in;
         in.op = MirOp::InvokeNative;
-        in.dst = Operand::temp(t);
+        in.dst = Operand::makeTemp(t);
         in.str_arg = "array";
         in.extra = std::move(els);
         in.line = e->line;
         emit(std::move(in));
-        return Operand::temp(t);
+        return Operand::makeTemp(t);
     }
 
     case ExprKind::IndexSet: {
@@ -431,12 +437,12 @@ Operand Builder::emitExpr(const ExprPtr& e) {
         int32_t t = newTemp();
         Instr in;
         in.op = MirOp::CallValue;
-        in.dst = Operand::temp(t);
+        in.dst = Operand::makeTemp(t);
         in.src1 = fn;
         in.extra = std::move(args);
         in.line = e->line;
         emit(std::move(in));
-        return Operand::temp(t);
+        return Operand::makeTemp(t);
     }
 
     default: {
@@ -474,7 +480,7 @@ void Builder::emitStmt(const StmtPtr& s) {
         Operand v = p->initializer ? emitExpr(p->initializer) : Operand::cnil();
         Instr st;
         st.op = MirOp::StoreVar;
-        st.dst = Operand::name(p->name);
+        st.dst = Operand::makeName(p->name);
         st.src1 = v;
         st.line = s->line;
         emit(std::move(st));
@@ -516,11 +522,58 @@ void Builder::emitStmt(const StmtPtr& s) {
     case StmtKind::ContinueStmt:
         emitContinue(s);
         return;
+    case StmtKind::ContainerStmt: {
+        auto* c = static_cast<ContainerStmt*>(s.get());
+        // container.begin "name" ("kind")
+        Instr begin;
+        begin.op = MirOp::ContainerBegin;
+        begin.str_arg = c->name.empty() ? std::string("<anon>") : c->name;
+        begin.line = s->line;
+        begin.stmt_ref = s;
+        // kind as string operand in extra
+        {
+            const char* k = "plain";
+            switch (c->kind) {
+                case ContainerKind::PIPE:       k = "pipe"; break;
+                case ContainerKind::DATA:       k = "data"; break;
+                case ContainerKind::API:        k = "api"; break;
+                case ContainerKind::IMPORT:     k = "import"; break;
+                case ContainerKind::TABLE:      k = "table"; break;
+                case ContainerKind::DOC:        k = "doc"; break;
+                case ContainerKind::OBJECT:     k = "object"; break;
+                case ContainerKind::PORTAL:     k = "portal"; break;
+                case ContainerKind::BLOCK:      k = "block"; break;
+                case ContainerKind::STICKER:    k = "sticker"; break;
+                case ContainerKind::AUKT:       k = "aukt"; break;
+                case ContainerKind::CHATBOT:    k = "chatbot"; break;
+                case ContainerKind::EVERYTHING: k = "everything"; break;
+                case ContainerKind::SQL:        k = "sql"; break;
+                case ContainerKind::DATALIST:   k = "datalist"; break;
+                case ContainerKind::APP:        k = "app"; break;
+                case ContainerKind::STORAGE:    k = "storage"; break;
+                default:                       k = "plain"; break;
+            }
+            begin.extra.push_back(Operand::cstr(k));
+            if (!c->easyKey.empty()) begin.extra.push_back(Operand::cstr(c->easyKey));
+        }
+        emit(std::move(begin));
+        {
+            Instr body; body.op = MirOp::ContainerBody; body.str_arg = begin.str_arg; body.line = s->line; emit(std::move(body));
+        }
+        for (auto& st : c->body) emitStmt(st);
+        Instr end;
+        end.op = MirOp::ContainerEnd;
+        end.str_arg = c->name.empty() ? std::string("<anon>") : c->name;
+        end.line = s->line;
+        end.stmt_ref = s;
+        emit(std::move(end));
+        return;
+    }
     default:
         break;
     }
 
-    // باقي العبارات (container / class / …) → تفويض
+    // باقي العبارات (view/route/…) → تفويض
     Instr in;
     in.op = MirOp::ExecStmt;
     in.line = s->line;
@@ -769,63 +822,11 @@ void dump(const Unit& unit, std::ostream& out) {
 // ---------------------------------------------------------------------------
 // تحسينات خفيفة (مدمجة هنا لتبسيط المرحلة الأولى؛ يمكن فصلها لاحقاً)
 // ---------------------------------------------------------------------------
-namespace opt {
-
-static bool isConst(const Operand& o) {
-    return o.kind == OpKind::ConstNum || o.kind == OpKind::ConstBool ||
-           o.kind == OpKind::ConstNil || o.kind == OpKind::ConstStr;
-}
-
-void foldConstants(Unit& unit) {
-    for (auto& fn : unit.functions) {
-        for (auto& b : fn.blocks) {
-            for (auto& in : b.code) {
-                if (in.op == MirOp::Add && in.src1.kind == OpKind::ConstNum &&
-                    in.src2.kind == OpKind::ConstNum) {
-                    in.op = MirOp::LoadConst;
-                    in.src1 = Operand::cnum(in.src1.num + in.src2.num);
-                    in.src2 = Operand::none();
-                } else if (in.op == MirOp::Sub && in.src1.kind == OpKind::ConstNum &&
-                           in.src2.kind == OpKind::ConstNum) {
-                    in.op = MirOp::LoadConst;
-                    in.src1 = Operand::cnum(in.src1.num - in.src2.num);
-                    in.src2 = Operand::none();
-                } else if (in.op == MirOp::Mul && in.src1.kind == OpKind::ConstNum &&
-                           in.src2.kind == OpKind::ConstNum) {
-                    in.op = MirOp::LoadConst;
-                    in.src1 = Operand::cnum(in.src1.num * in.src2.num);
-                    in.src2 = Operand::none();
-                }
-            }
-        }
-    }
-}
-
-void removeDeadMoves(Unit& unit) {
-    // إزالة move حيث dst == src (هوّية)
-    for (auto& fn : unit.functions) {
-        for (auto& b : fn.blocks) {
-            std::vector<Instr> kept;
-            kept.reserve(b.code.size());
-            for (auto& in : b.code) {
-                if (in.op == MirOp::Move &&
-                    in.dst.kind == OpKind::Temp && in.src1.kind == OpKind::Temp &&
-                    in.dst.temp == in.src1.temp) {
-                    continue;
-                }
-                kept.push_back(std::move(in));
-            }
-            b.code = std::move(kept);
-        }
-    }
-}
-
-} // namespace opt
-
-} // namespace mir
-} // namespace rin
 
 
+// ---------------------------------------------------------------------------
+// واجهة عالية المستوى
+// ---------------------------------------------------------------------------
 std::string dumpMirFromSource(const std::string& source,
                               const std::string& source_name,
                               bool optimize) {
@@ -835,15 +836,13 @@ std::string dumpMirFromSource(const std::string& source,
         Parser parser(tokens);
         auto statements = parser.parse();
         Unit unit = buildFromAst(statements, source_name);
-        if (optimize) {
-            opt::foldConstants(unit);
-            opt::removeDeadMoves(unit);
-        }
+        if (optimize) opt::runAll(unit);
         std::ostringstream os;
         dump(unit, os);
         return os.str();
     } catch (const RinError& e) {
-        return std::string("ERROR: ") + e.what();
+        return std::string("ERROR: ") + e.message +
+               (e.line > 0 ? (" (line " + std::to_string(e.line) + ")") : "");
     } catch (const std::exception& e) {
         return std::string("ERROR: ") + e.what();
     } catch (...) {
@@ -851,3 +850,45 @@ std::string dumpMirFromSource(const std::string& source,
     }
 }
 
+std::string dumpMirFromSourceWithStats(const std::string& source,
+                                       const std::string& source_name,
+                                       bool optimize) {
+    try {
+        Lexer lexer(source);
+        auto tokens = lexer.scanTokens();
+        Parser parser(tokens);
+        auto statements = parser.parse();
+        Unit unit = buildFromAst(statements, source_name);
+        OptStats before = opt::analyze(unit);
+        if (optimize) opt::runAll(unit);
+        OptStats after = opt::analyze(unit);
+        std::ostringstream os;
+        dump(unit, os);
+        os << "; stats"
+           << (optimize ? " after M1" : " (raw)")
+           << ": funcs=" << after.functions
+           << " blocks=" << after.blocks
+           << " insns=" << after.instructions
+           << " temps=" << after.temps
+           << " consts=" << after.consts
+           << " moves=" << after.moves
+           << " jumps=" << after.jumps
+           << " sidefx=" << after.sideEffects;
+        if (optimize) {
+            os << " | before_insns=" << before.instructions
+               << " delta=" << (before.instructions - after.instructions);
+        }
+        os << "\n";
+        return os.str();
+    } catch (const RinError& e) {
+        return std::string("ERROR: ") + e.message +
+               (e.line > 0 ? (" (line " + std::to_string(e.line) + ")") : "");
+    } catch (const std::exception& e) {
+        return std::string("ERROR: ") + e.what();
+    } catch (...) {
+        return "ERROR: unknown failure while building MIR";
+    }
+}
+
+} // namespace mir
+} // namespace rin
