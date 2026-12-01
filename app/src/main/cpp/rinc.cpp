@@ -52,6 +52,7 @@
 // ============================================================================
 
 #include "rin_escape.h"   // رموز الهروب الموحّدة (docs/ESCAPES.md)
+#include "rin_preproc.h"   // المعالج المسبق (##define/##if/##include) — docs/PREPROCESSOR.md
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -2472,6 +2473,7 @@ static void printUsage() {
         "  --keep-c             يُبقي ملف .c/.cpp الوسيط بعد نجاح البناء (يُحذف تلقائياً افتراضياً)\n"
         "  --engine-src=PATH    مسار مجلد مصدر المفسّر الأصلي (app/src/main/cpp) لوضع تضمين\n"
         "                       المفسّر — يُكتشَف تلقائياً عادةً، استخدم هذا فقط إن فشل الاكتشاف\n"
+        "  -D NAME[=V] -U NAME -I dir  المعالج المسبق (##define/##if/##include)؛ -E يطبع الناتج فقط؛ --no-preprocess يعطّله\n"
         "  --no-accel           يعطّل محرك التسريع (نوى C عددية أصلية؛ docs/accel.md)\n"
         "  --accel-verbose      يطبع أي الدوال سُرّعت وأيها لا ولماذا\n"
         "  --no-embed-fallback  يرفض الميزات غير المدعومة بخطأ تجميع بدل تضمين المفسّر تلقائياً\n";
@@ -2480,7 +2482,8 @@ static void printUsage() {
 int main(int argc, char** argv) {
     if (argc < 2) { printUsage(); return 1; }
     std::string inputPath, outputPath, ccOverride, engineSrcOverride;
-    bool emitCOnly = false, keepC = false, noEmbedFallback = false, noAccel = false, accelVerbose = false;
+    bool emitCOnly = false, keepC = false, noEmbedFallback = false, noAccel = false, accelVerbose = false, ppOnly = false, noPP = false;
+    rin::pp::Options ppOpts = rin::pp::global().opts;
 
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
@@ -2489,6 +2492,10 @@ int main(int argc, char** argv) {
         else if (a.rfind("--engine-src=", 0) == 0) { engineSrcOverride = a.substr(13); }
         else if (a == "--emit-c-only") { emitCOnly = true; }
         else if (a == "--no-accel") { noAccel = true; }
+        else if (a == "-E") { ppOnly = true; }
+        else if (a == "--no-preprocess") { noPP = true; }
+        else if ((a == "-D" || a == "-U" || a == "-I") && i + 1 < argc) { std::string v = argv[++i]; if (a == "-D") { size_t q = v.find('='); if (q == std::string::npos) ppOpts.defines[v] = "1"; else ppOpts.defines[v.substr(0, q)] = v.substr(q + 1); } else if (a == "-U") { ppOpts.defines.erase(v); ppOpts.undefs.push_back(v); } else ppOpts.includeDirs.push_back(v); }
+        else if (a.size() > 2 && a[0] == '-' && (a[1] == 'D' || a[1] == 'I')) { std::string v = a.substr(2); if (a[1] == 'D') { size_t q = v.find('='); if (q == std::string::npos) ppOpts.defines[v] = "1"; else ppOpts.defines[v.substr(0, q)] = v.substr(q + 1); } else ppOpts.includeDirs.push_back(v); }
         else if (a == "--accel-verbose") { accelVerbose = true; }
         else if (a == "--keep-c") { keepC = true; }
         else if (a == "--no-embed-fallback") { noEmbedFallback = true; }
@@ -2513,6 +2520,13 @@ int main(int argc, char** argv) {
         std::cerr << "خطأ: " << ex.what() << "\n";
         return 1;
     }
+    if (!noPP && (ppOnly || rin::pp::needsPreprocess(source) || !ppOpts.defines.empty())) {   // المعالج المسبق قبل التحليل
+        rin::pp::Result pr = rin::pp::process(source, inputPath, ppOpts);
+        for (auto& m : pr.messages) std::cerr << rin::pp::format(m) << "\n";
+        if (!pr.ok) return 1;
+        source = std::move(pr.text);
+    }
+    if (ppOnly) { std::cout << source; return 0; }
 
     // وضع الترجمة الطبيعي (transpile إلى C) هو المحاولة الأولى دائماً. لا يتحوّل لوضع تضمين
     // المفسّر إلا عند RincUnsupportedFeature تحديداً (ميزة مرفوضة عمداً)، وليس عند أي RincError
