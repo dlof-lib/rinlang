@@ -1,0 +1,41 @@
+##define PI 3.14159
+##define W 5
+##define SQR(x) ((x) * (x))
+##define ADD(a, b) ((a) + (b))
+##define NAME "Rin"
+##define GREETING "hello"
+print PI;
+print SQR(2 + 3);
+print ADD(SQR(2), 1);
+print GREETING + ", " + NAME;
+// macros are not expanded inside strings, templates, comments, after # or after .
+let s = "PI stays";
+let w = "var";
+let t = `tpl ${w} PI ${W}`;
+print s;
+print t;
+let rec = {"PI": 7};
+print rec.PI;
+// line numbers are preserved
+print __LINE__;
+print __FILE__ != "";
+##undef PI
+let PI = 1;
+print PI;
+// multi-line macro call keeps later line numbers
+print ADD(
+    1,
+    2
+);
+print __LINE__;
+##define LONG(a, b) \
+    ((a) * \
+     (b))
+print LONG(6, 7);
+print __LINE__;
+// Arabic macro name
+##define قيمة 99
+print قيمة;
+// #done and other # words are untouched
+let k = 0;
+while (k < 2) { k = k + 1; } #done { print "done"; }
