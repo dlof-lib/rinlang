@@ -1,0 +1,7 @@
+{
+  "id": "linux-terminal",
+  "type": "feature",
+  "version": 1,
+  "title": "Linux Terminal",
+  "description": "Ubuntu-style Linux terminal page for RinStudio (cli/linux session, bash-style commands, rinrc startup file, examples)."
+}
