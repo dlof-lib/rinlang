@@ -1,0 +1,29 @@
+@container=Cfg
+    state fixed version = 2;
+    state hits = 0;
+    state log = "";
+    let tag = "T";
+    on update(prev) { print "hits changed from " + prev; }
+    fun bump(k) { hits = hits + k; log = log + "b"; return hits; }
+    fun setVer() { version = 3; }
+    fun loopy(n) { let t = 0; for (let i = 0; i < n; i = i + 1) { t = t + bump(1); } return t; }
+    fun rd() { return [version, hits, log, tag]; }
+    fun del() { return container.deleteField("Cfg", "tag"); }
+    fun readTag() { return tag; }
+.end/container
+@container=Other
+    let v = 5;
+    fun getv() { return v; }
+.end/container
+print Cfg.bump(2), Cfg.loopy(3), Cfg.rd();
+try { Cfg.setVer(); } catch (e) { print "ERR", e["message"]; }
+print Cfg.hits, Cfg.log, Cfg.tag, Other.getv(), Other.v;
+let g = 0;
+for (let i = 0; i < 5; i = i + 1) { Cfg.hits = Cfg.hits + 1; g = g + Cfg.hits; Cfg.bump(1); }
+print g, Cfg.hits;
+print Cfg.del();
+try { print Cfg.readTag(); } catch (e) { print "ERR", e["message"]; }
+try { Cfg.nope(); } catch (e) { print "ERR", e["message"]; }
+try { print Cfg.nofield; } catch (e) { print "ERR", e["message"]; }
+fun outer() { let s = 0; for (let i = 0; i < 3; i = i + 1) { s = s + Other.v + Other.getv(); } return s; }
+print outer();
