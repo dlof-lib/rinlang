@@ -3,7 +3,7 @@
 #include <cstdio>
 #include "diagnostics/source_manager.h"
 #include "rin_escape.h"   // نظام رموز الهروب الموحّد (docs/ESCAPES.md)
-#include "rin_preproc.h"   // المعالج المسبق (##define/##if/##include ...) — docs/PREPROCESSOR.md
+#include "rin_preproc.h"   // المعالج المسبق (RIN___define/RIN___if/RIN___include ...) — docs/PREPROCESSOR.md
 #include <cctype>
 #include <unordered_map>
 
@@ -313,7 +313,7 @@ std::string rinPreprocess(std::string s, const std::string& filename) {
             diag::globalSourceManager().addFile(filename, s);
             diag::Diagnostic d(diag::Code::E0011_UnexpectedToken, "preprocessor: " + m.text,
                                diag::SourceLocation::point(m.file == filename || m.file.empty() ? filename : m.file, m.line, 1));
-            d.withReason("raised by the Rin preprocessor (##directives); see docs/PREPROCESSOR.md");
+            d.withReason("raised by the Rin preprocessor (RIN___ directives); see docs/PREPROCESSOR.md");
             throw RinError(std::move(d));
         }
     }
