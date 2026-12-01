@@ -1,0 +1,17 @@
+@import "lib/gamekit.og.rin";
+game.init({"headless": true, "cols": 20, "rows": 6, "keys": {"1": "left", "2": ["up", "q"]}});
+print game.headless();
+print game.size();
+game.put(1, 1, "Hi", "red", nil, "bold");
+game.box(0, 0, 8, 4, "round");
+game.put(3, 2, "é", "#ff00ff");
+game.render();
+print game.snapshot();
+print `key0=[${game.key()}]`;
+game.render();
+print `key1=[${game.key()}]`;
+print game.keys();
+print game.cell(1, 1);
+print keyToDir("w") + dirOpposite("left");
+game.close();
+print game.active();
