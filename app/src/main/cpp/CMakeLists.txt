@@ -28,6 +28,7 @@ add_library(
         rin_interpreter.cpp
         # RinMIR — تمثيل وسيط متوسط (docs/mir.md)
         rin_mir_builder.cpp
+        rin_mir_opt.cpp
         rin_mir_jni.cpp
         binfmt/elf_format.cpp
         binfmt/ar_format.cpp
