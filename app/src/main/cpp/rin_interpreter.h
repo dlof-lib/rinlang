@@ -1551,6 +1551,10 @@ private:
     void registerNativesExtra14(); // rin_extra_natives14.cpp — دعم صيغ اللغة (a[i:j] ...)
     void registerNativesEscape(); // rin_extra_natives15.cpp — unescape/escape/ansi/ansiStrip/charByName/charName/charNames/uchr/uord (docs/ESCAPES.md)
     void registerNativesExtra11(); // rin_extra_natives11.cpp — مفهوم algo: algo* لتطوير الخوارزميات والحساب العددي (docs/ALGO.md)
+    bool tryNumberMethod(const Value& self, const std::string& m, std::vector<Value>& args, int line, Value& out); // rin_extra_natives16.cpp: x.method(...) على الأرقام
+    void registerNativesNumberPlus(); // rin_extra_natives16.cpp — «الأرقام الموسّعة» (docs/NUMBER_PLUS.md)
+    void registerNumPlusCore(); void registerNumPlusTheory(); void registerNumPlusBits(); void registerNumPlusVars();
+    void registerNumPlusSeries(); void registerNumPlusText(); void registerNumPlusFractions(); void registerNumPlusComplex(); void registerNumPlusDecimal();
     void registerNativesExtra9(); // rin_extra_natives9.cpp — مفهوم number: number/numberRound/numberFormat/... (docs/NUMBER.md)
     void registerNativesImageDraw(); // rin_image_draw.cpp — imgNew/imgLine/imgText/imgSave/imgFromLog…: إنشاء صور ورسمها وحفظها PNG (docs/image-draw.md)
     void registerNativesImage();  // rin_image_ansi.cpp — printImage/imageAnsi/imageInfo: صور داخل الـ terminal كنص (docs/image-terminal.md)
