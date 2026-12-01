@@ -120,7 +120,7 @@ static inline void fvSetValue(FV& dst, const Value& v) {
     X(LT) X(LE) X(GT) X(GE) X(EQ) X(NE) X(NEG) X(NOT) \
     X(JMP) X(JT) X(JF) FAST_CMP_JUMPS(X) \
     X(LDG) X(STG) X(APPG) X(APPL) X(INDEX) X(INDEXG) X(SETIDX) X(NEWARR) X(NEWMAP) X(COPYB) X(CHKTYPE) X(CHKRET) \
-    X(CALL) X(RET) X(RETNIL) X(END) X(PRINT) X(EXEC) X(EVAL) X(TRAPB) X(TRAPC)
+    X(CALL) X(RET) X(RETNIL) X(END) X(PRINT) X(EXEC) X(NSSET) X(NSGET) X(GETM) X(SETM) X(EVAL) X(TRAPB) X(TRAPC)
 
 enum Op : uint16_t {
 #define X(n) OP_##n,
@@ -149,6 +149,7 @@ struct Site {
     uint64_t stamp = ~0ull;   // (natives.size(), classes.size()) لحظة الحلّ
     const void* nat = nullptr;
     const void* owner = nullptr;
+    bool dotted = false; std::string head; int headLocal = -1; int headFree = -1; std::string member; size_t clsStamp = ~size_t(0); bool isClass = false; bool plainDot = false;
     std::vector<std::pair<std::string, int>> visible;   // المحليات المرئية عند موضع النداء (لبناء بيئة مرآة)
 };
 
@@ -167,9 +168,9 @@ struct Proto {
     int nregs = 0;
     bool isRegion = false;
     bool hasTypes = false;
-    struct XSite { StmtPtr st; ExprPtr ex; std::vector<std::pair<std::string, int>> vis; };
+    struct XSite { StmtPtr st; ExprPtr ex; std::vector<std::pair<std::string, int>> vis; std::string head, member; int headFree = -1; };
     std::vector<XSite> xsites;                            // عبارات/تعابير تُنفَّذ بالمفسّر الشجري عبر بيئة مرآة
-    const void* gOwner = nullptr; Environment* gEnv = nullptr; std::weak_ptr<Environment> gEnvW; Value* gSlots[kMaxFree] = {};
+    const void* gOwner = nullptr; Environment* gEnv = nullptr; std::weak_ptr<Environment> gEnvW; Value* gSlots[kMaxFree] = {}; bool gOwn[kMaxFree] = {}; uint32_t gEpoch = 0;
     ~Proto() { for (auto& c : consts) releaseFV(c); }
 };
 
@@ -278,6 +279,20 @@ struct Scan {
         }
     }
 };
+
+// تعبير بلا آثار جانبية (يجوز تقييمه مرتين بأمان): حرفي/متغيّر/عمليات/فهرسة/خاصية
+static bool pureExpr(const Expr* e, int depth = 0) {
+    if (!e || depth > 12) return false;
+    switch (e->exprKind) {
+        case ExprKind::Literal: case ExprKind::Variable: return true;
+        case ExprKind::Binary: { auto b = static_cast<const BinaryExpr*>(e); return pureExpr(b->left.get(), depth + 1) && pureExpr(b->right.get(), depth + 1); }
+        case ExprKind::Logical: { auto b = static_cast<const LogicalExpr*>(e); return pureExpr(b->left.get(), depth + 1) && pureExpr(b->right.get(), depth + 1); }
+        case ExprKind::Unary: return pureExpr(static_cast<const UnaryExpr*>(e)->right.get(), depth + 1);
+        case ExprKind::Index: { auto i = static_cast<const IndexExpr*>(e); return pureExpr(i->object.get(), depth + 1) && pureExpr(i->index.get(), depth + 1); }
+        case ExprKind::Get: return pureExpr(static_cast<const GetExpr*>(e)->object.get(), depth + 1);
+        default: return false;
+    }
+}
 
 class Comp {
 public:
@@ -480,7 +495,46 @@ public:
                 next = mark + 1; if (v != mark) emit(OP_MOV, mark, v, 0, 0, e->line);
                 return mark;
             }
-            case ExprKind::MethodCall: case ExprKind::Get: case ExprKind::Set: case ExprKind::CallValue: return fallbackExpr(e, want);
+            case ExprKind::Get: {
+                auto g = static_cast<const GetExpr*>(e);
+                if (g->object && g->object->exprKind == ExprKind::Variable) {
+                    const std::string& hn = static_cast<const VariableExpr*>(g->object.get())->name;
+                    int hl = lookupLocal(hn);
+                    if (hn != "super") {
+                        Scan sc; sc.expr(e);
+                        if (!sc.ok) fail("expression not safe for fallback");
+                        int d = dst(want);
+                        int xi = addXSite(nullptr, alias(e), sc);
+                        P->xsites[xi].head = hn; P->xsites[xi].member = g->name;
+                        if (hl >= 0) emit(OP_GETM, d, hl, 0, xi, e->line);                      // كائن/خريطة محلية
+                        else { P->xsites[xi].headFree = freeIndex(hn); emit(OP_NSGET, d, 0, 0, xi, e->line); }   // متغيّر حرّ (self...) أو مساحة أسماء
+                        return d;
+                    }
+                }
+                return fallbackExpr(e, want);
+            }
+            case ExprKind::Set: {
+                auto g = static_cast<const SetExpr*>(e);
+                if (g->object && g->object->exprKind == ExprKind::Variable && pureExpr(g->value.get())) {
+                    const std::string& hn = static_cast<const VariableExpr*>(g->object.get())->name;
+                    if (hn != "super") {      // Head.field = v: كائن/خريطة/مساحة أسماء؛ وإلا يُعاد تقييمه (نقي) بالمفسّر
+                        Scan sc; sc.expr(e);
+                        if (!sc.ok) fail("expression not safe for fallback");
+                        int mark = next;
+                        int v = expr(g->value.get());
+                        next = mark;
+                        int d = dst(want);
+                        int xi = addXSite(nullptr, alias(e), sc);
+                        P->xsites[xi].head = hn; P->xsites[xi].member = g->name;
+                        int hl = lookupLocal(hn);
+                        if (hl >= 0) emit(OP_SETM, d, v, hl, xi, e->line);
+                        else { P->xsites[xi].headFree = freeIndex(hn); emit(OP_NSSET, d, v, 0, xi, e->line); }
+                        return d;
+                    }
+                }
+                return fallbackExpr(e, want);
+            }
+            case ExprKind::MethodCall: case ExprKind::CallValue: return fallbackExpr(e, want);
             default: fail("unsupported expression kind #" + std::to_string(static_cast<int>(e->exprKind)));
         }
     }
@@ -606,6 +660,16 @@ public:
           for (auto& sc : scopes) for (auto& kv : sc.names) vis[kv.first] = kv.second;   // الأعمق يغلب بترتيب الاستبدال أدناه
           for (size_t si = 0; si < scopes.size(); si++) for (auto& kv : scopes[si].names) vis[kv.first] = kv.second;
           for (auto& kv : vis) s.visible.push_back(kv); }
+        if (n.find('.') == std::string::npos) {     // نداء غير منقّط: لا يحتاج بيئة النداء من المحليات إلا اسم الدالة نفسه
+            s.visible.clear(); if (s.localReg >= 0) s.visible.push_back({n, s.localReg});
+        }
+        if (n.find('.') != std::string::npos) {     // نداء منقّط: لا يحتاج من المحليات إلا رأس المسار
+            s.dotted = true; s.head = n.substr(0, n.find('.')); s.headLocal = lookupLocal(s.head);
+            if (s.headLocal < 0 && s.head != "super") s.headFree = freeIndex(s.head);
+            s.plainDot = n.find('.', s.head.size() + 1) == std::string::npos && s.head != "super" && s.head != "time" && s.head != "Set";
+            if (s.plainDot) s.member = n.substr(s.head.size() + 1);
+            s.visible.clear(); if (s.headLocal >= 0) s.visible.push_back({s.head, s.headLocal});
+        }
         P->sites.push_back(s);
         next = mark;
         int d = dst(want);
@@ -829,6 +893,7 @@ struct Frame {
     Value* own[kMaxFree];
     bool prevMain = true;
     bool counted = false;      // زاد callDepth لهذا الإطار
+    uint32_t epoch = 0;
     int callLine = 0;          // سطر موضع النداء (يستعمله فحص نوع الإرجاع كما في callFunction)
 };
 
@@ -870,9 +935,9 @@ struct Interpreter::Fast {
         return slot.get();
     }
     static bool gate(Interpreter* I) {
+        // الحاويات/المساحات الاسمية مسموحة: الإسناد لحقولها يمرّ عبر assignStateAware (state/hooks/ttl) والنداء المنقّط عبر invokeCallee.
         return !I->liveActive_ && !I->autoloadActive_ && !I->magicActive_ && !I->linksExist_ && !I->vmEnabled_ &&
-               I->containers.empty() && I->nsRoots.empty() && I->classes.empty() && !I->activeFlowSession_ &&
-               !I->depTracker_ && I->execBudget_ == 0;
+               !I->activeFlowSession_ && !I->depTracker_ && I->execBudget_ == 0;
     }
 
     void note(const std::string& s) {
@@ -927,18 +992,90 @@ struct Interpreter::Fast {
         } else s.kind = SK_VAR;
     }
 
+    Value* findFree(Frame* f, int k) {
+        fastimpl::Proto* P = f->p;
+        const std::string& name = P->frees[k];
+        if (f->own[k]) return f->own[k];
+        Value* p = nullptr; bool direct = false;
+        { auto it = f->env0->values.find(name); if (it != f->env0->values.end()) { p = &it->second; direct = true; } }
+        if (!p) p = f->env0->lookup(name);
+        if (!p) return nullptr;
+        if (direct) { f->slots[k] = p; P->gOwn[k] = true; } else f->own[k] = p;
+        return p;
+    }
     Value* resolveFree(Interpreter* I, Frame* f, int k, int line, bool forWrite) {
         using namespace fastimpl;
         Proto* P = f->p;
         const std::string& name = P->frees[k];
-        Value* p = f->env0->lookup(name);
+        Value* p = findFree(f, k);
         if (!p) {
             if (!forWrite && name == "RINTWIST") { tmp = I->rintwistValue(); return &tmp; }
             auto e = mirror(f->env0, P->localNames, f->base);
             throw I->undefinedVariableErr(name, line, e);
         }
-        f->slots[k] = p;
         return p;
+    }
+
+    // إسناد متغيّر حرّ: بلا حاويات => كتابة مباشرة؛ معها => assignStateAware نفسها التي يستعملها المفسّر (state/fixed/on update/ttl).
+    static void storeFree(Interpreter* I, Frame* f, Value* sp, int k, const Value& nv, int line) {
+        const bool direct = f->p->gOwn[k] && f->slots[k] == sp;      // الحقل في بيئة الدالة نفسها (المالك = env0)
+        if (direct) {
+            if (I->containers.empty()) *sp = nv; else I->assignStateAware(f->env0, f->p->frees[k], nv, line);
+            return;
+        }
+        // نفس مسار تقييم Assign في المفسّر: findOwner (محلي ← link ← أب) ثم assignStateAware؛ ولا مالك مع وجود القراءة = link للقراءة فقط
+        const std::string& name = f->p->frees[k];
+        std::string on;
+        Environment* owner = f->env0->findOwner(name, &on);
+        if (!owner && f->env0->lookup(name)) {
+            throw I->errWithReason(diag::Code::E0035_RuntimeError, line,
+                                   "cannot assign `" + name + "`: it comes from a read-only link",
+                                   "the container was linked with `readonly`; use `link to=...;` (without `readonly`) to allow writes");
+        }
+        if (!owner) { auto e = f->env0->shared_from_this(); throw I->undefinedVariableErr(name, line, e); }
+        if (I->containers.empty() && owner == f->env0) { *sp = nv; return; }
+        I->assignStateAware(owner, on, nv, line);
+    }
+    // هل يجب تجنّب الإلحاق في المكان؟ (حقل حاوية، أو لا مالك قابل للكتابة) — مثل tryAppendInPlace
+    static bool ownerIsContainer(Interpreter* I, Frame* f, int k) {
+        Environment* owner = (f->p->gOwn[k] && f->slots[k]) ? f->env0 : f->env0->findOwner(f->p->frees[k]);
+        if (!owner) return true;
+        for (auto& kv : I->containers) if (kv.second.get() == owner) return true;
+        return false;
+    }
+
+    // قراءة/كتابة عضو على كائن أو خريطة بنفس منطق evaluate(Get/Set) بعد أن عُرف أن الرأس متغيّر حقيقي
+    bool getMember(Interpreter* I, Frame* f, Value& obj, const std::string& member, int line, fastimpl::FV& dst) {
+        if (obj.type == Value::Type::INSTANCE) {
+            Value cp = obj;
+            Value r = I->readMember(cp, member, f->env0->shared_from_this(), line);
+            fastimpl::fvSet(dst, fastimpl::fvFromValue(std::move(r)));
+            return true;
+        }
+        if (obj.type == Value::Type::MAP) {
+            for (auto& kv : *obj.map)
+                if (kv.first.type == Value::Type::STRING && kv.first.str == member) { fastimpl::fvSetValue(dst, kv.second); return true; }
+            fastimpl::fvSetValue(dst, Value::nil());
+            return true;
+        }
+        return false;
+    }
+    bool setMember(Interpreter* I, Frame* f, Value& obj, const std::string& member, const Value& val, int line, fastimpl::FV& dst) {
+        if (obj.type == Value::Type::INSTANCE) {
+            Value cp = obj, v = val;
+            Value wr = I->writeMember(cp, member, v, f->env0->shared_from_this(), line);
+            fastimpl::fvSet(dst, fastimpl::fvFromValue(std::move(wr)));
+            return true;
+        }
+        if (obj.type == Value::Type::MAP) {
+            bool done = false;
+            for (auto& kv : *obj.map)
+                if (kv.first.type == Value::Type::STRING && kv.first.str == member) { kv.second = val; done = true; break; }
+            if (!done) obj.map->push_back({Value::string(member), val});
+            fastimpl::fvSetValue(dst, val);
+            return true;
+        }
+        return false;
     }
 
     static bool slowCmp(Interpreter* I, vm::Op op, const fastimpl::FV& a, const fastimpl::FV& b, int line) {
@@ -1022,23 +1159,25 @@ int Interpreter::Fast::run(Interpreter* I, fastimpl::Proto* p0, Environment* env
     Frame* f; const Ins* code; const Ins* pc; FV* R; Proto* P; FV* Kc; Value** slots;
 
     auto initFrame = [&](Frame& fr, Proto* p, Environment* env, const std::shared_ptr<Callable>& fn, FV* base) {
+        fr.epoch = I->fastEpoch_;
         fr.p = p; fr.pc = p->code.data(); fr.base = base; fr.retDst = nullptr; fr.env0 = env; fr.fn = fn;
         size_t endIdx = static_cast<size_t>(base - stack) + static_cast<size_t>(p->nregs) + 8;
         if (endIdx > hi) hi = endIdx;
         // ذاكرة تخزين مشتركة للدوال العامة (بيئتها الجذر): تجنّب البحث بالاسم في كل نداء
-        if (env && !env->parent && !p->frees.empty()) {
-            if (p->gOwner != this || p->gEnv != env || p->gEnvW.expired()) {
-                p->gOwner = this; p->gEnv = env; p->gEnvW = env->weak_from_this();
-                for (int i = 0; i < kMaxFree; i++) p->gSlots[i] = nullptr;
+        // (يُخزَّن في p->gSlots كل حقل وُجد مباشرةً في بيئة الدالة نفسها: لا يمكن أن يظلّله تعريف أقرب؛ والحذف يُبطل عبر fastEpoch_)
+        if (env && !p->frees.empty()) {
+            if (p->gOwner != this || p->gEnv != env || p->gEpoch != I->fastEpoch_ || p->gEnvW.expired()) {
+                p->gOwner = this; p->gEnv = env; p->gEnvW = env->weak_from_this(); p->gEpoch = I->fastEpoch_;
+                for (int i = 0; i < kMaxFree; i++) { p->gSlots[i] = nullptr; p->gOwn[i] = false; }
             }
             fr.slots = p->gSlots;
-        } else {
-            for (size_t i = 0; i < p->frees.size(); i++) fr.own[i] = nullptr;
-            fr.slots = fr.own;
-        }
+        } else fr.slots = p->gSlots;
+        for (size_t i = 0; i < p->frees.size(); i++) fr.own[i] = nullptr;
     };
+#define EPOCHCHK() do { if (f->epoch != I->fastEpoch_) { f->epoch = I->fastEpoch_; \
+        for (size_t i_ = 0; i_ < P->frees.size(); i_++) { f->own[i_] = nullptr; P->gSlots[i_] = nullptr; P->gOwn[i_] = false; } P->gEpoch = I->fastEpoch_; } } while (0)
 #define LOADF() do { P = f->p; code = P->code.data(); pc = f->pc; R = f->base; Kc = P->consts.data(); slots = f->slots; \
-                     top = static_cast<size_t>(R - stack) + static_cast<size_t>(P->nregs); } while (0)
+                     top = static_cast<size_t>(R - stack) + static_cast<size_t>(P->nregs); EPOCHCHK(); } while (0)
 
     frames.emplace_back();
     f = &frames.back();
@@ -1111,6 +1250,7 @@ int Interpreter::Fast::run(Interpreter* I, fastimpl::Proto* p0, Environment* env
             Value* sp = slots[in.k];
             if (!sp) sp = resolveFree(I, f, in.k, in.line, true);
             const FV& v = R[in.b];
+            if (!(f->p->gOwn[in.k] && I->containers.empty() && f->slots[in.k] == sp)) { Value nv = fvToValue(v); storeFree(I, f, sp, in.k, nv, in.line); break; }
             if (v.t == TNUM) { if (sp->type == Value::Type::NUMBER) sp->number = v.d; else *sp = Value::num(v.d); }
             else *sp = fvToValue(v);
             break;
@@ -1119,6 +1259,12 @@ int Interpreter::Fast::run(Interpreter* I, fastimpl::Proto* p0, Environment* env
             Value* sp = slots[in.k];
             if (!sp) sp = resolveFree(I, f, in.k, in.line, true);
             const FV& v = R[in.b];
+            if (!(f->p->gOwn[in.k] && I->containers.empty() && f->slots[in.k] == sp) && ownerIsContainer(I, f, in.k)) {      // حقل حاوية: لا إلحاق في المكان (مثل tryAppendInPlace)
+                Value l = *sp, r = fvToValue(v);
+                Value res = I->vmBinary(static_cast<int>(vm::Op::Add), l, r, in.line);
+                storeFree(I, f, sp, in.k, res, in.line);
+                break;
+            }
             if (sp->type == Value::Type::STRING) {
                 if (v.t == TOBJ && v.o->v.type == Value::Type::STRING) sp->str += v.o->v.str;
                 else sp->str += fvToValue(v).toDisplayString();
@@ -1190,7 +1336,14 @@ int Interpreter::Fast::run(Interpreter* I, fastimpl::Proto* p0, Environment* env
             fvSet(R[in.a], fvFromValue(Value::makeMap(m)));
             break;
         }
-        case OP_COPYB: break;     // copyForBinding لا يؤثّر إلا على struct، والبوابة تمنع وجود أي class/struct
+        case OP_COPYB: {          // struct بدلالة قيمة: نسخة عند الربط (copyForBinding لا تغيّر غير instances)
+            FV& r = R[in.a];
+            if (r.t == TOBJ && r.o->v.type == Value::Type::INSTANCE) {
+                Value c = I->copyForBinding(r.o->v);
+                fvSet(r, fvFromValue(std::move(c)));
+            }
+            break;
+        }
         case OP_CHKTYPE: {
             Value v = fvToValue(R[in.a]);
             I->checkDeclaredType(v, P->strs[in.b], P->strs[in.c], in.line);
@@ -1212,7 +1365,12 @@ int Interpreter::Fast::run(Interpreter* I, fastimpl::Proto* p0, Environment* env
             FV* args = R + in.b; const int n = in.c;
             if (s.kind == SK_UNRESOLVED || s.owner != I || s.stamp != I->natives.size()) resolveSite(I, s);
             nCalls++;
-            if (s.kind == SK_NATIVE) {
+            bool nsHit = false; std::shared_ptr<NsNode> nsn;
+            if (s.dotted && !I->nsRoots.empty() && s.headLocal < 0 && !f->env0->lookup(s.head)) {
+                nsn = I->nsResolveHead(s.head, f->env0->shared_from_this());      // مساحة أسماء: invokeCallee أولاً (nsTryCallDotted قبل natives)
+                nsHit = nsn != nullptr;
+            }
+            if (s.kind == SK_NATIVE && !nsHit) {
                 // مسارات مضمّنة للدوال الساخنة (تعود للأصل عند أي نوع غير متوقَّع)
                 switch (s.intr) {
                     case IN_ABS: if (n == 1 && args[0].t == TNUM) { fvSetNum(R[in.a], std::fabs(args[0].d)); goto call_done; } break;
@@ -1241,16 +1399,53 @@ int Interpreter::Fast::run(Interpreter* I, fastimpl::Proto* p0, Environment* env
                 std::vector<Value> av; av.reserve(n);
                 for (int i = 0; i < n; i++) av.push_back(fvToValue(args[i]));
                 Value r; callNative(I, *static_cast<const Interpreter::NativeFn*>(s.nat), s.name, av, in.line, r);
+                EPOCHCHK();
                 fvSet(R[in.a], fvFromValue(std::move(r)));
                 goto call_done;
             }
             {
                 // دالة Rin عبر متغيّر (محلي أو حرّ)؟
+                if (!I->classes.empty() && !s.dotted) {          // ClassName(args...): الصنف يغلب المتغيّر كما في invokeCallee
+                    if (s.clsStamp != I->classes.size()) { s.clsStamp = I->classes.size(); s.isClass = I->classes.count(s.name) > 0; }
+                    if (s.isClass) {
+                        std::vector<Value> av; av.reserve(n);
+                        for (int i = 0; i < n; i++) av.push_back(fvToValue(args[i]));
+                        Value r = I->instantiateClass(s.name, av, in.line, f->env0->shared_from_this());
+                        EPOCHCHK();
+                        fvSet(R[in.a], fvFromValue(std::move(r)));
+                        goto call_done;
+                    }
+                }
+                if (s.plainDot && !nsHit) {                      // obj.method(args...) على كائن: callMethodOn مباشرة
+                    const Value* rootp = nullptr; Value rootv;
+                    if (s.headLocal >= 0) { const FV& l = R[s.headLocal]; if (l.t == TOBJ && l.o->v.type == Value::Type::INSTANCE) { rootv = l.o->v; rootp = &rootv; } }
+                    else if (s.headFree >= 0) { Value* hp = slots[s.headFree]; if (!hp) hp = findFree(f, s.headFree);
+                                                if (hp && hp->type == Value::Type::INSTANCE) { rootv = *hp; rootp = &rootv; } }
+                    if (rootp) {
+                        std::vector<Value> av; av.reserve(n);
+                        for (int i = 0; i < n; i++) av.push_back(fvToValue(args[i]));
+                        Value r = I->callMethodOn(*rootp, s.member, av, f->env0->shared_from_this(), in.line);
+                        EPOCHCHK();
+                        fvSet(R[in.a], fvFromValue(std::move(r)));
+                        goto call_done;
+                    }
+                }
                 const Value* fvp = nullptr;
-                if (s.localReg >= 0) { const FV& l = R[s.localReg]; if (l.t == TOBJ) fvp = &l.o->v; }
+                Value nsFn;
+                if (nsHit && s.head.size() + 1 + 0 < s.name.size() && s.name.find('.', s.head.size() + 1) == std::string::npos) {
+                    // Head.fn(...) على حاوية: نفس منطق nsTryCallDotted/nsCall ثم نداء مباشر بلا invokeCallee
+                    if (auto nn = nsn) {
+                        std::string rn; const std::string member = s.name.substr(s.head.size() + 1);
+                        if (nn->canCall()) {
+                            Environment* own = nn->env->findReadOwnerLinked(member, &rn);
+                            if (own) { auto it = own->values.find(rn); if (it->second.type == Value::Type::FUNCTION) { nsFn = it->second; fvp = &nsFn; } }
+                        }
+                    }
+                }
+                else if (s.localReg >= 0) { const FV& l = R[s.localReg]; if (l.t == TOBJ) fvp = &l.o->v; }
                 else if (s.freeIdx >= 0) {
                     Value* sp = slots[s.freeIdx];
-                    if (!sp) { sp = f->env0->lookup(P->frees[s.freeIdx]); if (sp) slots[s.freeIdx] = sp; }
+                    if (!sp) sp = findFree(f, s.freeIdx);
                     fvp = sp;
                 }
                 if (fvp && fvp->type == Value::Type::FUNCTION && fvp->function) {
@@ -1269,6 +1464,8 @@ int Interpreter::Fast::run(Interpreter* I, fastimpl::Proto* p0, Environment* env
                                         I->checkDeclaredType(bv, d->paramTypes[i], "parameter `" + d->params[i] + "` of `" + d->name + "`", in.line);
                                     }
                             }
+                            for (int i = 0; i < n; i++)
+                                if (nb[i].t == TOBJ && nb[i].o->v.type == Value::Type::INSTANCE) { Value c = I->copyForBinding(nb[i].o->v); fvSet(nb[i], fvFromValue(std::move(c))); }
                             f->pc = pc;
                             FV* dstp = &R[in.a];
                             frames.emplace_back();
@@ -1285,26 +1482,94 @@ int Interpreter::Fast::run(Interpreter* I, fastimpl::Proto* p0, Environment* env
                     std::vector<Value> av; av.reserve(n);
                     for (int i = 0; i < n; i++) av.push_back(fvToValue(args[i]));
                     Value r = I->callFunction(callee, av, in.line);
+                    EPOCHCHK();
                     fvSet(R[in.a], fvFromValue(std::move(r)));
                     goto call_done;
                 }
                 // ليست دالة معروفة: invokeCallee (أصناف/دوال مضمَّنة/أخطاء "unknown function"/استدعاءات منقّطة...)
                 std::vector<Value> av; av.reserve(n);
                 for (int i = 0; i < n; i++) av.push_back(fvToValue(args[i]));
-                EnvPtr m = mirror(f->env0, s.visible, R);
+                EnvPtr m = s.visible.empty() ? f->env0->shared_from_this() : mirror(f->env0, s.visible, R);
                 Value r = I->invokeCallee(s.name, av, in.line, m);
+                EPOCHCHK();
                 fvSet(R[in.a], fvFromValue(std::move(r)));
             }
         call_done:
             break;
         }
-        case OP_EVAL: case OP_EXEC: {
+        case OP_NSSET: {
             Proto::XSite& xs = P->xsites[in.k];
-            auto m = std::make_shared<Environment>(f->env0->shared_from_this());
-            for (auto& kv : xs.vis) m->define(kv.first, fvToValue(R[kv.second]));
+            { Value* hp = slots[xs.headFree]; if (!hp) hp = findFree(f, xs.headFree);
+              if (hp) {
+                  Value cp = *hp;
+                  if (setMember(I, f, cp, xs.member, fvToValue(R[in.b]), in.line, R[in.a])) { EPOCHCHK(); break; }
+                  goto do_eval;
+              } }
+            if (!I->nsRoots.empty() && !f->env0->lookup(xs.head)) {
+                if (auto nn = I->nsResolveHead(xs.head, f->env0->shared_from_this())) {
+                    Value nv = fvToValue(R[in.b]);
+                    Value r = I->nsSet(nn, xs.member, nv, in.line);
+                    EPOCHCHK();
+                    fvSet(R[in.a], fvFromValue(std::move(r)));
+                    break;
+                }
+            }
+            goto do_eval;
+        }
+        case OP_GETM: {
+            Proto::XSite& xs = P->xsites[in.k];
+            const FV& l = R[in.b];
+            if (l.t == TOBJ) {
+                Box* keep = l.o; keep->rc++;
+                bool ok;
+                try { ok = getMember(I, f, keep->v, xs.member, in.line, R[in.a]); } catch (...) { if (--keep->rc == 0) boxFree(keep); throw; }
+                if (--keep->rc == 0) boxFree(keep);
+                EPOCHCHK();
+                if (ok) break;
+            }
+            goto do_eval;
+        }
+        case OP_SETM: {
+            Proto::XSite& xs = P->xsites[in.k];
+            const FV& l = R[in.c];
+            if (l.t == TOBJ) {
+                Box* keep = l.o; keep->rc++;
+                bool ok;
+                try { ok = setMember(I, f, keep->v, xs.member, fvToValue(R[in.b]), in.line, R[in.a]); } catch (...) { if (--keep->rc == 0) boxFree(keep); throw; }
+                if (--keep->rc == 0) boxFree(keep);
+                EPOCHCHK();
+                if (ok) break;
+            }
+            goto do_eval;
+        }
+        case OP_NSGET: {
+            Proto::XSite& xs = P->xsites[in.k];
+            { Value* hp = slots[xs.headFree]; if (!hp) hp = findFree(f, xs.headFree);
+              if (hp) {                      // متغيّر حقيقي يظلّل أي مساحة أسماء/صنف
+                  Value cp = *hp;
+                  if (getMember(I, f, cp, xs.member, in.line, R[in.a])) { EPOCHCHK(); break; }
+                  goto do_eval;
+              } }
+            if (!I->nsRoots.empty() && !f->env0->lookup(xs.head)) {
+                if (auto nn = I->nsResolveHead(xs.head, f->env0->shared_from_this())) {
+                    if (!nn->child(xs.member)) {
+                        std::string rn;
+                        Environment* own = nn->env->findReadOwnerLinked(xs.member, &rn);
+                        if (own) { auto it = own->values.find(rn); fvSetValue(R[in.a], it->second); break; }
+                    }
+                }
+            }
+        }
+        /* fallthrough */
+        case OP_EVAL: case OP_EXEC: do_eval: {
+            Proto::XSite& xs = P->xsites[in.k];
+            EnvPtr m;
+            if (xs.vis.empty()) m = f->env0->shared_from_this();
+            else { m = std::make_shared<Environment>(f->env0->shared_from_this()); for (auto& kv : xs.vis) m->define(kv.first, fvToValue(R[kv.second])); }
             Flow fl = Flow::None; Value rv;
-            if (in.op == OP_EVAL) rv = I->evaluate(xs.ex, m);
+            if (in.op != OP_EXEC) rv = I->evaluate(xs.ex, m);
             else fl = I->exec(xs.st, m, rv);
+            EPOCHCHK();
             for (auto& kv : xs.vis) {                       // أعد القيم المعدَّلة إلى السجلات
                 auto it = m->values.find(kv.first);
                 if (it == m->values.end()) continue;
@@ -1317,7 +1582,7 @@ int Interpreter::Fast::run(Interpreter* I, fastimpl::Proto* p0, Environment* env
                 }
                 fvSetValue(r, nv);
             }
-            if (in.op == OP_EVAL) { fvSet(R[in.a], fvFromValue(std::move(rv))); break; }
+            if (in.op != OP_EXEC) { fvSet(R[in.a], fvFromValue(std::move(rv))); break; }
             if (fl == Flow::None) pc += in.b;
             else if (fl == Flow::Continue) pc += 1;
             else if (fl == Flow::Return) { fvSet(R[in.a], fvFromValue(std::move(rv))); pc += 2; }
@@ -1378,7 +1643,10 @@ bool Interpreter::fastTryCall(const std::shared_ptr<Callable>& fn, std::vector<V
             if (!d->paramTypes[i].empty())
                 checkDeclaredType(args[i], d->paramTypes[i], "parameter `" + d->params[i] + "` of `" + d->name + "`", line);
     }
-    for (size_t i = 0; i < args.size(); i++) fastimpl::fvSetValue(base[i], args[i]);
+    for (size_t i = 0; i < args.size(); i++) {
+        if (args[i].type == Value::Type::INSTANCE) { Value c = copyForBinding(args[i]); fastimpl::fvSetValue(base[i], c); }
+        else fastimpl::fvSetValue(base[i], args[i]);
+    }
     callDepth++;
     struct DG { int& d; ~DG() { d--; } } dg{callDepth};
     bool savedMain = g_codeInMain;
