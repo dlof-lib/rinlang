@@ -1,0 +1,49 @@
+// وصفة: مكتبة Rin قابلة للاستيراد
+
+fun mm_recipe_lib(name, opts) {
+    if (name == nil || name == "") { return {"error": "mm_recipe_lib: name مطلوب"}; }
+    let o = (opts == nil ? {} : opts);
+    let desc = (has(o, "description") ? o["description"] : ("مكتبة " + name));
+    let ver = (has(o, "version") ? o["version"] : "0.1.0");
+    let ns = (has(o, "namespace") ? o["namespace"] : name);
+
+    mm_meta(name, ver, desc);
+    mm_dir(name);
+    mm_dir(name + "/core");
+    mm_dir(name + "/tests");
+
+    mm_file_t(name + "/main.rin",
+        "// {{name}} v{{version}} — نقطة استيراد المكتبة\n" +
+        "// @import \"{{name}}\" يحمّل هذا الملف\n" +
+        "\n" +
+        "fun {{ns}}_version() { return \"{{version}}\"; }\n" +
+        "fun {{ns}}_info() {\n" +
+        "    return {\"name\": \"{{name}}\", \"version\": \"{{version}}\", \"description\": \"{{description}}\"};\n" +
+        "}\n",
+        {"name": name, "version": ver, "description": desc, "ns": ns});
+
+    mm_file_t(name + "/core/api.rin",
+        "// واجهة {{name}}\n" +
+        "fun {{ns}}_hello(x) {\n" +
+        "    return \"[{{name}}] \" + toString(x);\n" +
+        "}\n",
+        {"name": name, "ns": ns});
+
+    mm_file_t(name + "/tests/basic.rin",
+        "#!/bin/rin\n" +
+        "print \"{{name}} tests: ok\";\n",
+        {"name": name}, "755");
+
+    mm_file_t(name + "/README.md",
+        "# {{name}}\n\n{{description}}\n\n```rin\n@import \"{{name}}\";\nprint {{ns}}_version();\n```\n",
+        {"name": name, "description": desc, "ns": ns});
+
+    mm_script(name + "/mod.make.rin",
+        "// إعادة توليد المكتبة\n" +
+        "@import \"mod.make\";\n" +
+        "mm_reset(\".\");\n" +
+        "mm_recipe_lib(\"" + name + "\", {\"version\": \"" + ver + "\", \"description\": \"" + desc + "\", \"namespace\": \"" + ns + "\"});\n" +
+        "mm_dry_run();\n");
+
+    return {"ok": true, "recipe": "lib", "name": name};
+}
