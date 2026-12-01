@@ -1,0 +1,680 @@
+// ============================================================================
+//  rin_preproc.h — «المعالج المسبق» للغة Rin (RinPP)
+// ============================================================================
+//  مرحلة نصّ→نصّ تعمل قبل التحليل اللغوي (Lexer). ترويسة واحدة (header-only) بلا أي اعتماد على
+//  بقية المحرّك، فيستعملها المفسّر (CLI/RinStudio) و rinc بنفس الدلالات حرفياً.
+//
+//  التوجيهات تبدأ بـ `##` في أول السطر (يسبقها فراغ اختياري). لا تعارض مع Rin: `#` متبوعة بحرف هي
+//  عائلة #do/#done/#sed ...، أما `##` فكانت خطأ E0011 أصلاً.
+//
+//      ##define NAME            ##define NAME قيمة            ##define SQR(x) ((x) * (x))
+//      ##undef NAME
+//      ##ifdef NAME   ##ifndef NAME   ##if EXPR   ##elif EXPR   ##else   ##endif
+//      ##include "ملف.rin"       ##include <اسم>   (يبحث في مجلدات -I)
+//      ##pragma once            ##error نص          ##warning نص
+//
+//  EXPR: أعداد، نصوص "..."، defined(X)، ! && || == != < <= > >= + - * / % ( )، true/false؛
+//        الماكروات تُوسَّع أولاً؛ المعرَّف غير المعرَّف = 0.
+//  ماكروات مدمجة: __LINE__  __FILE__  __OS__  __RIN_PP__
+//
+//  الضمانات:
+//   • أرقام الأسطر محفوظة: كل توجيه/منطقة متجاوَزة تُستبدل بأسطر فارغة بالعدد نفسه، واستدعاء ماكرو
+//     متعدد الأسطر يُتبَع بأسطر فارغة. لذلك تبقى رسائل الأخطاء (سطر N) صحيحة لملفك الرئيسي.
+//   • ##include يُسطَّح في سطر التوجيه نفسه (تُحذف تعليقات الملف المضمَّن وتتحوّل أسطره إلى مسافات) فلا
+//     يزحزح أرقام أسطر الملف الرئيسي؛ الأخطاء داخل الملف المضمَّن تُنسب لسطر ##include.
+//     (إن احتوى الملف المضمَّن نصاً متعدد الأسطر يُحفَظ كما هو مع تحذير بالإزاحة.)
+//   • لا توسيع داخل النصوص ولا نصّ القوالب ولا التعليقات ولا بعد `#` أو `.` (فـ `#done` و `obj.NAME` لا تُمَسّ)،
+//     لكن التعابير داخل `${ ... }` شيفرة عادية فتُوسَّع.
+//   • الدالّية: الوسائط تُوسَّع ثم تُستبدل نصياً (استعمل الأقواس في الجسم كما في C)؛ آخر معامل `...` يُلتقط في __VA_ARGS__.
+//     بدائل اللصق/stringify: `__CAT(a, b)` تلصق نصَّي a و b ثم توسّع الناتج، و`__STR(x)` تعيد نص x بين علامتي اقتباس.
+// ============================================================================
+#pragma once
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace rin::pp {
+
+struct Message {
+    bool isError = true;
+    std::string file;
+    int line = 0;
+    std::string text;
+};
+
+struct Options {
+    std::map<std::string, std::string> defines;      // -D NAME[=قيمة]  (بلا قيمة = "1")
+    std::vector<std::string> undefs;                 // -U NAME
+    std::vector<std::string> includeDirs;            // -I dir
+    std::function<bool(const std::string&, std::string&)> readFile; // اختياري (الافتراضي: ifstream)
+    int maxIncludeDepth = 64;
+};
+
+struct Result {
+    bool ok = true;
+    std::string text;
+    std::vector<Message> messages;
+    std::vector<std::string> includes;               // الملفات المضمَّنة فعلياً بالترتيب
+};
+
+// فحص رخيص: هل في المصدر سطر توجيه `##`؟ (يتجاهل ما داخل النصوص المتعددة الأسطر تقريبياً — الفحص الدقيق في process)
+inline bool needsPreprocess(const std::string& s) {
+    size_t i = 0;
+    while (i < s.size()) {
+        size_t j = i;
+        while (j < s.size() && (s[j] == ' ' || s[j] == '\t' || s[j] == '\r')) j++;
+        if (j + 1 < s.size() && s[j] == '#' && s[j + 1] == '#') return true;
+        size_t nl = s.find('\n', j);
+        if (nl == std::string::npos) break;
+        i = nl + 1;
+    }
+    return false;
+}
+
+namespace detail {
+
+inline bool idStart(unsigned char c) { return std::isalpha(c) || c == '_' || c >= 0x80; }
+inline bool idChar(unsigned char c) { return std::isalnum(c) || c == '_' || c >= 0x80; }
+
+struct Macro {
+    bool fn = false, variadic = false;   // variadic: آخر معامل `...` يُلتقط في __VA_ARGS__
+    std::vector<std::string> params;
+    std::string body;
+};
+
+struct Val {
+    bool isStr = false;
+    double n = 0;
+    std::string s;
+    bool truthy() const { return isStr ? !s.empty() : n != 0; }
+};
+
+class Processor {
+public:
+    explicit Processor(const Options& o) : opt(o) {
+        macros["__RIN_PP__"] = {false, false, {}, "1"};
+#if defined(__ANDROID__)
+        macros["__OS__"] = {false, false, {}, "\"android\""};
+#elif defined(__EMSCRIPTEN__)
+        macros["__OS__"] = {false, false, {}, "\"wasm\""};
+#elif defined(_WIN32)
+        macros["__OS__"] = {false, false, {}, "\"windows\""};
+#elif defined(__APPLE__)
+        macros["__OS__"] = {false, false, {}, "\"macos\""};
+#else
+        macros["__OS__"] = {false, false, {}, "\"linux\""};
+#endif
+        for (auto& d : o.defines) macros[d.first] = {false, false, {}, d.second.empty() ? "1" : d.second};
+        for (auto& u : o.undefs) macros.erase(u);
+    }
+
+    Result run(const std::string& src, const std::string& name) {
+        Result r;
+        std::string out = file(src, name, 0);
+        r.ok = !failed;
+        r.text = std::move(out);
+        r.messages = std::move(msgs);
+        r.includes = std::move(included);
+        return r;
+    }
+
+private:
+    const Options& opt;
+    std::unordered_map<std::string, Macro> macros;
+    std::vector<Message> msgs;
+    std::vector<std::string> included;
+    std::set<std::string> once;
+    std::vector<std::string> stack;
+    bool failed = false;
+    std::string curFile;
+    long budget = 4000000;   // سقف حجم التوسيع (يمنع الانفجار)
+
+    void err(int line, const std::string& t) { failed = true; msgs.push_back({true, curFile, line, t}); }
+    void warn(int line, const std::string& t) { msgs.push_back({false, curFile, line, t}); }
+
+    static std::string trim(const std::string& s) {
+        size_t a = 0, b = s.size();
+        while (a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r')) a++;
+        while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r')) b--;
+        return s.substr(a, b - a);
+    }
+    static std::string quote(const std::string& s) {
+        std::string o = "\"";
+        for (char c : s) { if (c == '\\' || c == '"') o += '\\'; o += c; }
+        return o + "\"";
+    }
+    static std::string dirOf(const std::string& p) {
+        size_t k = p.find_last_of("/\\");
+        return k == std::string::npos ? std::string() : p.substr(0, k + 1);
+    }
+    static std::string canon(const std::string& p) {
+        // تطبيع خفيف: إزالة ./ و a/../
+        std::vector<std::string> parts; std::string cur; bool abs = !p.empty() && p[0] == '/';
+        for (size_t i = 0; i <= p.size(); i++) {
+            if (i == p.size() || p[i] == '/' || p[i] == '\\') {
+                if (cur == "..") { if (!parts.empty() && parts.back() != "..") parts.pop_back(); else if (!abs) parts.push_back(cur); }
+                else if (!cur.empty() && cur != ".") parts.push_back(cur);
+                cur.clear();
+            } else cur += p[i];
+        }
+        std::string o = abs ? "/" : "";
+        for (size_t i = 0; i < parts.size(); i++) { if (i) o += '/'; o += parts[i]; }
+        return o;
+    }
+    bool readAny(const std::string& path, std::string& out) {
+        if (opt.readFile) return opt.readFile(path, out);
+        std::ifstream f(path, std::ios::binary);
+        if (!f) return false;
+        std::ostringstream ss; ss << f.rdbuf(); out = ss.str(); return true;
+    }
+
+    // ---- تخطّي النصوص/التعليقات داخل سلسلة (للتوسيع النصي) ----
+    static size_t skipString(const std::string& s, size_t i) { // s[i] = " أو `
+        const char q = s[i++];
+        while (i < s.size() && s[i] != q) { if (s[i] == '\\' && i + 1 < s.size()) i++; i++; }
+        return i < s.size() ? i + 1 : i;
+    }
+
+    static std::string collapseNewlines(const std::string& a) {
+        std::string o;
+        for (size_t i = 0; i < a.size();) {
+            if (a[i] == '"' || a[i] == '`') { size_t e = skipString(a, i); o.append(a, i, e - i); i = e; continue; }
+            if (a[i] == '\n') o += ' '; else if (a[i] != '\r') o += a[i];
+            i++;
+        }
+        return o;
+    }
+
+    // يقرأ قائمة وسائط ماكرو: s[k..] تبدأ بمسافات اختيارية ثم '('. يعيد false إن لم توجد '(' (اسم بلا استدعاء) أو الأقواس غير مغلقة (خطأ).
+    bool parseArgs(const std::string& s, size_t& k, int line, const std::string& name, std::vector<std::string>& args, int& nls) {
+        nls = 0;
+        while (k < s.size() && (s[k] == ' ' || s[k] == '\t' || s[k] == '\n' || s[k] == '\r')) { if (s[k] == '\n') nls++; k++; }
+        if (k >= s.size() || s[k] != '(') return false;
+        k++;
+        std::string cur; int depth = 0; bool closed = false;
+        while (k < s.size()) {
+            char c = s[k];
+            if (c == '"' || c == '`') { size_t e = skipString(s, k); for (size_t q = k; q < e; q++) if (s[q] == '\n') nls++; cur += s.substr(k, e - k); k = e; continue; }
+            if (c == '\n') nls++;
+            if (c == '(' || c == '[' || c == '{') depth++;
+            if (c == ')' || c == ']' || c == '}') { if (depth == 0 && c == ')') { closed = true; k++; break; } depth--; }
+            if (c == ',' && depth == 0) { args.push_back(cur); cur.clear(); k++; continue; }
+            cur += c; k++;
+        }
+        if (!closed) { err(line, "unterminated argument list for macro `" + name + "`"); return false; }
+        if (!(args.empty() && trim(cur).empty())) args.push_back(cur);
+        return true;
+    }
+
+    // ---- توسيع ماكرو عند s[i] (بداية معرّف) ----
+    // يعيد true إن وُسِّع: out = النص، i بعد الاستدعاء، nl = عدد الأسطر المستهلكة داخل الاستدعاء.
+    bool tryExpand(const std::string& s, size_t& i, std::set<std::string>& hide, int line, std::string& out, int& nl) {
+        size_t j = i;
+        while (j < s.size() && idChar((unsigned char)s[j])) j++;
+        const std::string name = s.substr(i, j - i);
+        if (name == "__LINE__") { out = std::to_string(line); i = j; return true; }
+        if (name == "__FILE__") { out = quote(curFile); i = j; return true; }
+        if (name == "__STR" || name == "__CAT") {   // بدائل stringify (#) ولصق الرموز (##) بلا صياغة خاصة
+            size_t k = j; int nls0 = 0; std::vector<std::string> a;
+            if (!parseArgs(s, k, line, name, a, nls0)) return false;
+            if (name == "__STR") {
+                if (a.size() != 1) { err(line, "__STR expects exactly 1 argument"); return false; }
+                out = quote(collapseNewlines(trim(a[0])));
+            } else {
+                if (a.size() != 2) { err(line, "__CAT expects exactly 2 arguments"); return false; }
+                out = expandString(trim(a[0]), hide, line) + expandString(trim(a[1]), hide, line);
+                std::set<std::string> h3 = hide; out = expandString(out, h3, line);
+            }
+            i = k; nl = nls0; return true;
+        }
+        auto it = macros.find(name);
+        if (it == macros.end() || hide.count(name)) return false;
+        if ((budget -= 1) < 0) { err(line, "macro expansion limit exceeded"); return false; }
+        const Macro m = it->second;
+        std::set<std::string> h2 = hide; h2.insert(name);
+        if (!m.fn) { out = expandString(m.body, h2, line); i = j; return true; }
+        size_t k = j; int nls = 0;
+        std::vector<std::string> args;
+        if (!parseArgs(s, k, line, name, args, nls)) return false;
+        if (m.variadic) {
+            const size_t fixed = m.params.size() - 1;   // آخر معامل هو "..."
+            if (args.size() < fixed) { err(line, "macro `" + name + "` expects at least " + std::to_string(fixed) + " argument(s), got " + std::to_string(args.size())); return false; }
+            std::string va;
+            for (size_t q = fixed; q < args.size(); q++) { if (q > fixed) va += ", "; va += trim(args[q]); }
+            args.resize(fixed); args.push_back(va);
+        } else if (args.size() != m.params.size()) {
+            err(line, "macro `" + name + "` expects " + std::to_string(m.params.size()) + " argument(s), got " + std::to_string(args.size()));
+            return false;
+        }
+        for (auto& a : args) a = expandString(collapseNewlines(trim(a)), hide, line);   // الأسطر المستهلكة تُعاد كأسطر فارغة بعد الاستدعاء (nl)
+        std::string body; const std::string& b = m.body;
+        for (size_t p = 0; p < b.size();) {
+            if (b[p] == '"' || b[p] == '`') { size_t e = skipString(b, p); body += b.substr(p, e - p); p = e; continue; }
+            if (idStart((unsigned char)b[p])) {
+                size_t q = p; while (q < b.size() && idChar((unsigned char)b[q])) q++;
+                std::string w = b.substr(p, q - p); bool sub = false;
+                for (size_t a = 0; a < m.params.size(); a++) if (m.params[a] == w) { body += args[a]; sub = true; break; }
+                if (!sub) body += w;
+                p = q; continue;
+            }
+            body += b[p++];
+        }
+        out = expandString(body, h2, line);
+        i = k; nl = nls; return true;
+    }
+
+    std::string expandString(const std::string& s, std::set<std::string>& hide, int line) {
+        std::string out; out.reserve(s.size());
+        for (size_t i = 0; i < s.size();) {
+            char c = s[i];
+            if (c == '"' || c == '`') { size_t e = skipString(s, i); out += s.substr(i, e - i); i = e; continue; }
+            if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') { out += s.substr(i); break; }
+            if (c == '#' || c == '.') {
+                out += c; i++;
+                if (i < s.size() && idStart((unsigned char)s[i])) { size_t q = i; while (q < s.size() && idChar((unsigned char)s[q])) q++; out += s.substr(i, q - i); i = q; }
+                continue;
+            }
+            if (std::isdigit((unsigned char)c)) {
+                size_t q = i; while (q < s.size() && (idChar((unsigned char)s[q]) || (s[q] == '.' && q + 1 < s.size() && std::isdigit((unsigned char)s[q + 1])))) q++;
+                out += s.substr(i, q - i); i = q; continue;
+            }
+            if (idStart((unsigned char)c)) {
+                std::string ex; int nl = 0;
+                if (tryExpand(s, i, hide, line, ex, nl)) { out += ex; out.append((size_t)nl, '\n'); continue; }
+                size_t q = i; while (q < s.size() && idChar((unsigned char)s[q])) q++;
+                out += s.substr(i, q - i); i = q; continue;
+            }
+            out += c; i++;
+        }
+        return out;
+    }
+    std::string expand(const std::string& s, int line) { std::set<std::string> h; return expandString(s, h, line); }
+
+    // ---- تعبيرات ##if ----
+    struct Tok { enum K { Num, Str, Op, End } k = End; double n = 0; std::string s; };
+    std::vector<Tok> toks; size_t tp = 0; bool exprErr = false; std::string exprMsg;
+
+    std::string resolveDefined(const std::string& t) {
+        std::string o;
+        for (size_t i = 0; i < t.size();) {
+            if (idStart((unsigned char)t[i])) {
+                size_t j = i; while (j < t.size() && idChar((unsigned char)t[j])) j++;
+                std::string w = t.substr(i, j - i);
+                if (w == "defined") {
+                    size_t k = j; while (k < t.size() && (t[k] == ' ' || t[k] == '\t')) k++;
+                    bool par = k < t.size() && t[k] == '(';
+                    if (par) { k++; while (k < t.size() && (t[k] == ' ' || t[k] == '\t')) k++; }
+                    size_t a = k; while (k < t.size() && idChar((unsigned char)t[k])) k++;
+                    std::string id = t.substr(a, k - a);
+                    if (par) { while (k < t.size() && (t[k] == ' ' || t[k] == '\t')) k++; if (k < t.size() && t[k] == ')') k++; }
+                    o += macros.count(id) ? "1" : "0"; i = k; continue;
+                }
+                o += w; i = j; continue;
+            }
+            o += t[i++];
+        }
+        return o;
+    }
+    void lex(const std::string& t) {
+        toks.clear(); tp = 0; exprErr = false;
+        for (size_t i = 0; i < t.size();) {
+            char c = t[i];
+            if (c == ' ' || c == '\t' || c == '\r') { i++; continue; }
+            if (c == '/' && i + 1 < t.size() && t[i + 1] == '/') break;
+            Tok k;
+            if (std::isdigit((unsigned char)c) || (c == '.' && i + 1 < t.size() && std::isdigit((unsigned char)t[i + 1]))) {
+                char* e = nullptr; k.n = std::strtod(t.c_str() + i, &e); k.k = Tok::Num; i = (size_t)(e - t.c_str());
+            } else if (c == '"') {
+                size_t e = skipString(t, i); k.k = Tok::Str;
+                std::string raw = t.substr(i + 1, (e > i + 1 && t[e - 1] == '"') ? e - i - 2 : e - i - 1);
+                for (size_t q = 0; q < raw.size(); q++) { if (raw[q] == '\\' && q + 1 < raw.size()) { q++; char x = raw[q]; k.s += x == 'n' ? '\n' : x == 't' ? '\t' : x; } else k.s += raw[q]; }
+                i = e;
+            } else if (idStart((unsigned char)c)) {
+                size_t j = i; while (j < t.size() && idChar((unsigned char)t[j])) j++;
+                std::string w = t.substr(i, j - i);
+                k.k = Tok::Num; k.n = (w == "true") ? 1 : 0; i = j;   // معرّف متبقٍّ بعد التوسيع = غير معرَّف = 0
+            } else {
+                k.k = Tok::Op;
+                static const char* two[] = {"&&", "||", "==", "!=", "<=", ">="};
+                bool m2 = false;
+                for (auto* o : two) if (t.compare(i, 2, o) == 0) { k.s = o; i += 2; m2 = true; break; }
+                if (!m2) { k.s = std::string(1, c); i++; }
+            }
+            toks.push_back(k);
+        }
+        toks.push_back(Tok{});
+    }
+    Tok& cur() { return toks[tp]; }
+    bool isOp(const char* o) { return cur().k == Tok::Op && cur().s == o; }
+    Val primary() {
+        Tok t = cur();
+        if (t.k == Tok::Num) { tp++; Val v; v.n = t.n; return v; }
+        if (t.k == Tok::Str) { tp++; Val v; v.isStr = true; v.s = t.s; return v; }
+        if (isOp("(")) { tp++; Val v = binary(0); if (isOp(")")) tp++; else { exprErr = true; exprMsg = "missing ')'"; } return v; }
+        if (isOp("!")) { tp++; Val x = primary(); Val v; v.n = x.truthy() ? 0 : 1; return v; }
+        if (isOp("-")) { tp++; Val x = primary(); Val v; v.n = -x.n; return v; }
+        if (isOp("+")) { tp++; return primary(); }
+        exprErr = true; exprMsg = "unexpected token in expression"; tp++; return Val{};
+    }
+    static int prec(const std::string& o) {
+        if (o == "||") return 1;
+        if (o == "&&") return 2;
+        if (o == "==" || o == "!=") return 3;
+        if (o == "<" || o == "<=" || o == ">" || o == ">=") return 4;
+        if (o == "+" || o == "-") return 5;
+        if (o == "*" || o == "/" || o == "%") return 6;
+        return 0;
+    }
+    Val binary(int minp) {
+        Val l = primary();
+        for (;;) {
+            if (cur().k != Tok::Op) break;
+            int p = prec(cur().s);
+            if (p == 0 || p < minp) break;
+            std::string op = cur().s; tp++;
+            Val r = binary(p + 1);
+            Val v;
+            if (op == "&&") v.n = l.truthy() && r.truthy();
+            else if (op == "||") v.n = l.truthy() || r.truthy();
+            else if (l.isStr || r.isStr) {
+                if (l.isStr && r.isStr) {
+                    int c = l.s.compare(r.s);
+                    if (op == "==") v.n = c == 0; else if (op == "!=") v.n = c != 0; else if (op == "<") v.n = c < 0;
+                    else if (op == "<=") v.n = c <= 0; else if (op == ">") v.n = c > 0; else if (op == ">=") v.n = c >= 0;
+                    else if (op == "+") { v.isStr = true; v.s = l.s + r.s; }
+                    else { exprErr = true; exprMsg = "operator `" + op + "` on strings"; }
+                } else { if (op == "==") v.n = 0; else if (op == "!=") v.n = 1; else { exprErr = true; exprMsg = "mixed string/number operands"; } }
+            } else {
+                double a = l.n, b = r.n;
+                if (op == "==") v.n = a == b; else if (op == "!=") v.n = a != b; else if (op == "<") v.n = a < b;
+                else if (op == "<=") v.n = a <= b; else if (op == ">") v.n = a > b; else if (op == ">=") v.n = a >= b;
+                else if (op == "+") v.n = a + b; else if (op == "-") v.n = a - b; else if (op == "*") v.n = a * b;
+                else if (op == "/") { if (b == 0) { exprErr = true; exprMsg = "division by zero"; } else v.n = a / b; }
+                else if (op == "%") { if (b == 0) { exprErr = true; exprMsg = "division by zero"; } else v.n = std::fmod(a, b); }
+            }
+            l = v;
+        }
+        return l;
+    }
+    bool evalCond(const std::string& text, int line) {
+        std::string t = expand(resolveDefined(text), line);
+        lex(t);
+        Val v = binary(0);
+        if (!exprErr && cur().k != Tok::End) { exprErr = true; exprMsg = "trailing tokens in expression"; }
+        if (exprErr) { err(line, "bad ##if expression: " + exprMsg); return false; }
+        return v.truthy();
+    }
+
+    // ---- تسطيح نص مضمَّن في سطر واحد ----
+    // يحذف تعليقات // ويحوّل الأسطر خارج النصوص إلى مسافات. يعيد عدد الأسطر التي بقيت (داخل نصوص متعددة الأسطر).
+    static std::string flatten(const std::string& s, int& keptNewlines) {
+        std::string o; keptNewlines = 0;
+        std::vector<char> st; std::vector<int> depth;
+        for (size_t i = 0; i < s.size();) {
+            char c = s[i];
+            bool code = st.empty() || st.back() == 'X';
+            if (code && c == '/' && i + 1 < s.size() && s[i + 1] == '/') { while (i < s.size() && s[i] != '\n') i++; continue; }
+            if (code && c == '"') { st.push_back('S'); depth.push_back(0); o += c; i++; continue; }
+            if (code && c == '`') { st.push_back('T'); depth.push_back(0); o += c; i++; continue; }
+            if (!st.empty() && st.back() == 'X') {
+                if (c == '{') depth.back()++;
+                else if (c == '}') { if (depth.back() == 0) { st.pop_back(); depth.pop_back(); } else depth.back()--; }
+            } else if (!st.empty() && st.back() == 'S') {
+                if (c == '\\' && i + 1 < s.size()) { o += c; o += s[i + 1]; if (s[i + 1] == '\n') keptNewlines++; i += 2; continue; }
+                if (c == '"') { st.pop_back(); depth.pop_back(); }
+            } else if (!st.empty() && st.back() == 'T') {
+                if (c == '\\' && i + 1 < s.size()) { o += c; o += s[i + 1]; if (s[i + 1] == '\n') keptNewlines++; i += 2; continue; }
+                if (c == '`') { st.pop_back(); depth.pop_back(); }
+                else if (c == '$' && i + 1 < s.size() && s[i + 1] == '{') { st.push_back('X'); depth.push_back(0); o += "${"; i += 2; continue; }
+            }
+            if (c == '\n') {
+                if (st.empty() || st.back() == 'X') { o += ' '; i++; continue; }
+                keptNewlines++;
+            }
+            if (c == '\r' && (st.empty() || st.back() == 'X')) { i++; continue; }
+            o += c; i++;
+        }
+        return o;
+    }
+
+    struct Cond { bool parentActive; bool active; bool taken; bool sawElse; int line; };
+
+    std::string file(const std::string& src, const std::string& name, int depth) {
+        const std::string savedFile = curFile;
+        curFile = name;
+        std::string out; out.reserve(src.size());
+        std::vector<Cond> conds;
+        auto active = [&] { return conds.empty() || conds.back().active; };
+        std::vector<char> st; std::vector<int> sdepth;   // 'S' "..." · 'T' `...` · 'X' ${...}
+        int line = 1; bool lineStart = true;
+        const size_t n = src.size();
+        for (size_t i = 0; i < n;) {
+            char c = src[i];
+            if (lineStart && st.empty()) {
+                size_t j = i; while (j < n && (src[j] == ' ' || src[j] == '\t' || src[j] == '\r')) j++;
+                if (j + 1 < n && src[j] == '#' && src[j + 1] == '#') {
+                    // سطر توجيه (مع دعم متابعة السطر بـ \ في آخره)
+                    std::string text; int consumed = 1; size_t k = j + 2;
+                    while (k < n) {
+                        if (src[k] == '\n') break;
+                        if (src[k] == '\\' && k + 1 < n && (src[k + 1] == '\n' || (src[k + 1] == '\r' && k + 2 < n && src[k + 2] == '\n'))) {
+                            k += (src[k + 1] == '\r') ? 3 : 2; consumed++; text += ' '; continue;
+                        }
+                        text += src[k++];
+                    }
+                    const int dline = line;
+                    i = (k < n) ? k + 1 : n;
+                    directive(trim(text), dline, conds, out, depth);
+                    out.append((size_t)consumed, '\n');
+                    line += consumed; lineStart = true;
+                    continue;
+                }
+            }
+            if (!active()) {
+                if (c == '\n') { out += '\n'; line++; lineStart = true; }
+                else if (c != ' ' && c != '\t' && c != '\r') lineStart = false;
+                i++; continue;
+            }
+            const bool code = st.empty() || st.back() == 'X';
+            if (c == '\n') { out += c; line++; lineStart = true; i++; continue; }
+            if (c != ' ' && c != '\t' && c != '\r') lineStart = false;
+            if (code) {
+                if (c == '/' && i + 1 < n && src[i + 1] == '/') { size_t e = src.find('\n', i); if (e == std::string::npos) e = n; out.append(src, i, e - i); i = e; continue; }
+                if (c == '"') { st.push_back('S'); sdepth.push_back(0); out += c; i++; continue; }
+                if (c == '`') { st.push_back('T'); sdepth.push_back(0); out += c; i++; continue; }
+                if (!st.empty() && (c == '{' || c == '}')) {   // داخل ${ ... }: تتبّع الأقواس (والباقي شيفرة عادية تُوسَّع)
+                    if (c == '{') sdepth.back()++;
+                    else if (sdepth.back() == 0) { st.pop_back(); sdepth.pop_back(); } else sdepth.back()--;
+                    out += c; i++; continue;
+                }
+                if (c == '#' || c == '.') {
+                    out += c; i++;
+                    if (i < n && idStart((unsigned char)src[i])) { size_t q = i; while (q < n && idChar((unsigned char)src[q])) q++; out.append(src, i, q - i); i = q; }
+                    continue;
+                }
+                if (std::isdigit((unsigned char)c)) {
+                    size_t q = i; while (q < n && (idChar((unsigned char)src[q]) || (src[q] == '.' && q + 1 < n && std::isdigit((unsigned char)src[q + 1])))) q++;
+                    out.append(src, i, q - i); i = q; continue;
+                }
+                if (idStart((unsigned char)c)) {
+                    std::string ex; int nl = 0; std::set<std::string> hide;
+                    if (tryExpand(src, i, hide, line, ex, nl)) { out += ex; out.append((size_t)nl, '\n'); line += nl; continue; }
+                    size_t q = i; while (q < n && idChar((unsigned char)src[q])) q++;
+                    out.append(src, i, q - i); i = q; continue;
+                }
+                out += c; i++; continue;
+            }
+            // داخل نص أو قالب
+            if (c == '\\' && i + 1 < n) { out += c; out += src[i + 1]; if (src[i + 1] == '\n') { line++; lineStart = true; } i += 2; continue; }
+            if (st.back() == 'S' && c == '"') { st.pop_back(); sdepth.pop_back(); }
+            else if (st.back() == 'T') {
+                if (c == '`') { st.pop_back(); sdepth.pop_back(); }
+                else if (c == '$' && i + 1 < n && src[i + 1] == '{') { st.push_back('X'); sdepth.push_back(0); out += "${"; i += 2; continue; }
+            }
+            out += c; i++;
+        }
+        if (!conds.empty()) err(conds.back().line, "unterminated ##if (missing ##endif)");
+        curFile = savedFile;
+        return out;
+    }
+
+    void directive(const std::string& text, int line, std::vector<Cond>& conds, std::string& out, int depth) {
+        size_t p = 0; while (p < text.size() && idChar((unsigned char)text[p])) p++;
+        const std::string d = text.substr(0, p);
+        const std::string rest = trim(text.substr(p));
+        auto active = [&] { return conds.empty() || conds.back().active; };
+        if (d == "if" || d == "ifdef" || d == "ifndef") {
+            Cond c; c.parentActive = active(); c.line = line; c.sawElse = false;
+            if (!c.parentActive) { c.active = false; c.taken = true; conds.push_back(c); return; }
+            bool v;
+            if (d == "if") v = evalCond(rest, line);
+            else { std::string id = trim(rest); size_t q = 0; while (q < id.size() && idChar((unsigned char)id[q])) q++; id = id.substr(0, q);
+                   if (id.empty()) err(line, "##" + d + " needs a name");
+                   v = macros.count(id) != 0;
+                   if (d == "ifndef") v = !v; }
+            c.active = v; c.taken = v; conds.push_back(c); return;
+        }
+        if (d == "elif") {
+            if (conds.empty()) { err(line, "##elif without ##if"); return; }
+            Cond& c = conds.back();
+            if (c.sawElse) { err(line, "##elif after ##else"); return; }
+            if (!c.parentActive || c.taken) { c.active = false; return; }
+            bool v = evalCond(rest, line); c.active = v; c.taken = v; return;
+        }
+        if (d == "else") {
+            if (conds.empty()) { err(line, "##else without ##if"); return; }
+            Cond& c = conds.back();
+            if (c.sawElse) { err(line, "duplicate ##else"); return; }
+            c.sawElse = true;
+            c.active = c.parentActive && !c.taken; c.taken = true; return;
+        }
+        if (d == "endif") {
+            if (conds.empty()) { err(line, "##endif without ##if"); return; }
+            conds.pop_back(); return;
+        }
+        if (!active()) return;
+        if (d == "define") {
+            size_t i = 0; while (i < rest.size() && idChar((unsigned char)rest[i])) i++;
+            std::string name = rest.substr(0, i);
+            if (name.empty() || !idStart((unsigned char)name[0])) { err(line, "##define needs a valid name"); return; }
+            if (name == "defined" || name == "__LINE__" || name == "__FILE__") { err(line, "cannot redefine `" + name + "`"); return; }
+            Macro m;
+            size_t b = i;
+            if (i < rest.size() && rest[i] == '(') {
+                m.fn = true; size_t e = rest.find(')', i);
+                if (e == std::string::npos) { err(line, "##define " + name + ": missing ')' in parameter list"); return; }
+                std::string pl = rest.substr(i + 1, e - i - 1); std::string cur;
+                for (size_t k = 0; k <= pl.size(); k++) {
+                    if (k == pl.size() || pl[k] == ',') {
+                        cur = trim(cur);
+                        if (cur == "...") { if (k != pl.size()) { err(line, "`...` must be the last macro parameter"); return; } m.variadic = true; m.params.push_back("__VA_ARGS__"); }
+                        else if (!cur.empty()) m.params.push_back(cur);
+                        else if (k < pl.size()) { err(line, "empty macro parameter"); return; }
+                        cur.clear();
+                    }
+                    else cur += pl[k];
+                }
+                b = e + 1;
+            }
+            std::string body = trim(rest.substr(b));
+            // احذف تعليق // الختامي خارج النصوص
+            for (size_t k = 0; k < body.size();) {
+                if (body[k] == '"' || body[k] == '`') { k = skipString(body, k); continue; }
+                if (body[k] == '/' && k + 1 < body.size() && body[k + 1] == '/') { body = trim(body.substr(0, k)); break; }
+                k++;
+            }
+            m.body = body;
+            auto old = macros.find(name);
+            if (old != macros.end() && (old->second.body != m.body || old->second.fn != m.fn)) warn(line, "`" + name + "` redefined");
+            macros[name] = m; return;
+        }
+        if (d == "undef") { macros.erase(trim(rest)); return; }
+        if (d == "error") { err(line, "##error " + expand(rest, line)); return; }
+        if (d == "warning") { warn(line, "##warning " + expand(rest, line)); return; }
+        if (d == "pragma") {
+            if (rest == "once") { once.insert(canon(curFile)); return; }
+            warn(line, "unknown ##pragma `" + rest + "` ignored"); return;
+        }
+        if (d == "include") { include(expand(rest, line), line, out, depth); return; }
+        err(line, "unknown directive `##" + d + "`");
+    }
+
+    void include(const std::string& spec, int line, std::string& out, int depth) {
+        if (spec.size() < 2 || !((spec.front() == '"' && spec.back() == '"') || (spec.front() == '<' && spec.back() == '>'))) {
+            err(line, "##include expects \"file\" or <file>"); return;
+        }
+        const bool angle = spec.front() == '<';
+        const std::string rel = spec.substr(1, spec.size() - 2);
+        if (depth + 1 > opt.maxIncludeDepth) { err(line, "##include nested too deeply"); return; }
+        std::vector<std::string> cands;
+        if (!angle) cands.push_back(canon(dirOf(curFile) + rel));
+        for (auto& d : opt.includeDirs) cands.push_back(canon((d.empty() || d.back() == '/' ? d : d + "/") + rel));
+        if (angle || cands.empty()) cands.push_back(canon(rel));
+        std::string text, found;
+        for (auto& c : cands) if (readAny(c, text)) { found = c; break; }
+        if (found.empty()) { err(line, "cannot open include file `" + rel + "`"); return; }
+        if (once.count(found)) return;
+        for (auto& s : stack) if (s == found) { err(line, "recursive ##include of `" + rel + "`"); return; }
+        stack.push_back(found);
+        included.push_back(found);
+        std::string sub = file(text, found, depth + 1);
+        stack.pop_back();
+        int kept = 0;
+        std::string flat = flatten(sub, kept);
+        out += flat;
+        if (kept > 0) warn(line, "included file `" + rel + "` has multi-line strings: line numbers after this ##include shift by " + std::to_string(kept));
+        // (المحافظة على أرقام الأسطر: الأسطر المحفوظة تُضاف إلى out كأسطر فعلية؛ المستدعي يضيف سطر التوجيه نفسه)
+    }
+};
+
+} // namespace detail
+
+inline Result process(const std::string& source, const std::string& fileName, const Options& opt = Options()) {
+    detail::Processor p(opt);
+    return p.run(source, fileName);
+}
+
+// إعدادات عامة للعملية (يضبطها CLI: -D -U -I --no-preprocess، أو المتغيّرات RIN_PP_DEFINE="A=1;B" و RIN_PP_INCLUDE="d1:d2").
+// يقرؤها مُنشئ Lexer فيعمل المعالج على كل مصدر (ملف رئيسي، import، مكتبات) بلا تعديل أي نقطة دخول أخرى.
+struct Global { Options opts; bool disabled = false; };
+inline Global& global() {
+    static Global g = [] {
+        Global x;
+        if (const char* d = std::getenv("RIN_PP_DEFINE")) {
+            std::string all = d; size_t i = 0;
+            while (i <= all.size()) {
+                size_t e = all.find(';', i); if (e == std::string::npos) e = all.size();
+                std::string item = all.substr(i, e - i);
+                if (!item.empty()) { size_t q = item.find('='); if (q == std::string::npos) x.opts.defines[item] = "1"; else x.opts.defines[item.substr(0, q)] = item.substr(q + 1); }
+                i = e + 1;
+            }
+        }
+        if (const char* inc = std::getenv("RIN_PP_INCLUDE")) {
+            std::string all = inc; size_t i = 0;
+            while (i <= all.size()) {
+                size_t e = all.find(':', i); if (e == std::string::npos) e = all.size();
+                if (e > i) x.opts.includeDirs.push_back(all.substr(i, e - i));
+                i = e + 1;
+            }
+        }
+        if (const char* off = std::getenv("RIN_NO_PP")) x.disabled = std::string(off) != "0";
+        return x;
+    }();
+    return g;
+}
+
+// صيغة نص لرسالة (للطباعة في CLI): file:line: error|warning: text
+inline std::string format(const Message& m) {
+    return m.file + ":" + std::to_string(m.line) + ": " + (m.isError ? "error" : "warning") + ": " + m.text;
+}
+
+} // namespace rin::pp
