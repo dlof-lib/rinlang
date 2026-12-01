@@ -8204,6 +8204,7 @@ for(auto& kv:maskParents) if(maskResolve4(kv.second)==parent && !maskResolve4(kv
     registerNativesLibDir(); // مكتبات Rin المقسَّمة: rinlib.* (rin_libdir.cpp، docs/split-libraries.md)
     registerNativesCapture(); // captureOutput/capture/indsin.run — التقاط ناتج الطباعة لجسر <<...>> (rin_expr_host.cpp، docs/indsin_bridge.md)
     registerNativesExtra9(); // مفهوم number: دوال الأرقام العملية (rin_extra_natives9.cpp، docs/NUMBER.md)
+    registerNativesNumberPlus(); // مفهوم number+ (rin_extra_natives16.cpp، docs/NUMBER_PLUS.md)
     registerNativesOop(); // Rin 1.0: oop.* — استبطان الأصناف والكائنات + أدوات OOP (rin_oop_natives.cpp)
     registerNativesInput(); // Rin 1.0: نماذج الإدخال (معاملة/تداخل/مُدقِّق النموذج) فوق input() — بعد oop.* لأنها تستدعيها (rin_input.cpp)
     registerNativesConditions(); // متغيّرات الشروط الموسّعة (rin_conditions.cpp)
@@ -13114,6 +13115,10 @@ Value Interpreter::invokeCallee(const std::string& callee, std::vector<Value>& a
                     Value out;
                     if (tryCallSetMethod(cur, method, args, line, out)) return out;
                 }
+                if (cur.type == Value::Type::NUMBER) { // x.round(2) · n.isPrime() (docs/NUMBER_PLUS.md)
+                    Value nout;
+                    if (tryNumberMethod(cur, method, args, line, nout)) return nout;
+                }
                 if (cur.type == Value::Type::INSTANCE) {
                     return callMethodOn(cur, method, args, env, line);
                 }
@@ -13755,6 +13760,10 @@ Value Interpreter::evaluateTree(const ExprPtr& expr, const EnvPtr& env) {
                     return callFunction(kv.second.function, args, e->line);
                 }
             }
+        }
+        if (obj.type == Value::Type::NUMBER) { // طرائق الأرقام: x.round(2) · n.isPrime() (docs/NUMBER_PLUS.md)
+            Value out;
+            if (tryNumberMethod(obj, e->method, args, e->line, out)) return out;
         }
         throw diagErr(diag::Code::E0004_InvalidType, e->line,
                       "cannot call method `." + e->method + "` on a value of type `" + obj.typeName() + "`");
@@ -15699,6 +15708,7 @@ void Interpreter::dialogAction(const std::shared_ptr<LiveActionStmt>& s, const E
 #include "rin_conditions.cpp" // متغيّرات الشروط الموسّعة (docs/key_terms_and_builtins.md)
 #include "rin_container_magic.cpp" // on get/set/has/drop/call/invoke (docs/container_magic.md)
 #include "rin_extra_natives13.cpp" // bytes/dur/firstOf/utf8Trim (docs/EXTRA13.md)
+#include "rin_extra_natives16.cpp" // مفهوم number+ (docs/NUMBER_PLUS.md)
 #include "rin_image_ansi.cpp" // صور داخل الـ terminal كنص (docs/image-terminal.md)
 #include "rin_image_draw.cpp" // إنشاء الصور والرسم والحفظ PNG وlog كصورة (docs/image-draw.md)
 #include "rin_intent_nav.cpp"   // Intent.core / Navigation.re (docs/intent_navigation.md)
