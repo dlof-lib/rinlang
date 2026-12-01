@@ -1,0 +1,26 @@
+RIN___container Counter(label, start)
+    state value = start;
+    fun inc() { value = value + 1; }
+    fun name() { return __CONTAINER__ + ":" + __STR(label); }
+RIN___endcontainer
+RIN___container Greeter
+    fun hello() { return "hello from " + __CONTAINER__; }
+RIN___endcontainer
+
+RIN___make Counter(hits, 0) as Hits
+RIN___make Counter(views, 5) as Views
+
+@container=Panel
+    RIN___with Greeter
+    fun depth() { return __CONTAINER_DEPTH__; }
+.end/container
+
+Hits.inc();
+Hits.inc();
+Views.inc();
+print Hits.value, Views.value;
+print Hits.name(), Views.name();
+print Panel.hello();
+print Panel.depth();
+print __LINE__;
+print "[" + __CONTAINER__ + "]";
