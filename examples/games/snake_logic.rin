@@ -1,0 +1,267 @@
+// ============================================================================
+//  examples/games/snake_logic.rin — منطق ورسم لعبة الدودة (يستورده snake.rin وملف الاختبار)
+//  التشغيل (من جذر المشروع، داخل طرفية حقيقية):   rin run examples/games/snake.rin
+//
+//  التحكم:  الأسهم أو WASD أو hjkl للتوجيه · P أو مسافة للإيقاف · Q أو Esc للخروج
+//  الوضعان: 1 = جدران (الاصطدام بالحافة يُنهي اللعبة) · 2 = التفاف (تعبر الحافة وتظهر من الجهة المقابلة)
+//
+//  الفكرة: gameRun (من lib/gamekit.og.rin) تتولى الطرفية والحلقة؛ نكتب نحن update وdraw فقط.
+//  الحالة كلها في قاموس واحد st. كل خلية لوحة = عمودان على الشاشة كي تبدو مربعة.
+//  اختبار بلا طرفية:  tests/games/snake_headless.rin
+// ============================================================================
+@import "lib/gamekit.og.rin";
+
+// ---------------------------------------------------------------------------
+// الحالة
+// ---------------------------------------------------------------------------
+fun newState() {
+    return {
+        "scene": "title",     // title | play | paused | over
+        "mode": "walls",      // walls | wrap
+        "bw": 30, "bh": 18,   // أبعاد اللوحة بالخلايا
+        "ox": 0, "oy": 1,     // موضع إطار اللوحة على الشاشة
+        "body": [], "dir": "right", "queue": [],
+        "food": [0, 0], "bonus": nil, "eaten": 0,
+        "score": 0, "best": 0, "acc": 0, "tick": 140,
+        "won": false, "tooSmall": false
+    };
+}
+
+// يحسب حجم اللوحة من حجم الطرفية الحالي
+fun layout(st) {
+    let sz = game.size();
+    st["tooSmall"] = sz[0] < 28 or sz[1] < 12;
+    st["bw"] = clampTo(floor((sz[0] - 4) / 2), 8, 30);
+    st["bh"] = clampTo(sz[1] - 6, 6, 18);
+    st["ox"] = floor((sz[0] - (st["bw"] * 2 + 2)) / 2);
+    st["oy"] = 1;
+}
+
+fun isBody(st, x, y) {
+    for (let c in st["body"]) {
+        if (c[0] == x and c[1] == y) { return true; }
+    }
+    return false;
+}
+
+// خلية حرة عشوائية (ليست جسماً ولا طعاماً ولا نجمة)
+fun freeCell(st) {
+    let tries = 0;
+    while (tries < 400) {
+        let x = randInt(0, st["bw"]);
+        let y = randInt(0, st["bh"]);
+        let taken = isBody(st, x, y) or (st["food"][0] == x and st["food"][1] == y);
+        if (st["bonus"] != nil and st["bonus"]["x"] == x and st["bonus"]["y"] == y) { taken = true; }
+        if (!taken) { return [x, y]; }
+        tries = tries + 1;
+    }
+    // اللوحة شبه ممتلئة: امسحها بحثاً عن أي خلية خالية
+    for (let y in range(0, st["bh"])) {
+        for (let x in range(0, st["bw"])) {
+            if (!isBody(st, x, y)) { return [x, y]; }
+        }
+    }
+    return nil;
+}
+
+fun startGame(st) {
+    layout(st);
+    let cx = floor(st["bw"] / 2);
+    let cy = floor(st["bh"] / 2);
+    st["body"] = [[cx - 2, cy], [cx - 1, cy], [cx, cy]];   // الرأس = آخر عنصر
+    st["dir"] = "right";
+    st["queue"] = [];
+    st["bonus"] = nil;
+    st["eaten"] = 0;
+    st["score"] = 0;
+    st["acc"] = 0;
+    st["tick"] = 140;
+    st["won"] = false;
+    st["food"] = [-1, -1];
+    st["food"] = freeCell(st);
+    st["scene"] = "play";
+}
+
+fun endGame(st, won) {
+    st["won"] = won;
+    if (st["score"] > st["best"]) { st["best"] = st["score"]; }
+    st["scene"] = "over";
+}
+
+// ---------------------------------------------------------------------------
+// خطوة حركة واحدة
+// ---------------------------------------------------------------------------
+fun step(st) {
+    if (len(st["queue"]) > 0) {
+        st["dir"] = st["queue"][0];
+        st["queue"] = slice(st["queue"], 1);
+    }
+    let body = st["body"];
+    let head = body[len(body) - 1];
+    let nx = head[0] + dirDx(st["dir"]);
+    let ny = head[1] + dirDy(st["dir"]);
+
+    if (st["mode"] == "wrap") {
+        nx = (nx + st["bw"]) % st["bw"];
+        ny = (ny + st["bh"]) % st["bh"];
+    } else if (nx < 0 or ny < 0 or nx >= st["bw"] or ny >= st["bh"]) {
+        endGame(st, false);
+        return nil;
+    }
+
+    let eatsFood = nx == st["food"][0] and ny == st["food"][1];
+    let eatsBonus = st["bonus"] != nil and nx == st["bonus"]["x"] and ny == st["bonus"]["y"];
+    let grows = eatsFood or eatsBonus;
+
+    // الذيل يغادر خليته هذه الخطوة إن لم يكبر الثعبان، فلا يُحسب اصطداماً
+    let from = 0;
+    if (!grows) { from = 1; }
+    let i = from;
+    while (i < len(body)) {
+        if (body[i][0] == nx and body[i][1] == ny) {
+            endGame(st, false);
+            return nil;
+        }
+        i = i + 1;
+    }
+
+    push(body, [nx, ny]);
+    if (!grows) { st["body"] = slice(body, 1); }
+
+    if (st["bonus"] != nil) {
+        st["bonus"]["ttl"] = st["bonus"]["ttl"] - 1;
+        if (st["bonus"]["ttl"] <= 0) { st["bonus"] = nil; }
+    }
+
+    if (eatsFood) {
+        st["eaten"] = st["eaten"] + 1;
+        st["score"] = st["score"] + 1;
+        st["tick"] = max(55, 140 - 4 * st["eaten"]);          // تتسارع مع كل أكلة
+        let c = freeCell(st);
+        if (c == nil) { endGame(st, true); return nil; }
+        st["food"] = c;
+        if (st["eaten"] % 5 == 0 and st["bonus"] == nil) {      // نجمة مكافأة كل 5 أكلات
+            let b = freeCell(st);
+            if (b != nil) { st["bonus"] = {"x": b[0], "y": b[1], "ttl": 45}; }
+        }
+    }
+    if (eatsBonus) {
+        st["score"] = st["score"] + 5;
+        st["bonus"] = nil;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// المنطق: يُستدعى كل إطار
+// ---------------------------------------------------------------------------
+fun update(st, keys, dt) {
+    let scene = st["scene"];
+    for (let k in keys) {
+        if (scene == "title") {
+            if (k == "1") { st["mode"] = "walls"; }
+            if (k == "2") { st["mode"] = "wrap"; }
+            if ((k == "enter" or k == "space") and !st["tooSmall"]) { startGame(st); scene = st["scene"]; }
+            if (isQuitKey(k)) { return "quit"; }
+        } else if (scene == "play") {
+            if (isQuitKey(k)) { return "quit"; }
+            if (k == "p" or k == "P" or k == "space") { st["scene"] = "paused"; scene = "paused"; }
+            let d = keyToDir(k);
+            if (d != "") {
+                // الاتجاه المرجعي: آخر اتجاه في الطابور، وإلا الحالي. لا نقبل العكس ولا التكرار.
+                let ref = st["dir"];
+                if (len(st["queue"]) > 0) { ref = st["queue"][len(st["queue"]) - 1]; }
+                if (d != ref and d != dirOpposite(ref) and len(st["queue"]) < 2) { push(st["queue"], d); }
+            }
+        } else if (scene == "paused") {
+            if (isQuitKey(k)) { return "quit"; }
+            if (k == "p" or k == "P" or k == "space") { st["scene"] = "play"; scene = "play"; }
+        } else if (scene == "over") {
+            if (isQuitKey(k)) { return "quit"; }
+            if (k == "r" or k == "R" or k == "enter") { startGame(st); scene = st["scene"]; }
+            if (k == "t" or k == "T") { st["scene"] = "title"; scene = "title"; }
+        }
+    }
+
+    if (scene == "title") { layout(st); }
+    if (scene == "play") {
+        st["acc"] = st["acc"] + dt;
+        while (st["acc"] >= st["tick"] and st["scene"] == "play") {
+            st["acc"] = st["acc"] - st["tick"];
+            step(st);
+        }
+    }
+    return nil;
+}
+
+// ---------------------------------------------------------------------------
+// الرسم: يُستدعى كل إطار بعد مسح الشاشة
+// ---------------------------------------------------------------------------
+fun cellX(st, cx) { return st["ox"] + 1 + cx * 2; }
+fun cellY(st, cy) { return st["oy"] + 1 + cy; }
+
+fun drawTitle(st) {
+    let sz = game.size();
+    let top = max(1, floor(sz[1] / 2) - 8);
+    drawCentered(top,     "┌─┐┌┐┌┌─┐┬┌─┌─┐", "bright_green", nil, "bold");
+    drawCentered(top + 1, "└─┐│││├─┤├┴┐├┤ ", "bright_green", nil, "bold");
+    drawCentered(top + 2, "└─┘┘└┘┴ ┴┴ ┴└─┘", "green", nil, nil);
+    drawCentered(top + 4, "Eat. Grow. Don't crash.", "gray", nil, nil);
+
+    let m1 = "  1  Walls  — hitting the edge ends the game  ";
+    let m2 = "  2  Wrap   — cross the edge, appear opposite ";
+    if (st["mode"] == "walls") { drawCentered(top + 6, m1, "black", "bright_green", "bold"); drawCentered(top + 7, m2, nil, nil, nil); }
+    else { drawCentered(top + 6, m1, nil, nil, nil); drawCentered(top + 7, m2, "black", "bright_green", "bold"); }
+
+    drawCentered(top + 9,  "Enter / Space  start", "white", nil, "bold");
+    drawCentered(top + 10, "Arrows / WASD  steer      P  pause      Q  quit", "gray", nil, nil);
+    drawCentered(top + 12, "Best: " + st["best"], "yellow", nil, nil);
+    if (st["tooSmall"]) { drawCentered(top + 14, "Terminal too small — enlarge it (28x12 minimum)", "red", nil, "bold"); }
+}
+
+fun drawBoard(st) {
+    let w = st["bw"] * 2 + 2;
+    let h = st["bh"] + 2;
+    let wallColor = "blue";
+    if (st["mode"] == "wrap") { wallColor = "gray"; }
+    game.box(st["ox"], st["oy"], w, h, "heavy", wallColor);
+
+    // الطعام والنجمة
+    game.put(cellX(st, st["food"][0]), cellY(st, st["food"][1]), "██", "red");
+    if (st["bonus"] != nil) {
+        let blink = "bright_yellow";
+        if (st["bonus"]["ttl"] < 12 and st["bonus"]["ttl"] % 2 == 0) { blink = "gray"; }
+        game.put(cellX(st, st["bonus"]["x"]), cellY(st, st["bonus"]["y"]), "██", blink);
+    }
+
+    // الثعبان: الرأس أخضر فاتح، الجسم أخضر
+    let body = st["body"];
+    let i = 0;
+    while (i < len(body)) {
+        let c = body[i];
+        let col = "green";
+        if (i == len(body) - 1) { col = "bright_green"; }
+        game.put(cellX(st, c[0]), cellY(st, c[1]), "██", col);
+        i = i + 1;
+    }
+}
+
+fun draw(st) {
+    if (st["scene"] == "title") { drawTitle(st); return nil; }
+    let sz = game.size();
+    let modeText = "WALLS";
+    if (st["mode"] == "wrap") { modeText = "WRAP"; }
+    drawHud(" SNAKE  " + modeText + "   Score " + st["score"] + "   Best " + st["best"], "Len " + len(st["body"]) + " ", "black", "green");
+    drawBoard(st);
+    let hintY = st["oy"] + st["bh"] + 2;
+    if (hintY < sz[1]) { drawCentered(hintY, "Arrows/WASD steer · P pause · Q quit", "gray", nil, nil); }
+
+    if (st["scene"] == "paused") {
+        drawDialog(["PAUSED", "", "P / Space  resume", "Q  quit"], "Snake", "round", "yellow");
+    }
+    if (st["scene"] == "over") {
+        let head = "GAME OVER";
+        if (st["won"]) { head = "YOU WIN!"; }
+        let lines = [head, "", "Score " + st["score"] + "   Best " + st["best"], "", "R / Enter  again", "T  title    Q  quit"];
+        drawDialog(lines, "Snake", "double", "red");
+    }
+}
