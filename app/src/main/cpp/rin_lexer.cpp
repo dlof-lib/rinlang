@@ -1,5 +1,6 @@
 #include <vector>
 #include "rin_lexer.h"
+#include "rin_shebang.h"
 #include "diagnostics/source_manager.h"
 #include "rin_escape.h"   // نظام رموز الهروب الموحّد (docs/ESCAPES.md)
 #include <cctype>
@@ -296,7 +297,10 @@ std::string expandCludeDirective(const std::string& s, const std::string& filena
 }
 }  // namespace
 
-Lexer::Lexer(std::string source, std::string filename) : src(expandCludeDirective(expandPianoBlocks(source, filename), filename)), file(std::move(filename)) {
+// سطر الـ shebang (#!/bin/rin) يُحذف قبل أي معالجة مسبقة: يبقى '\n' فتثبت أرقام الأسطر (rin_shebang.h).
+static std::string withoutShebang(std::string s) { stripShebang(s); return s; }
+
+Lexer::Lexer(std::string source, std::string filename) : src(expandCludeDirective(expandPianoBlocks(withoutShebang(std::move(source)), filename), filename)), file(std::move(filename)) {
     diag::globalSourceManager().addFile(file, src);
 }
 
