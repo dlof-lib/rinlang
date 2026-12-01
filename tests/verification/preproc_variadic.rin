@@ -1,7 +1,7 @@
-##define LOG(label, ...) print(label, __VA_ARGS__)
-##define SUM3(a, b, c) ((a) + (b) + (c))
-##define LIST(...) [__VA_ARGS__]
-##define N 3
+RIN___define LOG(label, ...) print(label, __VA_ARGS__)
+RIN___define SUM3(a, b, c) ((a) + (b) + (c))
+RIN___define LIST(...) [__VA_ARGS__]
+RIN___define N 3
 LOG("values:", 1, 2, 3);
 let xs = LIST(10, 20, 30);
 print xs;
