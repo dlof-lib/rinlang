@@ -2698,6 +2698,12 @@ class RinCodeEditorView @JvmOverloads constructor(
     /** حذف فوري للمسافات الزائدة في نهاية كل سطر (بخلاف الإعداد المكافئ، هذا يعمل الآن فورًا بضغطة قائمة). */
     fun trimTrailingWhitespaceNow(): Boolean = applyDocumentTransform { EditorTextTransforms.trimTrailingWhitespace(it) }
 
+    /** يدرج ترويسة تنفيذ (#!/usr/bin/env rin) في أول الملف إن لم توجد (docs/shebang.md). */
+    fun insertShebangHeaderNow(): Boolean = applyDocumentTransform { RinShebang.insertHeader(it) }
+
+    /** يختم الملف بـ SHA-256 (#!rin seal) — يمنع CLI تشغيله إن عُدِّل خارج RinStudio. */
+    fun sealFileNow(): Boolean = applyDocumentTransform { RinShebang.seal(it) }
+
     /** تحويل فوري لكل التبويبات البادئة في المستند إلى مسافات حسب [tabSize]. */
     fun convertTabsToSpacesNow(tabSize: Int): Boolean = applyDocumentTransform { EditorTextTransforms.leadingTabsToSpaces(it, tabSize) }
 
