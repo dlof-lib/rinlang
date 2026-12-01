@@ -1,0 +1,19 @@
+RIN___define PAIR(a, b) [a, b]
+RIN___define ADD[x, y] ((x) + (y))
+RIN___define MAX2(a; b) ((a) > (b) ? (a) : (b))
+RIN___define FIRST{a, ...} a
+RIN___define ALL{...} [__VA_ARGS__]
+RIN___define LOG(label; ...) print(label, __VA_ARGS__)
+fun add(a, b) { return a + b; }
+print PAIR([1, 2], {k: 3});
+print ADD[1, 2];
+print ADD[ADD[1, 2], 3];
+print MAX2(add(1, 2); add(3, 4));
+print MAX2(1; 2);
+print FIRST{[7, 8], 9};
+print ALL{1, 2, 3};
+print __STR[a + b];
+let __CAT{ab, cd} = 5;
+print abcd;
+LOG("v:"; 1; 2);
+print __LINE__;
