@@ -24,6 +24,7 @@
 // ============================================================================
 #include "rin_version.h"
 #include "rin_lexer.h"
+#include "rin_preproc.h"   // المعالج المسبق: -D -U -I -E --no-preprocess (docs/PREPROCESSOR.md)
 #include "rin_shebang.h"
 #include "rin_parser.h"
 #include "rin_interpreter.h"
@@ -1896,6 +1897,15 @@ static int shebangPrepare(const std::string& raw, const std::string& path, std::
     return -1;
 }
 
+// ---- المعالج المسبق (rin_preproc.h): -D NAME[=قيمة] · -U NAME · -I dir · -E (اطبع الناتج فقط) · --no-preprocess ----
+static bool g_ppOnly = false;
+static void ppOption(char kind, const std::string& v) {
+    auto& o = rin::pp::global().opts;
+    if (kind == 'D') { size_t q = v.find('='); if (q == std::string::npos) o.defines[v] = "1"; else o.defines[v.substr(0, q)] = v.substr(q + 1); }
+    else if (kind == 'U') { o.defines.erase(v); o.undefs.push_back(v); }
+    else o.includeDirs.push_back(v);
+}
+
 static int realMain(int argc, char** argv) {
     // RIN_AVA: إن كان هذا الملف التنفيذي ناتجاً عن rin_ava (برنامج Rin مُلحَق في نهايته) فشغّله
     // مباشرة، وكل وسائط سطر الأوامر تذهب للبرنامج كما هي (دون تفسير خيارات rin).
@@ -1931,6 +1941,14 @@ static int realMain(int argc, char** argv) {
         else if (parseRuntimeLimit(a, "--budget", 0, 1000000000000LL, n)) g_runtimeBudget = n;
         else if (a == "--vm" || a == "--engine=vm") ::setenv("RIN_ENGINE", "vm", 1);
         else if (a == "--interp" || a == "--engine=interp") ::unsetenv("RIN_ENGINE");
+        else if (a == "--no-preprocess") rin::pp::global().disabled = true;
+        else if (a == "-E") g_ppOnly = true;
+        else if ((a == "-D" || a == "-U" || a == "-I") && argc >= 3) {
+            ppOption(a[1], argv[2]);
+            for (int i = 1; i + 1 < argc; ++i) argv[i] = argv[i + 1];
+            --argc;
+        }
+        else if (a.size() > 2 && a[0] == '-' && (a[1] == 'D' || a[1] == 'U' || a[1] == 'I')) ppOption(a[1], a.substr(2));
         else break;
         for (int i = 1; i + 1 < argc; ++i) argv[i] = argv[i + 1];
         --argc;
@@ -2061,6 +2079,12 @@ static int realMain(int argc, char** argv) {
         source = readAll(std::cin);
     }
 
+    if (g_ppOnly) {   // rin -E file.rin : اطبع الناتج بعد المعالجة المسبقة ثم اخرج
+        rin::pp::Result r = rin::pp::process(source, sourceName, rin::pp::global().opts);
+        for (auto& m : r.messages) std::cerr << rin::pp::format(m) << "\n";
+        std::cout << r.text;
+        return r.ok ? 0 : 1;
+    }
     std::string headerPrelude;
     if (sourceName != "<stdin>" && sourceName != "<inline>") {
         int hrc = shebangPrepare(source, sourceName, rest, headerPrelude);   // ترويسة #!rin: عقد التنفيذ
