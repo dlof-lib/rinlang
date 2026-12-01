@@ -1,0 +1,32 @@
+#!/bin/rin
+// ============================================================================
+//  mod.make.rin — مولّد المشروع
+//  شغّله:  rin mod.make.rin
+//       أو:  chmod +x mod.make.rin && ./mod.make.rin
+// ============================================================================
+// هذا الملف هو «إدارة المولّد»: صفْ ماذا تريد، عاين، ثم طبّق.
+// ============================================================================
+
+// عند توفر مسار المكتبة في المشروع:
+// @import "mod.make";
+// للتجربة المستقلة نضمّن الواجهة المختصرة أدناه عبر أوامر مباشرة.
+// انسخ lib/mod.make.rin إلى مسار الاستيراد أو اضبط RIN_LIB.
+
+print "=== mod.make example ===";
+print "1) صف المخرجات  2) mm_dry_run  3) mm_apply";
+print "";
+print "أمثلة وصفات:";
+print "  make_mod(\"app\", \"hello\", {\"version\": \"1.0.0\"})";
+print "  make_mod(\"lib\", \"utils\", {})";
+print "  make_mod(\"module\", \"auth\", {\"dir\": \"src\"})";
+print "  make_mod(\"service\", \"api\", {})";
+print "";
+print "حر:";
+print "  mm_reset(\"./out\")";
+print "  mm_dir(\"src\")";
+print "  mm_script(\"src/run.rin\", \"print 1;\")";
+print "  mm_file(\"README.md\", \"# Hi\\n\")";
+print "  mm_dry_run()";
+print "  // mm_apply()";
+print "";
+print "عدّل هذا الملف ليولّد مشروعك الفعلي، ثم أزل تعليق mm_apply().";
