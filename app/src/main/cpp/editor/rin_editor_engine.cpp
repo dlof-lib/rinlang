@@ -714,6 +714,56 @@ static std::vector<HighlightSpan> computeCommentGaps(
     return comments;
 }
 
+// ترويسة التنفيذ (#!/bin/rin + #!rin ...): rin::Lexer يُفرِّغها فلا توكنز لها — نلوّنها هنا يدوياً (docs/shebang.md).
+// السطر الأول = Preprocessor، "#!rin" = At، اسم التوجيه = Control، "نصوص" = String، أرقام/مدد = Number،
+// name:type في arg = Parameter + Type، التوجيه المجهول = Error (الـ CLI يرفضه صراحةً).
+static void computeShebangHighlights(const std::vector<std::string>& lines, std::vector<HighlightSpan>& out) {
+    static const char* known[] = {"require","budget","depth","engine","timeout","cwd","env","needs","help","arg","once","retry","watch","seal"};
+    for (size_t li = 0; li < lines.size(); ++li) {
+        const std::string& t = lines[li];
+        if (t.size() < 2 || t[0] != '#' || t[1] != '!') break;
+        int L = (int)li, n = (int)t.size();
+        while (n > 0 && t[n - 1] == '\r') --n;
+        if (li == 0) { out.push_back({L, 0, n, HighlightKind::Preprocessor}); continue; }
+        if (t.compare(0, 5, "#!rin") != 0 || (n > 5 && t[5] != ' ' && t[5] != '\t')) { out.push_back({L, 0, n, HighlightKind::Error}); continue; }
+        out.push_back({L, 0, 5, HighlightKind::At});
+        int i = 5;
+        while (i < n && (t[i] == ' ' || t[i] == '\t')) ++i;
+        int ns = i;
+        while (i < n && t[i] != ' ' && t[i] != '\t' && t[i] != '=' && t[i] != '"') ++i;
+        std::string name = t.substr(ns, i - ns);
+        bool ok = false; for (auto k : known) if (name == k) ok = true;
+        if (i > ns) out.push_back({L, ns, i, ok ? HighlightKind::Control : HighlightKind::Error});
+        if (name == "seal") { if (i < n) out.push_back({L, i, n, HighlightKind::Comment}); continue; }
+        bool first = true;
+        while (i < n) {
+            char c = t[i];
+            if (c == ' ' || c == '\t') { ++i; continue; }
+            if (c == '"') {
+                int e = i + 1;
+                while (e < n && t[e] != '"') { if (t[e] == '\\' && e + 1 < n) ++e; ++e; }
+                if (e < n) ++e;
+                out.push_back({L, i, e, HighlightKind::String}); i = e; first = false; continue;
+            }
+            if (c == '=') { out.push_back({L, i, i + 1, HighlightKind::Operator}); ++i; continue; }
+            int s = i;
+            while (i < n && t[i] != ' ' && t[i] != '\t' && t[i] != '"' && t[i] != '=') ++i;
+            std::string w = t.substr(s, i - s);
+            if (name == "arg" && first) {
+                size_t col = w.find(':');
+                if (col == std::string::npos) out.push_back({L, s, i, HighlightKind::Parameter});
+                else {
+                    out.push_back({L, s, s + (int)col, HighlightKind::Parameter});
+                    out.push_back({L, s + (int)col, s + (int)col + 1, HighlightKind::Punct});
+                    out.push_back({L, s + (int)col + 1, i, HighlightKind::Type});
+                }
+            } else if (!w.empty() && (isdigit((unsigned char)w[0]) || w[0] == '-')) out.push_back({L, s, i, HighlightKind::Number});
+            else out.push_back({L, s, i, HighlightKind::Constant});
+            first = false;
+        }
+    }
+}
+
 std::vector<HighlightSpan> EditorEngine::computeHighlights() const {
     if (language_ == EditorLanguage::Passkit) return computePasskitHighlights(lines_);
     // indsin: ملفات .indsin دائماً، وملفات .rin التي كُتبت بصياغة الوسوم (<Column#id …>) — Lexer لغة Rin
@@ -755,6 +805,7 @@ std::vector<HighlightSpan> EditorEngine::computeHighlights() const {
         }
         std::vector<HighlightSpan> comments = computeCommentGaps(tokens, lines_);
         out.insert(out.end(), comments.begin(), comments.end());
+        computeShebangHighlights(lines_, out);
     } catch (...) {
         // نص مؤقتًا غير صالح نحويًا أثناء الكتابة (مثل علامة تنصيص لم تُغلَق بعد): rin::Lexer
         // يرمي استثناءً من داخل scanTokens() ولا يُرجع رموزًا جزئية، لذا نُعيد قائمة فارغة
