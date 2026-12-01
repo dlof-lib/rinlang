@@ -1,133 +1,133 @@
 # RinMIR — التمثيل الوسيط المتوسط (Mid-level IR)
 
-طبقة تمثيل وسيط **جديدة** تقع بين شجرة النحو (AST) ومحركات التنفيذ الحالية:
+طبقة تمثيل وسيط **متكاملة** بين شجرة النحو (AST) ومحركات التنفيذ:
 
 ```
 المصدر (.rin)
     ↓ Lexer / Parser
 AST
-    ↓ rin_mir_builder   ← الطبقة الجديدة
-RinMIR  (ثلاثي العناوين، شبه SSA، خطي)
-    ├─→ خافض → بايتكود RinVM   (مكدّس)
-    ├─→ خافض → بايتكود RinFast (سجلات)
-    ├─→ خافض → C               (rinc)
-    └─→ مُحسِّنات (طيّ ثوابت، حذف ميت، CSE خفيف)
+    ↓ rin_mir_builder
+RinMIR  (ثلاثي العناوين، كتل أساسية)
+    ↓ rin_mir_opt::runAll   ← حزمة M1
+RinMIR محسَّن
+    ├─→ (لاحقاً) خافض → RinVM
+    ├─→ (لاحقاً) خافض → RinFast
+    ├─→ (لاحقاً) خافض → C / rinc
+    └─→ dump نصي / RinStudio
 ```
 
-## لماذا طبقة جديدة؟
+مرجع التحسينات التفصيلي: **[mir-opts.md](mir-opts.md)**.
 
-| الطبقة الحالية | حدودها |
-|---|---|
-| AST | شجرية، صعبة التحسين العام، مرتبطة بتركيب المصدر |
-| بايتكود RinVM | مكدّس، مُحسَّن للتنفيذ لا للتحليل |
-| بايتكود RinFast | سجلي لكن محدود النطاق (ما يُسرَّع فقط) |
-| C من rinc | متأخر جداً، صعب التحليل الدلالي لـ Rin |
-
-**RinMIR** تمثيل خطي مستقل عن آلة الهدف، سهل المرور بتحسينات، ويُخفَّض لاحقاً لأي خلفية.
-
-## التصميم
-
-### القيم والمراجع
-- كل نتيجة تعبير تُخصَّص **خانة مؤقتة** (`T0`, `T1`, …) أو **اسم مصدر** (`%x`).
-- الشكل ثلاثي العناوين: `dst = op src1, src2`
-- لا مكدّس ضمني — كل شيء صريح.
-
-### أنواع خفيفة (اختيارية وقت البناء)
-```
-Nil | Bool | Num | Str | Any
-```
-تُستنتج عند الإمكان (literals، عمليات حسابية نقية) وتبقى `Any` لما يعتمد على وقت التشغيل (OOP، حاويات، نداءات عامة).
-
-### الكتل الأساسية (Basic Blocks)
-- كل كتلة قائمة تعليمات بلا قفزات داخلية.
-- القفزات فقط في النهاية: `br cond, Lthen, Lelse` أو `jmp L` أو `ret`.
-- الحلقات = كتل + قفزات خلفية (لا عقد AST متداخلة).
-
-### التعليمات الأساسية
-| الصنف | أمثلة |
-|---|---|
-| ثوابت | `T = const 42` · `T = const "hi"` · `T = nil` |
-| نقل | `T = move %x` · `%x = move T` |
-| حساب | `T = add A, B` · `sub/mul/div/mod` · `neg` |
-| مقارنة | `T = cmp_eq A, B` · `lt/le/gt/ge/ne` |
-| منطق | `T = and A, B` · `or` · `not` |
-| نداء | `T = call name, args…` · `T = callval V, args…` |
-| فهرسة | `T = index A, I` · `index_set A, I, V` |
-| حقول | `T = get A, "field"` · `set A, "field", V` |
-| تحكم | `br T, L1, L2` · `jmp L` · `ret T` · `ret` |
-| خاص Rin | `T = invoke_native "print", args` · `exec_stmt ref` (تفويض للعبارات التصريحية) |
-
-### الدوال
-كل `fun` تصبح `MirFunction`:
-- قائمة معاملات (أسماء + خانات دخول)
-- قائمة كتل مرتبة
-- خريطة أسماء المصدر → خانات (للمتغيرات المحلية)
+---
 
 ## الملفات
+
 | ملف | دور |
-|---|---|
-| `app/src/main/cpp/rin_mir.h` | بنى MIR + واجهة البناء والطباعة |
-| `app/src/main/cpp/rin_mir_builder.cpp` | AST → MIR |
-| `app/src/main/cpp/rin_mir_opt.cpp` | تحسينات اختيارية (طيّ ثوابت، DCE بسيط) |
+|-----|-----|
+| `app/src/main/cpp/rin_mir.h` | بنى IR، Operand، Block، Unit، واجهة البناء والتحسين |
+| `app/src/main/cpp/rin_mir_builder.cpp` | AST → MIR، طباعة، `dumpMirFromSource*` |
+| `app/src/main/cpp/rin_mir_opt.cpp` | حزمة M1: طيّ، جبر، نشر، load-forward، قفزات، DCE |
+| `app/src/main/cpp/rin_mir_jni.cpp` | JNI لـ RinStudio |
+| `app/src/main/cpp/CMakeLists.txt` | يضم الملفات الثلاثة أعلاه في `rinengine` |
+| `RinEngine.kt` | `dumpMir(source, optimize)` |
 | `docs/mir.md` | هذا الملف |
+| `docs/mir-opts.md` | مرجع التمريرات |
 
-## الاستخدام (مخطط)
+---
+
+## الشكل
+
+- **خانات مؤقتة** `T0..Tn` و**أسماء مصدر** `%x`
+- تعليمات ثلاثية العناوين: `dst = op src1, src2`
+- **كتل أساسية** مع قفزات فقط في النهاية: `br` / `jmp` / `ret`
+- أنواع خفيفة اختيارية: `nil | bool | num | str | any`
+
+### أصناف التعليمات
+
+| الصنف | أمثلة |
+|--------|--------|
+| ثوابت / نقل | `const`, `move` |
+| حساب | `add sub mul div mod neg` |
+| مقارنة / منطق | `cmp.*` `and or not` |
+| ذاكرة | `load store index.* field.*` |
+| نداءات | `call callval native ns.call` |
+| تحكم | `br jmp ret ret.void` |
+| حاويات | `container.begin/end/body` |
+| تفويض | `exec.stmt` (عبارات تصريحية كبيرة) |
+
+---
+
+## البناء من AST
+
+يغطّي النواة الإجرائية:
+
+- literals، متغيرات، إسناد، حساب، مقارنة، منطق قصير الدائرة
+- `if` / `while` / `for` مع `break`/`continue` عبر مكدّس حلقات
+- `print` → `native "print"`
+- استدعاءات، method call، arrays، index set
+- دوال → `MirFunction` مستقلة
+- `@container` وغيرها → `container.*` أو `exec.stmt`
+
+---
+
+## التحسينات (M1) — ملخص
+
+تفاصيل كاملة في [mir-opts.md](mir-opts.md):
+
+1. Constant folding (حساب، مقارنة، منطق، concat)
+2. Algebraic simplification (`+0`, `*1`, `*0`, …)
+3. Copy / const propagation داخل الكتلة
+4. Load-store forwarding (مع إبطال عند الآثار الجانبية)
+5. Jump simplification + حذف كود بعد terminator
+6. Dead move / dead code elimination
+7. `OptStats` عبر `analyze` و `dumpMirFromSourceWithStats`
+
 ```cpp
-#include "rin_mir.h"
-
-// بعد التحليل النحوي
-auto unit = rin::mir::buildFromAst(statements);
-rin::mir::dump(unit, std::cout);          // طباعة نصية للفحص
-rin::mir::opt::foldConstants(unit);       // تحسين اختياري
-// لاحقاً: lowerToVm(unit) / lowerToFast(unit) / lowerToC(unit)
+auto unit = rin::mir::buildFromAst(stmts, "f.rin");
+rin::mir::opt::runAll(unit);
+rin::mir::dump(unit, std::cout);
 ```
 
-من سطر الأوامر (بعد الربط):
-```bash
-rin --mir file.rin            # بناء MIR وطباعته
-rin --mir --mir-opt file.rin  # مع تحسينات
-```
-
-## حدود المرحلة الحالية
-- البناء يغطي النواة الإجرائية: literals، متغيرات، حساب، مقارنة، if/while/for، استدعاءات بسيطة، return.
-- العبارات التصريحية الكبيرة (`@container`، `@view`، …) تُسجَّل كـ `ExecStmt` (مرجع AST) كما في RinVM.
-- OOP الكامل والحاويات والـ lambda تُمرَّر كنداءات/تفويض في هذه المرحلة؛ توسيعها لاحقاً دون كسر الواجهة.
-- لا ملف MIR مستقل على القرص بعد — التمثيل داخل الذاكرة فقط (مثل بايتكود RinVM حالياً).
-
-## الاختبار المرجعي (مستهدف)
-```bash
-tests/mir/run_roundtrip.sh   # AST → MIR → طباعة → إعادة بناء رمزي
-```
-المطابقة الدلالية تُقاس لاحقاً عبر تخفيض إلى RinVM وتشغيل `tests/vm/run_diff.sh`.
-
-## علاقته بالطبقات الأخرى
-- **لا يستبدل** RinVM ولا RinFast ولا المفسّر الشجري.
-- طبقة اختيارية للتحليل والتحسين، ومسار واضح لإضافة خلفيات جديدة دون لمس الـ AST مباشرة.
-- يمكن تعطيلها بالكامل: المسارات الحالية تبقى كما هي.
-
+---
 
 ## التكامل مع RinStudio
 
-من Kotlin:
-
 ```kotlin
-val mirText = RinEngine.dumpMir(source, optimize = true)
-// يعرض نص RinMIR أو رسالة ERROR: ...
+// نص MIR بعد التحسين
+val mir = RinEngine.dumpMir(source, optimize = true)
+
+// بدون تحسين (للمقارنة)
+val raw = RinEngine.dumpMir(source, optimize = false)
 ```
 
-من Native:
+JNI: `Java_com_dlof_rinlang_RinEngine_dumpMirNative`.
 
-```cpp
-std::string mir = rin::mir::dumpMirFromSource(source, "file.rin", true);
+---
+
+## علاقته بـ Accel / Fast / VM
+
+| الطبقة | المسؤولية |
+|--------|-----------|
+| **MIR** | شكل موحّد + تحسينات عامة قبل التخفيض |
+| **Accel** | نوى عددية نقية وقت التنفيذ |
+| **RinFast** | بايتكود سجلي سريع لنطاق محدود |
+| **RinVM** | بايتكود مكدس، تغطية دلالية كاملة |
+
+MIR لا يستبدل أي محرك؛ يُجهّز برنامجاً أنظف لكل الخلفيات.
+
+---
+
+## حدود حالية
+
+- لا ملف MIR على القرص (داخل الذاكرة فقط، مثل بايتكود VM)
+- لا SSA / inlining بعد (مرحلة لاحقة)
+- التخفيض الفعلي إلى VM/Fast/C غير مُنفَّذ في هذه الدفعة — الواجهة جاهزة
+
+## اختبار مستهدف
+
+```bash
+# بعد ربط CLI:
+rin --mir file.rin
+rin --mir --mir-opt file.rin
+tests/mir/run_roundtrip.sh
 ```
-
-الملفات المضافة للبناء:
-- `rin_mir_builder.cpp` + `rin_mir_jni.cpp` في `app/src/main/cpp/CMakeLists.txt`
-- `RinEngine.dumpMir` / `dumpMirNative` في `RinEngine.kt`
-
-## التحسينات في هذه النسخة
-- `break` / `continue` قفزات حقيقية عبر مكدّس الحلقات
-- دعم `MethodCall`، `Array`، `IndexSet`، `CallValue`
-- كتلة `#done` بعد while/for
-- واجهة `dumpMirFromSource` للـ CLI/Studio
-- طيّ ثوابت + حذف move الميت
