@@ -101,6 +101,8 @@ class RinCodeEditorController(
     fun sortLines(): Boolean = editorView.sortLines()
     fun joinCurrentLine(): Boolean = editorView.joinCurrentLine()
     fun trimTrailingWhitespaceNow(): Boolean = editorView.trimTrailingWhitespaceNow()
+    fun insertShebangHeaderNow(): Boolean = editorView.insertShebangHeaderNow()
+    fun sealFileNow(): Boolean = editorView.sealFileNow()
     fun convertTabsToSpacesNow(tabSize: Int): Boolean = editorView.convertTabsToSpacesNow(tabSize)
     fun statusInfo() = editorView.statusInfo()
     fun addCursorStateChangeListener(listener: () -> Unit) = editorView.addCursorStateChangeListener(listener)
