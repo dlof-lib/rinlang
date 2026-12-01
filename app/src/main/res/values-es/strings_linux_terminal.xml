@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_lt_section_title" formatted="false">Terminal Linux</string>
+    <string name="settings_lt_pack_title" formatted="false">Paquete Terminal Linux</string>
+    <string name="settings_lt_pack_hint" formatted="false">Instalar o quitar el paquete (sin conexión)</string>
+    <string name="settings_lt_open_title" formatted="false">Abrir terminal Linux</string>
+    <string name="settings_lt_open_hint" formatted="false">Página independiente estilo Ubuntu</string>
+    <string name="settings_lt_enabled" formatted="false">Activar terminal Linux</string>
+    <string name="settings_lt_enabled_hint" formatted="false">Interruptor principal de la función</string>
+    <string name="settings_lt_chips" formatted="false">Botones en la terminal del editor</string>
+    <string name="settings_lt_chips_hint" formatted="false">Mostrar los botones &gt;_ y REPL/LINUX</string>
+    <string name="settings_lt_default_native" formatted="false">Modo Linux por defecto</string>
+    <string name="settings_lt_default_native_hint" formatted="false">La terminal del editor usa la sesión Linux</string>
+    <string name="settings_lt_translate" formatted="false">Comandos estilo bash</string>
+    <string name="settings_lt_translate_hint" formatted="false">ls, cd, cat, cp, grep… sin : ni $</string>
+    <string name="settings_lt_tabcomplete" formatted="false">Autocompletar con Tab</string>
+    <string name="settings_lt_tabcomplete_hint" formatted="false">Completar nombres de archivo</string>
+    <string name="settings_lt_history" formatted="false">Guardar historial</string>
+    <string name="settings_lt_history_hint" formatted="false">Conservar comandos entre sesiones</string>
+    <string name="settings_lt_rc" formatted="false">Ejecutar archivo de inicio</string>
+    <string name="settings_lt_rc_hint" formatted="false">Ejecutar rinrc del paquete al iniciar</string>
+    <string name="settings_lt_banner" formatted="false">Mensaje de bienvenida</string>
+    <string name="settings_lt_banner_hint" formatted="false">Mostrar banner y motd</string>
+    <string name="settings_lt_menubar" formatted="false">Barra de menús</string>
+    <string name="settings_lt_menubar_hint" formatted="false">File Edit View Search Terminal Help</string>
+    <string name="settings_lt_winbtns" formatted="false">Botones de ventana</string>
+    <string name="settings_lt_winbtns_hint" formatted="false">Minimizar, zoom y cerrar en la barra de título</string>
+    <string name="settings_lt_keys" formatted="false">Fila de teclas extra</string>
+    <string name="settings_lt_keys_hint" formatted="false">Esc, Tab, Ctrl, flechas y símbolos</string>
+    <string name="settings_lt_keep_screen" formatted="false">Mantener pantalla encendida</string>
+    <string name="settings_lt_keep_screen_hint" formatted="false">Mientras la terminal Linux está abierta</string>
+    <string name="settings_lt_haptic" formatted="false">Vibración de teclas</string>
+    <string name="settings_lt_haptic_hint" formatted="false">Vibración corta en las teclas</string>
+    <string name="settings_lt_theme" formatted="false">Esquema de colores</string>
+    <string name="settings_lt_theme_hint" formatted="false">Aspecto de la página de la terminal</string>
+    <string name="lt_theme_ubuntu" formatted="false">Ubuntu</string>
+    <string name="lt_theme_classic" formatted="false">Clásico</string>
+    <string name="lt_theme_solarized" formatted="false">Solarized</string>
+    <string name="lt_theme_dracula" formatted="false">Dracula</string>
+    <string name="settings_lt_font" formatted="false">Tamaño de fuente</string>
+    <string name="settings_lt_font_hint" formatted="false">Tamaño del texto en la terminal</string>
+    <string name="settings_lt_prompt" formatted="false">Estilo del prompt</string>
+    <string name="settings_lt_prompt_hint" formatted="false">Aspecto del prompt</string>
+    <string name="lt_prompt_full" formatted="false">user@host:~$</string>
+    <string name="lt_prompt_short" formatted="false">~ $</string>
+    <string name="lt_prompt_minimal" formatted="false">$</string>
+    <string name="lt_pack_card_title" formatted="false">Terminal Linux</string>
+    <string name="lt_pack_card_desc" formatted="false">Terminal estilo Ubuntu con sesión Rin persistente, comandos estilo bash, archivo de inicio y ejemplos.</string>
+    <string name="lt_pack_state_installed" formatted="true">Instalado • %1$s</string>
+    <string name="lt_pack_state_not" formatted="true">Integrado • %1$s • sin descarga</string>
+    <string name="lt_pack_install_btn" formatted="false">Instalar</string>
+    <string name="lt_pack_open_btn" formatted="false">Abrir</string>
+    <string name="lt_pack_settings_btn" formatted="false">Ajustes</string>
+    <string name="lt_pack_install_title" formatted="false">¿Instalar Terminal Linux?</string>
+    <string name="lt_pack_install_msg" formatted="true">Se instalará el paquete Terminal Linux (%1$s) en este dispositivo. Funciona sin conexión.</string>
+    <string name="lt_pack_installed_toast" formatted="false">Terminal Linux instalada</string>
+    <string name="lt_pack_install_failed" formatted="false">No se pudo instalar el paquete</string>
+    <string name="lt_pack_remove_title" formatted="false">¿Quitar Terminal Linux?</string>
+    <string name="lt_pack_remove_msg" formatted="false">Se borrarán los archivos del paquete (rinrc, ejemplos, historial).</string>
+    <string name="lt_pack_removed_toast" formatted="false">Terminal Linux quitada</string>
+    <string name="lt_pack_disabled_msg" formatted="false">La terminal Linux está desactivada en Ajustes.</string>
+    <string name="lt_pack_enable_btn" formatted="false">Activar</string>
+    <string name="packs_section_features" formatted="false">Funciones</string>
+</resources>
