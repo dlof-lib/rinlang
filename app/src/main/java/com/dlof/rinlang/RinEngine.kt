@@ -477,7 +477,14 @@ object RinEngine {
             dumpMirNative(source, optimize)
         }
 
+    /** MIR مع سطر إحصاءات في النهاية (insns قبل/بعد M1). */
+    fun dumpMirWithStats(source: String, optimize: Boolean = true): String =
+        safeNative({ "ERROR: " + (it.message ?: it.toString()) }) {
+            dumpMirWithStatsNative(source, optimize)
+        }
+
     private external fun dumpMirNative(source: String, optimize: Boolean): String
+    private external fun dumpMirWithStatsNative(source: String, optimize: Boolean): String
 
 
 }
