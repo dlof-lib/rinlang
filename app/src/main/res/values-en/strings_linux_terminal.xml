@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_lt_section_title" formatted="false">Linux Terminal</string>
+    <string name="settings_lt_pack_title" formatted="false">Linux Terminal pack</string>
+    <string name="settings_lt_pack_hint" formatted="false">Install or remove the pack (works offline)</string>
+    <string name="settings_lt_open_title" formatted="false">Open Linux terminal</string>
+    <string name="settings_lt_open_hint" formatted="false">Standalone Ubuntu-style page</string>
+    <string name="settings_lt_enabled" formatted="false">Enable Linux terminal</string>
+    <string name="settings_lt_enabled_hint" formatted="false">Master switch for the whole feature</string>
+    <string name="settings_lt_chips" formatted="false">Buttons in the editor terminal</string>
+    <string name="settings_lt_chips_hint" formatted="false">Show the &gt;_ and REPL/LINUX buttons</string>
+    <string name="settings_lt_default_native" formatted="false">Linux mode by default</string>
+    <string name="settings_lt_default_native_hint" formatted="false">Editor terminal runs code in the Linux session</string>
+    <string name="settings_lt_translate" formatted="false">Bash-style commands</string>
+    <string name="settings_lt_translate_hint" formatted="false">ls, cd, cat, cp, grep… work without : or $</string>
+    <string name="settings_lt_tabcomplete" formatted="false">Tab completion</string>
+    <string name="settings_lt_tabcomplete_hint" formatted="false">Complete file names</string>
+    <string name="settings_lt_history" formatted="false">Save history</string>
+    <string name="settings_lt_history_hint" formatted="false">Keep commands between sessions</string>
+    <string name="settings_lt_rc" formatted="false">Run startup file</string>
+    <string name="settings_lt_rc_hint" formatted="false">Run rinrc from the pack at session start</string>
+    <string name="settings_lt_banner" formatted="false">Welcome banner</string>
+    <string name="settings_lt_banner_hint" formatted="false">Show the banner and motd</string>
+    <string name="settings_lt_menubar" formatted="false">Menu bar</string>
+    <string name="settings_lt_menubar_hint" formatted="false">File Edit View Search Terminal Help</string>
+    <string name="settings_lt_winbtns" formatted="false">Window buttons</string>
+    <string name="settings_lt_winbtns_hint" formatted="false">Minimize, zoom and close in the title bar</string>
+    <string name="settings_lt_keys" formatted="false">Extra keys row</string>
+    <string name="settings_lt_keys_hint" formatted="false">Esc, Tab, Ctrl, arrows and symbols</string>
+    <string name="settings_lt_keep_screen" formatted="false">Keep screen on</string>
+    <string name="settings_lt_keep_screen_hint" formatted="false">While the Linux terminal is open</string>
+    <string name="settings_lt_haptic" formatted="false">Key vibration</string>
+    <string name="settings_lt_haptic_hint" formatted="false">Short haptic tap on extra keys</string>
+    <string name="settings_lt_theme" formatted="false">Color scheme</string>
+    <string name="settings_lt_theme_hint" formatted="false">Look of the Linux terminal page</string>
+    <string name="lt_theme_ubuntu" formatted="false">Ubuntu</string>
+    <string name="lt_theme_classic" formatted="false">Classic</string>
+    <string name="lt_theme_solarized" formatted="false">Solarized</string>
+    <string name="lt_theme_dracula" formatted="false">Dracula</string>
+    <string name="settings_lt_font" formatted="false">Font size</string>
+    <string name="settings_lt_font_hint" formatted="false">Text size in the Linux terminal</string>
+    <string name="settings_lt_prompt" formatted="false">Prompt style</string>
+    <string name="settings_lt_prompt_hint" formatted="false">How the command prompt looks</string>
+    <string name="lt_prompt_full" formatted="false">user@host:~$</string>
+    <string name="lt_prompt_short" formatted="false">~ $</string>
+    <string name="lt_prompt_minimal" formatted="false">$</string>
+    <string name="lt_pack_card_title" formatted="false">Linux Terminal</string>
+    <string name="lt_pack_card_desc" formatted="false">Ubuntu-style terminal page with a persistent Rin session, bash-style commands, startup file and examples.</string>
+    <string name="lt_pack_state_installed" formatted="true">Installed • %1$s</string>
+    <string name="lt_pack_state_not" formatted="true">Built in • %1$s • no download needed</string>
+    <string name="lt_pack_install_btn" formatted="false">Install</string>
+    <string name="lt_pack_open_btn" formatted="false">Open</string>
+    <string name="lt_pack_settings_btn" formatted="false">Settings</string>
+    <string name="lt_pack_install_title" formatted="false">Install Linux Terminal?</string>
+    <string name="lt_pack_install_msg" formatted="true">The Linux Terminal pack (%1$s) will be installed on this device. It works offline.</string>
+    <string name="lt_pack_installed_toast" formatted="false">Linux Terminal installed</string>
+    <string name="lt_pack_install_failed" formatted="false">Could not install the pack</string>
+    <string name="lt_pack_remove_title" formatted="false">Remove Linux Terminal?</string>
+    <string name="lt_pack_remove_msg" formatted="false">The pack files (rinrc, examples, history) will be deleted.</string>
+    <string name="lt_pack_removed_toast" formatted="false">Linux Terminal removed</string>
+    <string name="lt_pack_disabled_msg" formatted="false">The Linux terminal is turned off in Settings.</string>
+    <string name="lt_pack_enable_btn" formatted="false">Enable</string>
+    <string name="packs_section_features" formatted="false">Features</string>
+</resources>
