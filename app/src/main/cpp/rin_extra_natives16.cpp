@@ -59,45 +59,52 @@ using i64 = long long;
 using u128 = unsigned __int128;
 using i128 = __int128;
 #else
+// ---- software u128 / i128 (two 64-bit limbs, little-endian value layout) ----
 struct u128 {
     u64 lo = 0, hi = 0;
     constexpr u128() = default;
     constexpr u128(u64 v) : lo(v), hi(0) {}
+    constexpr u128(unsigned v) : lo(v), hi(0) {}
+    constexpr u128(int v) : lo(static_cast<u64>(v)), hi(v < 0 ? ~0ull : 0) {}
     constexpr u128(u64 h, u64 l) : lo(l), hi(h) {}
     explicit constexpr operator u64() const { return lo; }
     explicit constexpr operator bool() const { return lo || hi; }
     friend constexpr bool operator==(u128 a, u128 b) { return a.lo == b.lo && a.hi == b.hi; }
     friend constexpr bool operator!=(u128 a, u128 b) { return !(a == b); }
-    friend constexpr bool operator<(u128 a, u128 b) { return a.hi < b.hi || (a.hi == b.hi && a.lo < b.lo); }
-    friend constexpr bool operator>(u128 a, u128 b) { return b < a; }
+    friend constexpr bool operator<(u128 a, u128 b)  { return a.hi < b.hi || (a.hi == b.hi && a.lo < b.lo); }
+    friend constexpr bool operator>(u128 a, u128 b)  { return b < a; }
     friend constexpr bool operator<=(u128 a, u128 b) { return !(b < a); }
     friend constexpr bool operator>=(u128 a, u128 b) { return !(a < b); }
     friend constexpr u128 operator+(u128 a, u128 b) {
-        u128 r; r.lo = a.lo + b.lo; r.hi = a.hi + b.hi + (r.lo < a.lo);
-        return r;
+        u128 r; r.lo = a.lo + b.lo; r.hi = a.hi + b.hi + (r.lo < a.lo); return r;
     }
     friend constexpr u128 operator-(u128 a, u128 b) {
-        u128 r; r.lo = a.lo - b.lo; r.hi = a.hi - b.hi - (a.lo < b.lo);
-        return r;
+        u128 r; r.lo = a.lo - b.lo; r.hi = a.hi - b.hi - (a.lo < b.lo); return r;
     }
     friend u128 operator*(u128 a, u128 b) {
-        // (a.hi*2^64 + a.lo) * (b.hi*2^64 + b.lo)  — keep low 128 bits only
+        // schoolbook 32-bit limbs for the low 64 x low 64, then cross terms
         const u64 a0 = a.lo & 0xffffffffull, a1 = a.lo >> 32;
         const u64 b0 = b.lo & 0xffffffffull, b1 = b.lo >> 32;
-        u64 p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0, p11 = a1 * b1;
+        const u64 p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0, p11 = a1 * b1;
         u64 mid = (p00 >> 32) + (p01 & 0xffffffffull) + (p10 & 0xffffffffull);
-        u64 lo = (p00 & 0xffffffffull) | (mid << 32);
-        u64 hi = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32);
-        hi += a.lo * b.hi + a.hi * b.lo;
+        u64 lo  = (p00 & 0xffffffffull) | (mid << 32);
+        u64 hi  = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32);
+        hi += a.lo * b.hi + a.hi * b.lo; // discard 2^128 and higher
         return u128(hi, lo);
     }
-    friend u128 operator/(u128 a, u128 b); // defined after helpers
+    friend u128 operator/(u128 a, u128 b);
     friend u128 operator%(u128 a, u128 b);
     u128& operator+=(u128 o) { return *this = *this + o; }
     u128& operator-=(u128 o) { return *this = *this - o; }
     u128& operator*=(u128 o) { return *this = *this * o; }
     u128& operator/=(u128 o) { return *this = *this / o; }
     u128& operator%=(u128 o) { return *this = *this % o; }
+    // mixed with built-in integers
+    friend u128 operator+(u128 a, u64 b) { return a + u128(b); }
+    friend u128 operator-(u128 a, u64 b) { return a - u128(b); }
+    friend u128 operator*(u128 a, u64 b) { return a * u128(b); }
+    friend u128 operator/(u128 a, u64 b) { return a / u128(b); }
+    friend u128 operator%(u128 a, u64 b) { return a % u128(b); }
 };
 
 struct i128 {
@@ -109,32 +116,52 @@ struct i128 {
     constexpr i128(long v) : i128(static_cast<i64>(v)) {}
     constexpr i128(unsigned v) : i128(static_cast<u64>(v)) {}
     constexpr i128(unsigned long v) : i128(static_cast<u64>(v)) {}
+    constexpr i128(unsigned long long v) : i128(static_cast<u64>(v)) {}
     constexpr i128(u128 r) : raw(r) {}
     constexpr i128(u64 h, u64 l) : raw(h, l) {}
-    // from double (trunc toward zero, used by fraction helpers)
+    // from double (trunc toward zero) — used by fraction / decimal helpers
     i128(double v) {
-        if (v >= 0) {
-            // split into high/low 64-bit chunks via ldexp-style
-            double hi_d = std::floor(v / 18446744073709551616.0); // 2^64
-            double lo_d = v - hi_d * 18446744073709551616.0;
-            raw = u128(static_cast<u64>(hi_d), static_cast<u64>(lo_d));
-        } else {
-            *this = -i128(-v);
-        }
+        if (!(v == v) || v == 0.0) { raw = u128(0); return; } // NaN / ±0 → 0
+        bool neg = v < 0;
+        if (neg) v = -v;
+        // split at 2^64
+        const double two64 = 18446744073709551616.0;
+        double hi_d = std::floor(v / two64);
+        double lo_d = v - hi_d * two64;
+        raw = u128(static_cast<u64>(hi_d), static_cast<u64>(lo_d));
+        if (neg) raw = u128(0) - raw;
     }
     explicit constexpr operator i64() const { return static_cast<i64>(raw.lo); }
     explicit constexpr operator u64() const { return raw.lo; }
+    explicit constexpr operator int() const { return static_cast<int>(raw.lo); }
+    explicit constexpr operator long() const { return static_cast<long>(static_cast<i64>(raw.lo)); }
     explicit constexpr operator bool() const { return static_cast<bool>(raw); }
+    // Needed by N16(static_cast<double>(i128)) and similar call sites throughout this file.
+    explicit operator double() const {
+        if (!is_neg()) {
+            return static_cast<double>(raw.hi) * 18446744073709551616.0 + static_cast<double>(raw.lo);
+        }
+        u128 mag = u128(0) - raw;
+        double v = static_cast<double>(mag.hi) * 18446744073709551616.0 + static_cast<double>(mag.lo);
+        return -v;
+    }
     constexpr bool is_neg() const { return (raw.hi >> 63) != 0; }
+    // pre/post decrement used by fraction helpers
+    i128& operator--() { *this = *this - i128(1); return *this; }
+    i128  operator--(int) { i128 t = *this; --(*this); return t; }
+    i128& operator++() { *this = *this + i128(1); return *this; }
+    i128  operator++(int) { i128 t = *this; ++(*this); return t; }
+
     friend constexpr bool operator==(i128 a, i128 b) { return a.raw == b.raw; }
     friend constexpr bool operator!=(i128 a, i128 b) { return !(a == b); }
     friend constexpr bool operator<(i128 a, i128 b) {
         if (a.is_neg() != b.is_neg()) return a.is_neg();
         return a.raw < b.raw;
     }
-    friend constexpr bool operator>(i128 a, i128 b) { return b < a; }
+    friend constexpr bool operator>(i128 a, i128 b)  { return b < a; }
     friend constexpr bool operator<=(i128 a, i128 b) { return !(b < a); }
     friend constexpr bool operator>=(i128 a, i128 b) { return !(a < b); }
+
     friend constexpr i128 operator-(i128 a) { return i128(u128(0) - a.raw); }
     friend constexpr i128 operator+(i128 a, i128 b) { return i128(a.raw + b.raw); }
     friend constexpr i128 operator-(i128 a, i128 b) { return i128(a.raw - b.raw); }
@@ -152,18 +179,27 @@ struct i128 {
     i128& operator*=(i128 o) { return *this = *this * o; }
     i128& operator/=(i128 o) { return *this = *this / o; }
     i128& operator%=(i128 o) { return *this = *this % o; }
+    // mixed with built-in integers
+    friend i128 operator+(i128 a, i64 b) { return a + i128(b); }
+    friend i128 operator-(i128 a, i64 b) { return a - i128(b); }
+    friend i128 operator*(i128 a, i64 b) { return a * i128(b); }
+    friend i128 operator/(i128 a, i64 b) { return a / i128(b); }
+    friend i128 operator%(i128 a, i64 b) { return a % i128(b); }
+    friend i128 operator+(i64 a, i128 b) { return i128(a) + b; }
+    friend i128 operator-(i64 a, i128 b) { return i128(a) - b; }
+    friend i128 operator*(i64 a, i128 b) { return i128(a) * b; }
 };
 
-// Binary long division for u128 (restoring-division style)
+// Binary restoring division for u128
 inline void udivmod128(u128 n, u128 d, u128& q, u128& r) {
     if (d.hi == 0 && d.lo == 0) { q = r = u128(0); return; } // undefined; avoid crash
     q = u128(0); r = u128(0);
     for (int i = 127; i >= 0; --i) {
         // r <<= 1
         r.hi = (r.hi << 1) | (r.lo >> 63);
-        r.lo <<= 1;
+        r.lo = (r.lo << 1);
         // bring in bit i of n
-        u64 bit = (i >= 64) ? ((n.hi >> (i - 64)) & 1ull) : ((n.lo >> i) & 1ull);
+        const u64 bit = (i >= 64) ? ((n.hi >> (i - 64)) & 1ull) : ((n.lo >> i) & 1ull);
         r.lo |= bit;
         if (r >= d) {
             r = r - d;
@@ -175,6 +211,7 @@ inline void udivmod128(u128 n, u128 d, u128& q, u128& r) {
 inline u128 operator/(u128 a, u128 b) { u128 q, r; udivmod128(a, b, q, r); return q; }
 inline u128 operator%(u128 a, u128 b) { u128 q, r; udivmod128(a, b, q, r); return r; }
 
+// C++ toward-zero division / remainder for signed
 inline i128 operator/(i128 a, i128 b) {
     bool neg = a.is_neg() != b.is_neg();
     u128 ua = a.is_neg() ? (u128(0) - a.raw) : a.raw;
@@ -183,8 +220,7 @@ inline i128 operator/(i128 a, i128 b) {
     return neg ? i128(u128(0) - q) : i128(q);
 }
 inline i128 operator%(i128 a, i128 b) {
-    // C++ towards-zero remainder: a - (a/b)*b
-    return a - (a / b) * b;
+    return a - (a / b) * b; // toward-zero remainder
 }
 
 // Software overflow helpers (same contract as GCC/Clang __builtin_*_overflow).
@@ -192,8 +228,7 @@ static inline bool rin_mul_overflow128(i128 a, i128 b, i128* r) {
     bool neg = a.is_neg() != b.is_neg();
     u128 ua = a.is_neg() ? (u128(0) - a.raw) : a.raw;
     u128 ub = b.is_neg() ? (u128(0) - b.raw) : b.raw;
-    // For our domain (magnitudes ≤ ~10^37) a non-zero high limb on both
-    // operands means the product cannot fit in a signed 128-bit integer.
+    // Domain of this file is magnitudes ≤ ~10^37; both high limbs non-zero ⇒ overflow.
     if (ua.hi && ub.hi) { *r = i128(0); return true; }
     u128 p = ua * ub;
     if (p.hi > 0x7fffffffffffffffull) { *r = i128(0); return true; }
@@ -207,6 +242,7 @@ static inline bool rin_add_overflow128(i128 a, i128 b, i128* r) {
     return ov;
 }
 #endif // !__SIZEOF_INT128__
+
 
 static const double kExact16 = 9007199254740992.0; // 2^53
 
