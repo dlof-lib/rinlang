@@ -93,6 +93,14 @@
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- صفحة طرفية Linux المستقلة (cli/linux) بشكل طرفية Ubuntu — انظر LinuxTerminalActivity -->
+        <activity
+            android:name=".LinuxTerminalActivity"
+            android:exported="false"
+            android:theme="@style/Theme.RinLang"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
+
         <activity
             android:name=".PipelineRunnerActivity"
             android:exported="false"
