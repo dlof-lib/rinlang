@@ -1,0 +1,217 @@
+// ============================================================================
+//  lib/gamekit.og.rin — عدّة بناء ألعاب الطرفية فوق محرّك game.* (docs/games.md)
+//  استيراد:
+//    @import "lib/gamekit.og.rin";
+//
+//  الفكرة: اكتب دالتين فقط — update (المنطق) وdraw (الرسم) — وgameRun تتولى الباقي:
+//  تهيئة الطرفية، قراءة المفاتيح، معدّل الإطارات، الرسم بلا وميض، واستعادة الطرفية دائماً.
+//
+//    @import "lib/gamekit.og.rin";
+//
+//    fun update(st, keys, dt) {
+//        for (let k in keys) {
+//            if (isQuitKey(k)) { return "quit"; }
+//            let d = keyToDir(k);
+//            if (d != "") { st["x"] = st["x"] + dirDx(d); st["y"] = st["y"] + dirDy(d); }
+//        }
+//    }
+//    fun draw(st) { game.put(st["x"], st["y"], "@", "yellow"); }
+//
+//    gameRun({"state": {"x": 10, "y": 5}, "update": update, "draw": draw, "fps": 30});
+//
+//  update(state, keys, dtMs)  ← keys: مصفوفة أسماء المفاتيح منذ الإطار السابق؛ dtMs: زمن الإطار.
+//                                أعد "quit" لإنهاء اللعبة (أي قيمة أخرى تُهمَل).
+//  draw(state)                ← ارسم بـ game.put/box/fill؛ المكتبة تمسح الشاشة قبلها وترسلها بعدها.
+//
+//  إعدادات gameRun (كلها اختيارية عدا update): state · update · draw · fps (30) · title ·
+//  altScreen (true) · headless/cols/rows/keys (للاختبار؛ انظر docs/games.md) · maxFrames (حدّ أمان).
+//  تعيد حالة اللعبة النهائية.
+// ============================================================================
+
+// ---------------------------------------------------------------------------
+// الاتجاهات
+// ---------------------------------------------------------------------------
+
+// "up"|"down"|"left"|"right" ← من اسم مفتاح (الأسهم، WASD، hjkl)؛ "" إن لم يكن اتجاهاً.
+fun keyToDir(k) {
+    if (k == "up" or k == "w" or k == "W" or k == "k") { return "up"; }
+    if (k == "down" or k == "s" or k == "S" or k == "j") { return "down"; }
+    if (k == "left" or k == "a" or k == "A" or k == "h") { return "left"; }
+    if (k == "right" or k == "d" or k == "D" or k == "l") { return "right"; }
+    return "";
+}
+
+// إزاحة الاتجاه على المحور x (يمين +1، يسار -1)
+fun dirDx(d) {
+    if (d == "right") { return 1; }
+    if (d == "left") { return -1; }
+    return 0;
+}
+
+// إزاحة الاتجاه على المحور y (أسفل +1، أعلى -1؛ الشاشة y تزداد نحو الأسفل)
+fun dirDy(d) {
+    if (d == "down") { return 1; }
+    if (d == "up") { return -1; }
+    return 0;
+}
+
+// الاتجاه المعاكس؛ "" لما ليس اتجاهاً
+fun dirOpposite(d) {
+    if (d == "up") { return "down"; }
+    if (d == "down") { return "up"; }
+    if (d == "left") { return "right"; }
+    if (d == "right") { return "left"; }
+    return "";
+}
+
+// مفتاح الخروج المعتاد: q أو Esc
+fun isQuitKey(k) {
+    return k == "q" or k == "Q" or k == "esc";
+}
+
+// ---------------------------------------------------------------------------
+// أرقام وعشوائية
+// ---------------------------------------------------------------------------
+
+// عدد صحيح عشوائي في [lo, hi) — hi مستثنى
+fun randInt(lo, hi) {
+    return lo + floor(random() * (hi - lo));
+}
+
+// عنصر عشوائي من مصفوفة (nil إن كانت فارغة)
+fun pick(arr) {
+    if (len(arr) == 0) { return nil; }
+    return arr[randInt(0, len(arr))];
+}
+
+// يقصّ القيمة بين lo وhi
+fun clampTo(v, lo, hi) {
+    if (v < lo) { return lo; }
+    if (v > hi) { return hi; }
+    return v;
+}
+
+// ---------------------------------------------------------------------------
+// رسم مساعد (فوق game.put/box/fill)
+// ---------------------------------------------------------------------------
+
+// عرض النص بالأعمدة (يعتمد على len لنص أحرفه ضيقة؛ للنصوص العريضة/CJK ضع x بنفسك)
+fun textWidth(s) {
+    return len(s);
+}
+
+// نص في منتصف الشاشة أفقياً عند السطر y
+fun drawCentered(y, msg, fg, bg, style) {
+    let sz = game.size();
+    let x = floor((sz[0] - textWidth(msg)) / 2);
+    if (x < 0) { x = 0; }
+    game.put(x, y, msg, fg, bg, style);
+}
+
+// نص مُسوَّى يميناً: ينتهي عند العمود rightX
+fun drawRight(rightX, y, msg, fg, bg, style) {
+    game.put(rightX - textWidth(msg) + 1, y, msg, fg, bg, style);
+}
+
+// إطار بعنوان في أعلاه (kind: single/double/round/heavy/ascii)
+fun drawFrame(x, y, w, h, title, kind, fg) {
+    game.box(x, y, w, h, kind, fg);
+    if (title != nil and title != "") {
+        game.put(x + 2, y, " " + title + " ", fg, nil, "bold");
+    }
+}
+
+// شريط معلومات عليّ بخلفية ملوّنة بعرض الشاشة: يسار ويمين
+fun drawHud(left, right, fg, bg) {
+    let sz = game.size();
+    game.fill(0, 0, sz[0], 1, " ", fg, bg);
+    game.put(1, 0, left, fg, bg, "bold");
+    if (right != nil and right != "") {
+        game.put(sz[0] - textWidth(right) - 1, 0, right, fg, bg, "bold");
+    }
+}
+
+// نافذة رسالة في المنتصف: lines = مصفوفة أسطر. تُرسَم فوق ما على الشاشة (لا تمسحها).
+fun drawDialog(lines, title, kind, fg) {
+    let sz = game.size();
+    let w = textWidth(title) + 6;
+    for (let ln in lines) {
+        if (textWidth(ln) + 6 > w) { w = textWidth(ln) + 6; }
+    }
+    let h = len(lines) + 4;
+    let x = floor((sz[0] - w) / 2);
+    let y = floor((sz[1] - h) / 2);
+    if (x < 0) { x = 0; }
+    if (y < 0) { y = 0; }
+    game.fill(x, y, w, h, " ");
+    drawFrame(x, y, w, h, title, kind, fg);
+    let i = 0;
+    while (i < len(lines)) {
+        let tx = x + floor((w - textWidth(lines[i])) / 2);
+        game.put(tx, y + 2 + i, lines[i]);
+        i = i + 1;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// انتظار ضغطة
+// ---------------------------------------------------------------------------
+
+// ينتظر حتى يُضغط أي مفتاح ويعيده (يتطلب game.init). في وضع headless يعيد "" حين تنفد المفاتيح المبرمجة.
+// نصيحة: استدعِ game.flush() قبلها إن أردت تجاهل ضغطات متراكمة (مثلاً بعد نهاية لعبة سريعة).
+fun waitAnyKey() {
+    while (true) {
+        let k = game.wait(250);
+        if (k != "") { return k; }
+        if (game.headless()) { return ""; }
+    }
+}
+
+// ينتظر أحد المفاتيح المسموحة (مصفوفة أسماء) ويعيد ما ضُغط؛ "" إن لم تتبقَّ مفاتيح (headless).
+fun waitKeyIn(allowed) {
+    while (true) {
+        let k = waitAnyKey();
+        if (k == "") { return ""; }
+        if (contains(allowed, k)) { return k; }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// حلقة اللعبة
+// ---------------------------------------------------------------------------
+
+// ينفّذ اللعبة حتى تعيد update القيمة "quit" (أو يبلغ maxFrames). تعيد الحالة النهائية.
+fun gameRun(cfg) {
+    let st = cfg["state"];
+    let upd = cfg["update"];
+    let drw = cfg["draw"];
+    let fps = 30;
+    if (cfg["fps"] != nil) { fps = cfg["fps"]; }
+    let maxFrames = -1;
+    if (cfg["maxFrames"] != nil) { maxFrames = cfg["maxFrames"]; }
+
+    let initOpts = {};
+    for (let k in ["headless", "cols", "rows", "keys", "altScreen"]) {
+        if (cfg[k] != nil) { initOpts[k] = cfg[k]; }
+    }
+    game.init(initOpts);
+    if (cfg["title"] != nil) { game.title(cfg["title"]); }
+
+    let frames = 0;
+    let dt = 1000 / fps;
+    while (true) {
+        let keys = game.keys();
+        if (upd != nil) {
+            let r = upd(st, keys, dt);
+            if (r == "quit") { break; }
+        }
+        game.clear();
+        if (drw != nil) { drw(st); }
+        game.render();
+        dt = game.frame(fps);
+        frames = frames + 1;
+        if (maxFrames >= 0 and frames >= maxFrames) { break; }
+    }
+    if (cfg["keepOpen"] != true) { game.close(); }
+    return st;
+}
