@@ -1,0 +1,81 @@
+// وصفة: تطبيق Rin قابل للتشغيل
+// mm_recipe_app(name, opts?)
+
+fun mm_recipe_app(name, opts) {
+    if (name == nil || name == "") { return {"error": "mm_recipe_app: name مطلوب"}; }
+    let o = (opts == nil ? {} : opts);
+    let desc = (has(o, "description") ? o["description"] : ("تطبيق " + name));
+    let ver = (has(o, "version") ? o["version"] : "0.1.0");
+    let withTest = !(has(o, "test") && o["test"] == false);
+    let withMake = !(has(o, "make_unit") && o["make_unit"] == false);
+
+    mm_meta(name, ver, desc);
+    mm_dir(name);
+    mm_dir(name + "/src");
+    if (withTest) { mm_dir(name + "/tests"); }
+
+    let mainBody = mm_render(
+        "#!/bin/rin\n" +
+        "// {{name}} — نقطة الدخول\n" +
+        "print \"مرحباً من {{name}} v{{version}}\";\n" +
+        "\n" +
+        "fun main() {\n" +
+        "    print \"{{description}}\";\n" +
+        "    return 0;\n" +
+        "}\n" +
+        "\n" +
+        "main();\n",
+        {"name": name, "version": ver, "description": desc}
+    );
+    mm_file(name + "/main.rin", mainBody, "755");
+
+    mm_file_t(name + "/src/lib.rin",
+        "// مكتبة {{name}}\n" +
+        "fun greet(who) {\n" +
+        "    return \"أهلاً \" + who + \" من {{name}}\";\n" +
+        "}\n",
+        {"name": name});
+
+    if (withMake) {
+        mm_file_t(name + "/unit.make.rin",
+            "@make.({{name}})\n" +
+            "    kind app;\n" +
+            "    use io;\n" +
+            "    use function;\n" +
+            "    use return;\n" +
+            "    version \"{{version}}\";\n" +
+            "    description \"{{description}}\";\n" +
+            "\n" +
+            "    fun run() {\n" +
+            "        print \"{{name}} جاهز\";\n" +
+            "        return 0;\n" +
+            "    }\n" +
+            "    run();\n" +
+            ".end/make={{name}}\n",
+            {"name": name, "version": ver, "description": desc});
+    }
+
+    if (withTest) {
+        mm_file_t(name + "/tests/smoke.rin",
+            "#!/bin/rin\n" +
+            "// اختبار دخان لـ {{name}}\n" +
+            "print \"ok\";\n",
+            {"name": name}, "755");
+    }
+
+    mm_file_t(name + "/README.md",
+        "# {{name}}\n\n{{description}}\n\n## التشغيل\n\n```bash\nrin main.rin\n# أو\n./main.rin\n```\n\nأُنشئ بـ **mod.make**.\n",
+        {"name": name, "description": desc});
+
+    mm_file_t(name + "/mod.make.rin",
+        "#!/bin/rin\n" +
+        "// إعادة توليد هذا التطبيق — عدّل ثم: rin mod.make.rin\n" +
+        "@import \"mod.make\";\n" +
+        "mm_reset(\".\");\n" +
+        "mm_recipe_app(\"{{name}}\", {\"version\": \"{{version}}\", \"description\": \"{{description}}\"});\n" +
+        "mm_dry_run();\n" +
+        "// mm_apply();  // أزل التعليق للكتابة فعلياً\n",
+        {"name": name, "version": ver, "description": desc}, "755");
+
+    return {"ok": true, "recipe": "app", "name": name};
+}
