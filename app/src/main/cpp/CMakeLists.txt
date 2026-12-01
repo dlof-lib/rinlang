@@ -26,6 +26,9 @@ add_library(
         rin_container_sql.cpp
         rin_artifact.cpp
         rin_interpreter.cpp
+        # RinMIR — تمثيل وسيط متوسط (docs/mir.md)
+        rin_mir_builder.cpp
+        rin_mir_jni.cpp
         binfmt/elf_format.cpp
         binfmt/ar_format.cpp
         binfmt/pe_format.cpp
