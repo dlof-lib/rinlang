@@ -93,6 +93,10 @@
     <string name="menu_edit_join_line">دمج مع السطر التالي</string>
     <string name="menu_edit_trim_now">حذف المسافات الزائدة الآن</string>
     <string name="menu_edit_convert_tabs_now">تحويل التبويبات إلى مسافات الآن</string>
+    <string name="menu_edit_insert_header">إدراج ترويسة التنفيذ (#!/bin/rin)</string>
+    <string name="menu_edit_seal_file">ختم الملف (SHA-256)</string>
+    <string name="header_inserted_toast">أُدرجت ترويسة التنفيذ</string>
+    <string name="file_sealed_toast">تم ختم الملف</string>
     <string name="menu_view_zoom_in">Increase font size</string>
     <string name="menu_view_zoom_out">Decrease font size</string>
     <string name="menu_view_toggle_lines">Toggle line numbers</string>
