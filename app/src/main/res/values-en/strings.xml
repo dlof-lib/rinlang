@@ -89,6 +89,10 @@
     <string name="menu_edit_join_line">Join with next line</string>
     <string name="menu_edit_trim_now">Trim trailing whitespace now</string>
     <string name="menu_edit_convert_tabs_now">Convert tabs to spaces now</string>
+    <string name="menu_edit_insert_header">Insert execution header (#!/bin/rin)</string>
+    <string name="menu_edit_seal_file">Seal file (SHA-256)</string>
+    <string name="header_inserted_toast">Execution header inserted</string>
+    <string name="file_sealed_toast">File sealed</string>
     <string name="menu_view_zoom_in">Increase font size</string>
     <string name="menu_view_zoom_out">Decrease font size</string>
     <string name="menu_view_toggle_lines">Toggle line numbers</string>
