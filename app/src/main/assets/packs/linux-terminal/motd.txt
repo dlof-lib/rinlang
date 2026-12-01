@@ -1,0 +1,2 @@
+Tip: ls, cd, cat, cp, grep … work like in bash. Press Tab to complete names, Ctrl-C to cancel, Ctrl-L to clear.
+Edit rinrc in the pack folder to run commands at startup.
