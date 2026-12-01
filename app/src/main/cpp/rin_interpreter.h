@@ -1684,6 +1684,7 @@ public: // Rin 1.0: واجهة OOP الموسَّعة (يستدعيها Value::t
     Value letPatternAssign(const std::shared_ptr<PatternAssignExpr>& e, const EnvPtr& env);
     // ---- المتغيرات الحيّة (Living Variables) — التنفيذ في آخر rin_interpreter.cpp ----
     bool tryAppendInPlace(const std::shared_ptr<AssignExpr>& e, const EnvPtr& env); // s = s + <نص/متغيّر> بلا نسخ النص كاملاً (docs/runtime.md)
+    uint32_t fastEpoch_ = 1;                  // يزداد كلما حُذف حقل من Environment (يُبطل مؤشرات الحقول المخبّأة في RinFast)
     bool liveActive_ = false;                 // false => كلفة صفر على كل قراءة/إسناد (لا يصير true إلا عند أول استعمال)
     struct TrialEntry { EnvPtr env; std::string name; Value oldValue; std::shared_ptr<LiveMeta> metaSnapshot; };
     std::vector<std::vector<TrialEntry>> trialStack_; // سجل تراجع لكل trial نشِطة (الأعمق في النهاية)
