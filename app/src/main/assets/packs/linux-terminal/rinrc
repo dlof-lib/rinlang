@@ -1,0 +1,8 @@
+# rinrc — startup file of the RinStudio Linux terminal.
+# Every line below runs when a Linux terminal session starts
+# (turn it off in Settings > Linux Terminal > Run startup file).
+# Lines starting with # are ignored. Use Rin code or : / $ commands, e.g.:
+#
+#   let greeting = "hello";
+#   :cd examples
+#
