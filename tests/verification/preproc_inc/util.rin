@@ -1,0 +1,6 @@
+##pragma once
+// helpers shared by preproc_include.rin
+##ifndef UTIL_SCALE
+##define UTIL_SCALE 10
+##endif
+fun scaled(x) { return x * UTIL_SCALE; }
