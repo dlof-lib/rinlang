@@ -17,6 +17,7 @@
 //        الماكروات تُوسَّع أولاً؛ المعرَّف غير المعرَّف = 0.
 //  ماكروات مدمجة: __LINE__  __FILE__  __OS__  __RIN_PP__  __CONTAINER__  __CONTAINER_KIND__  __CONTAINER_DEPTH__
 //  حاويات (انظر docs/PREPROCESSOR.md): RIN___container T(p) ... RIN___endcontainer ثم RIN___make T(args) as Name [kind=K] أو RIN___with T(args)
+//  أقواس الاستدعاء: RIN___define F(a, b) | F[a, b] | F{a, b} (يُستدعى بالقوس نفسه)؛ معاملات مفصولة بـ `;` ← استدعاء بـ `;`: MAX2(a; b)
 //
 //  الضمانات:
 //   • أرقام الأسطر محفوظة: كل توجيه/منطقة متجاوَزة تُستبدل بأسطر فارغة بالعدد نفسه، واستدعاء ماكرو
@@ -90,6 +91,8 @@ struct Macro {
     bool fn = false, variadic = false;   // variadic: آخر معامل `...` يُلتقط في __VA_ARGS__
     std::vector<std::string> params;
     std::string body;
+    char open = '(';                     // قوس الاستدعاء كما عُرِّف: ( ) أو [ ] أو { }
+    char sep = ',';                      // فاصل الوسائط: ',' (الافتراضي) أو ';' إن كُتبت المعاملات مفصولة بـ ;
 };
 
 struct Val {
@@ -197,24 +200,57 @@ private:
         return o;
     }
 
-    // يقرأ قائمة وسائط ماكرو: s[k..] تبدأ بمسافات اختيارية ثم '('. يعيد false إن لم توجد '(' (اسم بلا استدعاء) أو الأقواس غير مغلقة (خطأ).
-    bool parseArgs(const std::string& s, size_t& k, int line, const std::string& name, std::vector<std::string>& args, int& nls) {
+    static char closerOf(char o) { return o == '(' ? ')' : o == '[' ? ']' : '}'; }
+    static bool isOpen(char c) { return c == '(' || c == '[' || c == '{'; }
+    static bool isClose(char c) { return c == ')' || c == ']' || c == '}'; }
+
+    // يقرأ قائمة وسائط ماكرو: s[k..] تبدأ بمسافات اختيارية ثم قوس فتح.
+    //  want: القوس المطلوب ( '(' '[' '{' ) أو 0 = أي منها؛ sep: فاصل الوسائط (',' أو ';').
+    //  الأقواس المتداخلة من الأنواع الثلاثة تُحمي الفواصل بداخلها، ويجب أن تتطابق (خلط ")" و"]" و"}" خطأ).
+    //  يعيد false إن لم يوجد القوس المطلوب (اسم بلا استدعاء) أو الأقواس غير مغلقة/غير متطابقة (خطأ).
+    bool parseArgs(const std::string& s, size_t& k, int line, const std::string& name, std::vector<std::string>& args, int& nls,
+                   char want = 0, char sep = ',') {
         nls = 0;
         while (k < s.size() && (s[k] == ' ' || s[k] == '\t' || s[k] == '\n' || s[k] == '\r')) { if (s[k] == '\n') nls++; k++; }
-        if (k >= s.size() || s[k] != '(') return false;
+        if (k >= s.size() || !isOpen(s[k]) || (want && s[k] != want)) return false;
+        const char open0 = s[k];
         k++;
-        std::string cur; int depth = 0; bool closed = false;
+        std::string cur; std::vector<char> st; bool closed = false;
         while (k < s.size()) {
             char c = s[k];
             if (c == '"' || c == '`') { size_t e = skipString(s, k); for (size_t q = k; q < e; q++) if (s[q] == '\n') nls++; cur += s.substr(k, e - k); k = e; continue; }
             if (c == '\n') nls++;
-            if (c == '(' || c == '[' || c == '{') depth++;
-            if (c == ')' || c == ']' || c == '}') { if (depth == 0 && c == ')') { closed = true; k++; break; } depth--; }
-            if (c == ',' && depth == 0) { args.push_back(cur); cur.clear(); k++; continue; }
+            if (isOpen(c)) st.push_back(closerOf(c));
+            else if (isClose(c)) {
+                if (st.empty()) {
+                    if (c == closerOf(open0)) { closed = true; k++; break; }
+                    err(line, std::string("mismatched `") + c + "` in argument list of macro `" + name + "` (expected `" + closerOf(open0) + "`)");
+                    return false;
+                }
+                if (st.back() != c) { err(line, std::string("mismatched `") + c + "` in argument list of macro `" + name + "` (expected `" + st.back() + "`)"); return false; }
+                st.pop_back();
+            }
+            if (c == sep && st.empty()) { args.push_back(cur); cur.clear(); k++; continue; }
             cur += c; k++;
         }
         if (!closed) { err(line, "unterminated argument list for macro `" + name + "`"); return false; }
         if (!(args.empty() && trim(cur).empty())) args.push_back(cur);
+        return true;
+    }
+
+    // يحلّل قائمة معاملات (ماكرو/قالب): الفاصل ';' إن وُجد في القائمة وإلا ','. آخر معامل `...` = متغيّر الوسائط.
+    bool parseParams(const std::string& pl, Macro& m, int line, const std::string& what) {
+        m.sep = pl.find(';') != std::string::npos ? ';' : ',';
+        std::string cur;
+        for (size_t k = 0; k <= pl.size(); k++) {
+            if (k == pl.size() || pl[k] == m.sep) {
+                cur = trim(cur);
+                if (cur == "...") { if (k != pl.size()) { err(line, "`...` must be the last " + what + " parameter"); return false; } m.variadic = true; m.params.push_back("__VA_ARGS__"); }
+                else if (!cur.empty()) m.params.push_back(cur);
+                else if (k < pl.size()) { err(line, "empty " + what + " parameter"); return false; }
+                cur.clear();
+            } else cur += pl[k];
+        }
         return true;
     }
 
@@ -279,7 +315,7 @@ private:
         if (!m.fn) { out = expandString(m.body, h2, line); i = j; return true; }
         size_t k = j; int nls = 0;
         std::vector<std::string> args;
-        if (!parseArgs(s, k, line, name, args, nls)) return false;
+        if (!parseArgs(s, k, line, name, args, nls, m.open, m.sep)) return false;
         if (!applyMacro(m, name, args, hide, h2, line, out)) return false;
         i = k; nl = nls; return true;
     }
@@ -617,20 +653,11 @@ private:
             if (name == "defined" || name == "__LINE__" || name == "__FILE__") { err(line, "cannot redefine `" + name + "`"); return; }
             Macro m;
             size_t b = i;
-            if (i < rest.size() && rest[i] == '(') {
-                m.fn = true; size_t e = rest.find(')', i);
-                if (e == std::string::npos) { err(line, "RIN___define " + name + ": missing ')' in parameter list"); return; }
-                std::string pl = rest.substr(i + 1, e - i - 1); std::string cur;
-                for (size_t k = 0; k <= pl.size(); k++) {
-                    if (k == pl.size() || pl[k] == ',') {
-                        cur = trim(cur);
-                        if (cur == "...") { if (k != pl.size()) { err(line, "`...` must be the last macro parameter"); return; } m.variadic = true; m.params.push_back("__VA_ARGS__"); }
-                        else if (!cur.empty()) m.params.push_back(cur);
-                        else if (k < pl.size()) { err(line, "empty macro parameter"); return; }
-                        cur.clear();
-                    }
-                    else cur += pl[k];
-                }
+            if (i < rest.size() && isOpen(rest[i])) {   // ( ) أو [ ] أو { } ملاصق للاسم = ماكرو بوسائط
+                m.fn = true; m.open = rest[i]; const char cl = closerOf(m.open);
+                size_t e = rest.find(cl, i);
+                if (e == std::string::npos) { err(line, "RIN___define " + name + ": missing '" + std::string(1, cl) + "' in parameter list"); return; }
+                if (!parseParams(rest.substr(i + 1, e - i - 1), m, line, "macro")) return;
                 b = e + 1;
             }
             std::string body = trim(rest.substr(b));
@@ -642,7 +669,7 @@ private:
             }
             m.body = body;
             auto old = macros.find(name);
-            if (old != macros.end() && (old->second.body != m.body || old->second.fn != m.fn)) warn(line, "`" + name + "` redefined");
+            if (old != macros.end() && (old->second.body != m.body || old->second.fn != m.fn || old->second.open != m.open || old->second.sep != m.sep)) warn(line, "`" + name + "` redefined");
             macros[name] = m; return;
         }
         if (d == "make") { makeContainer(rest, line, out, false); return; }
@@ -666,19 +693,11 @@ private:
         if (name.empty() || !idStart((unsigned char)name[0])) { err(line, "RIN___container needs a template name"); return; }
         Macro m; m.fn = true;
         size_t b = i;
-        if (i < header.size() && header[i] == '(') {
-            size_t e = header.find(')', i);
-            if (e == std::string::npos) { err(line, "RIN___container " + name + ": missing ')' in parameter list"); return; }
-            std::string pl = header.substr(i + 1, e - i - 1), cur;
-            for (size_t k = 0; k <= pl.size(); k++) {
-                if (k == pl.size() || pl[k] == ',') {
-                    cur = trim(cur);
-                    if (cur == "...") { if (k != pl.size()) { err(line, "`...` must be the last template parameter"); return; } m.variadic = true; m.params.push_back("__VA_ARGS__"); }
-                    else if (!cur.empty()) m.params.push_back(cur);
-                    else if (k < pl.size()) { err(line, "empty template parameter"); return; }
-                    cur.clear();
-                } else cur += pl[k];
-            }
+        if (i < header.size() && isOpen(header[i])) {
+            m.open = header[i]; const char cl = closerOf(m.open);
+            size_t e = header.find(cl, i);
+            if (e == std::string::npos) { err(line, "RIN___container " + name + ": missing '" + std::string(1, cl) + "' in parameter list"); return; }
+            if (!parseParams(header.substr(i + 1, e - i - 1), m, line, "template")) return;
             b = e + 1;
         }
         if (!trim(header.substr(b)).empty()) { err(line, "unexpected text after RIN___container header"); return; }
@@ -699,8 +718,9 @@ private:
         const Macro& m = it->second;
         std::vector<std::string> args; size_t k = i; int nls = 0;
         std::string tail;
-        if (k < rest.size() && (rest[k] == '(' )) {
-            if (!parseArgs(rest, k, line, tname, args, nls)) return;
+        if (k < rest.size() && isOpen(rest[k])) {
+            if (rest[k] != m.open) { err(line, "template `" + tname + "` must be invoked with `" + std::string(1, m.open) + closerOf(m.open) + "`"); return; }
+            if (!parseArgs(rest, k, line, tname, args, nls, m.open, m.sep)) return;
             tail = trim(rest.substr(k));
         } else tail = trim(rest.substr(k));
         if (m.variadic) {
