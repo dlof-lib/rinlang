@@ -463,4 +463,21 @@ object RinEngine {
     private external fun indsinSessionResizeNative(handle: Long, width: Int, viewportHeight: Int)
     private external fun indsinSessionExportPngNative(handle: Long, path: String): Boolean
     private external fun indsinSessionFreeNative(handle: Long)
+
+    // -------------------------------------------------------------------------
+    // RinMIR — التمثيل الوسيط المتوسط (docs/mir.md)
+    // -------------------------------------------------------------------------
+    /**
+     * يبني التمثيل الوسيط (RinMIR) لمصدر Rin ويُعيده كنص قابل للقراءة.
+     * عند الفشل تُعاد رسالة تبدأ بـ `ERROR:`.
+     * @param optimize طيّ الثوابت وحذف النقل الميت (افتراضي true)
+     */
+    fun dumpMir(source: String, optimize: Boolean = true): String =
+        safeNative({ "ERROR: " + (it.message ?: it.toString()) }) {
+            dumpMirNative(source, optimize)
+        }
+
+    private external fun dumpMirNative(source: String, optimize: Boolean): String
+
+
 }
