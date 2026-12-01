@@ -1,0 +1,9 @@
+📦 @import: تم استيراد "lib/gamekit.og.rin" (مكتبة مدمجة)
+📥 @import: تم استيراد "examples/games/snake_logic.rin" (من القرص)
+eat: score=1 len=4 eaten=1 scene=play
+move: len=4 head=[16, 9]
+wall: scene=over best=1
+wrap: scene=play head=[0, 3]
+self: scene=over
+reverse queue=0
+queue=["up"]
