@@ -1,0 +1,40 @@
+class Animal {
+  let name = "";
+  private let secret = 42;
+  static let count = 0;
+  fun init(n) { self.name = n; Animal.count = Animal.count + 1; }
+  fun speak() { return self.name + " makes a sound"; }
+  fun peek() { return self.secret; }
+  fun __str__() { return "Animal(" + self.name + ")"; }
+}
+class Dog extends Animal {
+  fun speak() { return super.speak() + " (woof)"; }
+}
+struct Pt { let x = 1; let y = 2; }
+class Vec {
+  let x = 0; let y = 0;
+  fun init(a, b) { self.x = a; self.y = b; }
+  fun __add__(o) { return Vec(self.x + o.x, self.y + o.y); }
+  fun __eq__(o) { return self.x == o.x and self.y == o.y; }
+}
+fun mk(n) { return Dog(n); }
+fun bump(p) { p.x = p.x + 100; return p.x; }
+fun sumv(n) { let a = Vec(0, 0); for (let i = 0; i < n; i = i + 1) { a = a + Vec(i, 1); } return a; }
+fun arr(n) { let r = []; for (let i = 0; i < n; i = i + 1) { push(r, Dog("d" + i)); } let t = ""; for (let j = 0; j < len(r); j = j + 1) { t = t + r[j].speak() + ";"; } return t; }
+fun priv(a) { return a.secret; }
+fun structs() { let p = Pt(); let q = p; q.x = 50; let r = bump(p); return [p.x, q.x, r]; }
+fun mapo() { let m = {"k": 1}; m.z = 5; m.k = m.k + 1; return m; }
+fun nomember(a) { return a.nothing; }
+fun badcall(a) { return a.nothing(); }
+fun strf(a) { return "" + a; }
+print mk("rex").speak(), arr(3), sumv(4).x, sumv(4) == Vec(6, 4), Animal.count;
+print structs(), mapo(), strf(mk("q")), mk("p").peek();
+try { print priv(mk("z")); } catch (e) { print "ERR", e["message"]; }
+try { print nomember(mk("z")); } catch (e) { print "ERR", e["message"]; }
+try { print badcall(mk("z")); } catch (e) { print "ERR", e["message"]; }
+try { print nomember(5); } catch (e) { print "ERR", e["message"]; }
+let g = Dog("glob");
+fun useG() { g.name = g.name + "!"; return g.speak(); }
+print useG(), useG(), g.name;
+for (let i = 0; i < 3; i = i + 1) { g.name = "n" + i; }
+print g.name, Animal.count;
