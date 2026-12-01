@@ -63,10 +63,10 @@ struct Operand {
     bool       boolean = false;// لـ ConstBool
     MirType    type  = MirType::Any;
 
-    static Operand temp(int32_t id, MirType ty = MirType::Any) {
+    static Operand makeTemp(int32_t id, MirType ty = MirType::Any) {
         Operand o; o.kind = OpKind::Temp; o.temp = id; o.type = ty; return o;
     }
-    static Operand name(std::string n, MirType ty = MirType::Any) {
+    static Operand makeName(std::string n, MirType ty = MirType::Any) {
         Operand o; o.kind = OpKind::Name; o.name = std::move(n); o.type = ty; return o;
     }
     static Operand cnum(double v) {
@@ -128,11 +128,17 @@ enum class MirOp : uint16_t {
     RetVoid,
 
     // تفويض للعبارات التصريحية الكبيرة (مرجع AST)
-    ExecStmt,       // تنفيذ عبارة AST كما هي (container/view/…)
+    ExecStmt,       // تنفيذ عبارة AST كما هي (view/route/… غير المغطاة)
+
+    // حاويات (containers) — تمثيل هيكلي أوضح من ExecStmt العام
+    ContainerBegin, // str_arg=name؛ extra[0]=kind نصاً إن وُجد
+    ContainerEnd,   // نهاية جسم الحاوية
+    ContainerBody,  // علامة منطقية (اختياري) لبداية الجسم
+    NsCall,         // نداء مساحة أسماء: str_arg="container.fn" أو "Name.fn"
 
     // علامات / تصحيح
-    Label,          // وسم داخل الكتلة (نادراً — الكتل نفسها هي الوسوم)
-    Comment,        // ملاحظة للمفكّك فقط
+    Label,
+    Comment,
 
     kCount
 };
@@ -245,21 +251,46 @@ Unit buildFromAst(const std::vector<StmtPtr>& statements,
 void dump(const Unit& unit, std::ostream& out);
 void dump(const Function& fn, std::ostream& out);
 
-// تحسينات اختيارية (تنفيذها في rin_mir_opt.cpp)
+// ---------------------------------------------------------------------------
+// تحسينات RinMIR — تنفيذها في rin_mir_opt.cpp (حزمة M1 كاملة)
+// ---------------------------------------------------------------------------
+struct OptStats {
+    int functions = 0;
+    int blocks = 0;
+    int instructions = 0;
+    int temps = 0;
+    int consts = 0;
+    int moves = 0;
+    int jumps = 0;
+    int sideEffects = 0;
+};
+
 namespace opt {
     void foldConstants(Unit& unit);
+    void algebraicSimplify(Unit& unit);
+    void copyPropagation(Unit& unit);
+    void loadStoreForward(Unit& unit);
     void removeDeadMoves(Unit& unit);
+    void removeDeadCode(Unit& unit);
+    void simplifyJumps(Unit& unit);
+    OptStats analyze(const Unit& unit);
+    /** حزمة M1 الكاملة بالترتيب الآمن. */
+    void runAll(Unit& unit);
 }
-
 
 // ---------------------------------------------------------------------------
 // واجهة عالية المستوى لـ RinStudio / CLI
 // ---------------------------------------------------------------------------
-// تُحلّل المصدر وتبني MIR وتُعيد نص التمثيل الوسيط (أو رسالة خطأ مسبوقة بـ "ERROR: ").
-// opt=true يفعّل طيّ الثوابت وحذف الـ move الميت.
+// تُحلّل المصدر وتبني MIR. عند optimize=true تُشغَّل حزمة M1.
+// عند الفشل تُعاد رسالة تبدأ بـ "ERROR: ".
 std::string dumpMirFromSource(const std::string& source,
                               const std::string& source_name = "<source>",
                               bool optimize = true);
+
+/** مثل dumpMirFromSource مع إرفاق ملخص إحصائي في نهاية النص. */
+std::string dumpMirFromSourceWithStats(const std::string& source,
+                                       const std::string& source_name = "<source>",
+                                       bool optimize = true);
 
 } // namespace mir
 } // namespace rin
