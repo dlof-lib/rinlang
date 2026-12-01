@@ -1,0 +1,11 @@
+// لعبة الدودة (Snake) — لعب حيّ في الطرفية:   rin run examples/games/snake.rin
+// التحكم: الأسهم أو WASD · P إيقاف مؤقت · Q خروج · 1/2 اختيار الوضع (جدران/التفاف) في القائمة
+// المنطق والرسم في snake_logic.rin (يُختبَر بلا طرفية: tests/games/snake_headless.rin)
+@import "./snake_logic.rin";
+
+if (!game.isTTY()) {
+    print "snake.rin needs an interactive terminal. Run:  rin run examples/games/snake.rin";
+} else {
+    let final = gameRun({"state": newState(), "update": update, "draw": draw, "fps": 60, "title": "Rin Snake"});
+    print `Thanks for playing! Best score: ${final["best"]}`;
+}
