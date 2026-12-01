@@ -16,7 +16,7 @@ GROUPS = [
  ("بيئة التشغيل", "runtime standard-library errors ERROR_SYSTEM storage http env terminal vm rinflow MAKE_UNIT MAKE_MEDIA TIME native-additions"),
  ("الحاويات وقواعد البيانات", "container_advanced container_pro container_sql cross-file-containers"),
  ("الحزم والتكامل", "api android packages-and-interop rinpak-format html-projects project-og-urin CONTENT_PACKS previewkit"),
- ("المكتبات المتخصصة", "rinml STATS STATS_ADV LINALG PLOT ALGO NUMBER boat passkit passkit-crypto-db hash-family image-draw image-terminal"),
+ ("المكتبات المتخصصة", "rinml STATS STATS_ADV LINALG PLOT ALGO NUMBER NUMBER_PLUS boat passkit passkit-crypto-db hash-family image-draw image-terminal"),
  ("المشروع", "CONTRIBUTING CODE_OF_CONDUCT SECURITY SUPPORT TRADEMARKS THIRD_PARTY_NOTICES"),
 ]
 ROOTMD = {"indsin": ROOT/"indsin.md", **{n: ROOT/f"{n}.md" for n in
