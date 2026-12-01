@@ -6,3 +6,5 @@
 - أرقام الأسطر محفوظة؛ التضمين يُسطَّح في سطر التوجيه. انظر docs/PREPROCESSOR.md.
 
 - حاويات: `RIN___container T(p)`/`RIN___endcontainer` قالب، `RIN___make T(args) as Name [kind=K]` يولّد `@container`، `RIN___with T(args)` يدرج الجسم؛ مدمجات `__CONTAINER__ __CONTAINER_KIND__ __CONTAINER_DEPTH__`. ماكروات متغيّرة الوسائط و`__CAT/__STR`.
+
+- أقواس الاستدعاء: ماكروات وقوالب حاويات بـ `()` أو `[]` أو `{}` (تطابق صارم للأقواس المتداخلة)، والفاصل `;` عند كتابة المعاملات مفصولة به (`MAX2(a; b)`). اختبارات: `preproc_brackets*`.
