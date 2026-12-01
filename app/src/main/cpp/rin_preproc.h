@@ -4,24 +4,25 @@
 //  مرحلة نصّ→نصّ تعمل قبل التحليل اللغوي (Lexer). ترويسة واحدة (header-only) بلا أي اعتماد على
 //  بقية المحرّك، فيستعملها المفسّر (CLI/RinStudio) و rinc بنفس الدلالات حرفياً.
 //
-//  التوجيهات تبدأ بـ `##` في أول السطر (يسبقها فراغ اختياري). لا تعارض مع Rin: `#` متبوعة بحرف هي
-//  عائلة #do/#done/#sed ...، أما `##` فكانت خطأ E0011 أصلاً.
+//  التوجيهات تبدأ بـ `RIN___` في أول السطر (يسبقها فراغ اختياري) ثم اسم التوجيه مباشرة (RIN___define ...).
+//  لا تعارض مع Rin: `#` عائلة كلمات #do/#done/#sed...، و`RIN___` بادئة محجوزة لا يستعملها كود عادي.
 //
-//      ##define NAME            ##define NAME قيمة            ##define SQR(x) ((x) * (x))
-//      ##undef NAME
-//      ##ifdef NAME   ##ifndef NAME   ##if EXPR   ##elif EXPR   ##else   ##endif
-//      ##include "ملف.rin"       ##include <اسم>   (يبحث في مجلدات -I)
-//      ##pragma once            ##error نص          ##warning نص
+//      RIN___define NAME            RIN___define NAME قيمة            RIN___define SQR(x) ((x) * (x))
+//      RIN___undef NAME
+//      RIN___ifdef NAME   RIN___ifndef NAME   RIN___if EXPR   RIN___elif EXPR   RIN___else   RIN___endif
+//      RIN___include "ملف.rin"       RIN___include <اسم>   (يبحث في مجلدات -I)
+//      RIN___pragma once            RIN___error نص          RIN___warning نص
 //
 //  EXPR: أعداد، نصوص "..."، defined(X)، ! && || == != < <= > >= + - * / % ( )، true/false؛
 //        الماكروات تُوسَّع أولاً؛ المعرَّف غير المعرَّف = 0.
-//  ماكروات مدمجة: __LINE__  __FILE__  __OS__  __RIN_PP__
+//  ماكروات مدمجة: __LINE__  __FILE__  __OS__  __RIN_PP__  __CONTAINER__  __CONTAINER_KIND__  __CONTAINER_DEPTH__
+//  حاويات (انظر docs/PREPROCESSOR.md): RIN___container T(p) ... RIN___endcontainer ثم RIN___make T(args) as Name [kind=K] أو RIN___with T(args)
 //
 //  الضمانات:
 //   • أرقام الأسطر محفوظة: كل توجيه/منطقة متجاوَزة تُستبدل بأسطر فارغة بالعدد نفسه، واستدعاء ماكرو
 //     متعدد الأسطر يُتبَع بأسطر فارغة. لذلك تبقى رسائل الأخطاء (سطر N) صحيحة لملفك الرئيسي.
-//   • ##include يُسطَّح في سطر التوجيه نفسه (تُحذف تعليقات الملف المضمَّن وتتحوّل أسطره إلى مسافات) فلا
-//     يزحزح أرقام أسطر الملف الرئيسي؛ الأخطاء داخل الملف المضمَّن تُنسب لسطر ##include.
+//   • RIN___include يُسطَّح في سطر التوجيه نفسه (تُحذف تعليقات الملف المضمَّن وتتحوّل أسطره إلى مسافات) فلا
+//     يزحزح أرقام أسطر الملف الرئيسي؛ الأخطاء داخل الملف المضمَّن تُنسب لسطر RIN___include.
 //     (إن احتوى الملف المضمَّن نصاً متعدد الأسطر يُحفَظ كما هو مع تحذير بالإزاحة.)
 //   • لا توسيع داخل النصوص ولا نصّ القوالب ولا التعليقات ولا بعد `#` أو `.` (فـ `#done` و `obj.NAME` لا تُمَسّ)،
 //     لكن التعابير داخل `${ ... }` شيفرة عادية فتُوسَّع.
@@ -66,13 +67,13 @@ struct Result {
     std::vector<std::string> includes;               // الملفات المضمَّنة فعلياً بالترتيب
 };
 
-// فحص رخيص: هل في المصدر سطر توجيه `##`؟ (يتجاهل ما داخل النصوص المتعددة الأسطر تقريبياً — الفحص الدقيق في process)
+// فحص رخيص: هل في المصدر سطر توجيه `RIN___`؟ (يتجاهل ما داخل النصوص المتعددة الأسطر تقريبياً — الفحص الدقيق في process)
 inline bool needsPreprocess(const std::string& s) {
     size_t i = 0;
     while (i < s.size()) {
         size_t j = i;
         while (j < s.size() && (s[j] == ' ' || s[j] == '\t' || s[j] == '\r')) j++;
-        if (j + 1 < s.size() && s[j] == '#' && s[j + 1] == '#') return true;
+        if (s.compare(j, 6, "RIN___") == 0) return true;
         size_t nl = s.find('\n', j);
         if (nl == std::string::npos) break;
         i = nl + 1;
@@ -130,6 +131,8 @@ public:
 private:
     const Options& opt;
     std::unordered_map<std::string, Macro> macros;
+    std::unordered_map<std::string, Macro> templates;   // قوالب RIN___container (جسم + معاملات)
+    std::vector<std::pair<std::string, std::string>> cstack;   // حاويات @container=Name المفتوحة (اسم، نوع)
     std::vector<Message> msgs;
     std::vector<std::string> included;
     std::set<std::string> once;
@@ -215,36 +218,8 @@ private:
         return true;
     }
 
-    // ---- توسيع ماكرو عند s[i] (بداية معرّف) ----
-    // يعيد true إن وُسِّع: out = النص، i بعد الاستدعاء، nl = عدد الأسطر المستهلكة داخل الاستدعاء.
-    bool tryExpand(const std::string& s, size_t& i, std::set<std::string>& hide, int line, std::string& out, int& nl) {
-        size_t j = i;
-        while (j < s.size() && idChar((unsigned char)s[j])) j++;
-        const std::string name = s.substr(i, j - i);
-        if (name == "__LINE__") { out = std::to_string(line); i = j; return true; }
-        if (name == "__FILE__") { out = quote(curFile); i = j; return true; }
-        if (name == "__STR" || name == "__CAT") {   // بدائل stringify (#) ولصق الرموز (##) بلا صياغة خاصة
-            size_t k = j; int nls0 = 0; std::vector<std::string> a;
-            if (!parseArgs(s, k, line, name, a, nls0)) return false;
-            if (name == "__STR") {
-                if (a.size() != 1) { err(line, "__STR expects exactly 1 argument"); return false; }
-                out = quote(collapseNewlines(trim(a[0])));
-            } else {
-                if (a.size() != 2) { err(line, "__CAT expects exactly 2 arguments"); return false; }
-                out = expandString(trim(a[0]), hide, line) + expandString(trim(a[1]), hide, line);
-                std::set<std::string> h3 = hide; out = expandString(out, h3, line);
-            }
-            i = k; nl = nls0; return true;
-        }
-        auto it = macros.find(name);
-        if (it == macros.end() || hide.count(name)) return false;
-        if ((budget -= 1) < 0) { err(line, "macro expansion limit exceeded"); return false; }
-        const Macro m = it->second;
-        std::set<std::string> h2 = hide; h2.insert(name);
-        if (!m.fn) { out = expandString(m.body, h2, line); i = j; return true; }
-        size_t k = j; int nls = 0;
-        std::vector<std::string> args;
-        if (!parseArgs(s, k, line, name, args, nls)) return false;
+    // يطبّق ماكرو دالّياً على وسائط جاهزة (يتحقق من العدد، يوسّع الوسائط، يستبدل المعاملات، يعيد توسيع الناتج).
+    bool applyMacro(const Macro& m, const std::string& name, std::vector<std::string> args, std::set<std::string>& hide, std::set<std::string>& h2, int line, std::string& out) {
         if (m.variadic) {
             const size_t fixed = m.params.size() - 1;   // آخر معامل هو "..."
             if (args.size() < fixed) { err(line, "macro `" + name + "` expects at least " + std::to_string(fixed) + " argument(s), got " + std::to_string(args.size())); return false; }
@@ -269,6 +244,43 @@ private:
             body += b[p++];
         }
         out = expandString(body, h2, line);
+        return true;
+    }
+
+    // ---- توسيع ماكرو عند s[i] (بداية معرّف) ----
+    // يعيد true إن وُسِّع: out = النص، i بعد الاستدعاء، nl = عدد الأسطر المستهلكة داخل الاستدعاء.
+    bool tryExpand(const std::string& s, size_t& i, std::set<std::string>& hide, int line, std::string& out, int& nl) {
+        size_t j = i;
+        while (j < s.size() && idChar((unsigned char)s[j])) j++;
+        const std::string name = s.substr(i, j - i);
+        if (name == "__LINE__") { out = std::to_string(line); i = j; return true; }
+        if (name == "__FILE__") { out = quote(curFile); i = j; return true; }
+        if (name == "__CONTAINER__") { out = quote(cstack.empty() ? std::string() : cstack.back().first); i = j; return true; }
+        if (name == "__CONTAINER_KIND__") { out = quote(cstack.empty() ? std::string() : cstack.back().second); i = j; return true; }
+        if (name == "__CONTAINER_DEPTH__") { out = std::to_string(cstack.size()); i = j; return true; }
+        if (name == "__STR" || name == "__CAT") {   // بدائل stringify (#) ولصق الرموز (RIN___) بلا صياغة خاصة
+            size_t k = j; int nls0 = 0; std::vector<std::string> a;
+            if (!parseArgs(s, k, line, name, a, nls0)) return false;
+            if (name == "__STR") {
+                if (a.size() != 1) { err(line, "__STR expects exactly 1 argument"); return false; }
+                out = quote(collapseNewlines(trim(a[0])));
+            } else {
+                if (a.size() != 2) { err(line, "__CAT expects exactly 2 arguments"); return false; }
+                out = expandString(trim(a[0]), hide, line) + expandString(trim(a[1]), hide, line);
+                std::set<std::string> h3 = hide; out = expandString(out, h3, line);
+            }
+            i = k; nl = nls0; return true;
+        }
+        auto it = macros.find(name);
+        if (it == macros.end() || hide.count(name)) return false;
+        if ((budget -= 1) < 0) { err(line, "macro expansion limit exceeded"); return false; }
+        const Macro m = it->second;
+        std::set<std::string> h2 = hide; h2.insert(name);
+        if (!m.fn) { out = expandString(m.body, h2, line); i = j; return true; }
+        size_t k = j; int nls = 0;
+        std::vector<std::string> args;
+        if (!parseArgs(s, k, line, name, args, nls)) return false;
+        if (!applyMacro(m, name, args, hide, h2, line, out)) return false;
         i = k; nl = nls; return true;
     }
 
@@ -299,7 +311,7 @@ private:
     }
     std::string expand(const std::string& s, int line) { std::set<std::string> h; return expandString(s, h, line); }
 
-    // ---- تعبيرات ##if ----
+    // ---- تعبيرات RIN___if ----
     struct Tok { enum K { Num, Str, Op, End } k = End; double n = 0; std::string s; };
     std::vector<Tok> toks; size_t tp = 0; bool exprErr = false; std::string exprMsg;
 
@@ -410,7 +422,7 @@ private:
         lex(t);
         Val v = binary(0);
         if (!exprErr && cur().k != Tok::End) { exprErr = true; exprMsg = "trailing tokens in expression"; }
-        if (exprErr) { err(line, "bad ##if expression: " + exprMsg); return false; }
+        if (exprErr) { err(line, "bad RIN___if expression: " + exprMsg); return false; }
         return v.truthy();
     }
 
@@ -461,9 +473,9 @@ private:
             char c = src[i];
             if (lineStart && st.empty()) {
                 size_t j = i; while (j < n && (src[j] == ' ' || src[j] == '\t' || src[j] == '\r')) j++;
-                if (j + 1 < n && src[j] == '#' && src[j + 1] == '#') {
+                if (src.compare(j, 6, "RIN___") == 0) {
                     // سطر توجيه (مع دعم متابعة السطر بـ \ في آخره)
-                    std::string text; int consumed = 1; size_t k = j + 2;
+                    std::string text; int consumed = 1; size_t k = j + 6;
                     while (k < n) {
                         if (src[k] == '\n') break;
                         if (src[k] == '\\' && k + 1 < n && (src[k + 1] == '\n' || (src[k + 1] == '\r' && k + 2 < n && src[k + 2] == '\n'))) {
@@ -473,6 +485,30 @@ private:
                     }
                     const int dline = line;
                     i = (k < n) ? k + 1 : n;
+                    {   // RIN___container NAME(params) ... RIN___endcontainer : قالب حاوية — يُلتقط جسمه خاماً حتى RIN___endcontainer
+                        std::string t0 = trim(text);
+                        size_t pw = 0; while (pw < t0.size() && idChar((unsigned char)t0[pw])) pw++;
+                        if (t0.substr(0, pw) == "container" && active()) {
+                            std::string body; bool closed = false; int taken = 0;
+                            while (i < n) {
+                                size_t e = src.find('\n', i); if (e == std::string::npos) e = n;
+                                std::string ln = src.substr(i, e - i);
+                                i = (e < n) ? e + 1 : n; taken++;
+                                std::string tl = trim(ln);
+                                if (tl.compare(0, 6, "RIN___") == 0) {
+                                    std::string dn = trim(tl.substr(6));
+                                    if (dn.compare(0, 12, "endcontainer") == 0) { closed = true; break; }
+                                    err(dline + taken, "directives are not allowed inside a RIN___container template (found `" + tl + "`)");
+                                }
+                                body += ln; body += '\n';
+                            }
+                            if (!closed) err(dline, "RIN___container without RIN___endcontainer");
+                            defineTemplate(trim(t0.substr(pw)), body, dline);
+                            out.append((size_t)(consumed + taken), '\n');
+                            line += consumed + taken; lineStart = true;
+                            continue;
+                        }
+                    }
                     directive(trim(text), dline, conds, out, depth);
                     out.append((size_t)consumed, '\n');
                     line += consumed; lineStart = true;
@@ -496,6 +532,18 @@ private:
                     else if (sdepth.back() == 0) { st.pop_back(); sdepth.pop_back(); } else sdepth.back()--;
                     out += c; i++; continue;
                 }
+                if (c == '@' && src.compare(i + 1, 9, "container") == 0 && !(i > 0 && idChar((unsigned char)src[i - 1]))) {   // @container[.kind]=Name
+                    size_t q = i + 10; std::string kind;
+                    if (q < n && src[q] == '.') { size_t r = ++q; while (r < n && idChar((unsigned char)src[r])) r++; kind = src.substr(q, r - q); q = r; }
+                    while (q < n && (src[q] == ' ' || src[q] == '\t')) q++;
+                    if (q < n && src[q] == '=') {
+                        q++; while (q < n && (src[q] == ' ' || src[q] == '\t')) q++;
+                        size_t r = q; while (r < n && idChar((unsigned char)src[r])) r++;
+                        if (r > q) cstack.push_back({src.substr(q, r - q), kind});
+                    }
+                    out += c; i++; continue;
+                }
+                if (c == '.' && src.compare(i, 14, ".end/container") == 0) { if (!cstack.empty()) cstack.pop_back(); }
                 if (c == '#' || c == '.') {
                     out += c; i++;
                     if (i < n && idStart((unsigned char)src[i])) { size_t q = i; while (q < n && idChar((unsigned char)src[q])) q++; out.append(src, i, q - i); i = q; }
@@ -522,7 +570,7 @@ private:
             }
             out += c; i++;
         }
-        if (!conds.empty()) err(conds.back().line, "unterminated ##if (missing ##endif)");
+        if (!conds.empty()) err(conds.back().line, "unterminated RIN___if (missing RIN___endif)");
         curFile = savedFile;
         return out;
     }
@@ -538,40 +586,40 @@ private:
             bool v;
             if (d == "if") v = evalCond(rest, line);
             else { std::string id = trim(rest); size_t q = 0; while (q < id.size() && idChar((unsigned char)id[q])) q++; id = id.substr(0, q);
-                   if (id.empty()) err(line, "##" + d + " needs a name");
+                   if (id.empty()) err(line, "RIN___" + d + " needs a name");
                    v = macros.count(id) != 0;
                    if (d == "ifndef") v = !v; }
             c.active = v; c.taken = v; conds.push_back(c); return;
         }
         if (d == "elif") {
-            if (conds.empty()) { err(line, "##elif without ##if"); return; }
+            if (conds.empty()) { err(line, "RIN___elif without RIN___if"); return; }
             Cond& c = conds.back();
-            if (c.sawElse) { err(line, "##elif after ##else"); return; }
+            if (c.sawElse) { err(line, "RIN___elif after RIN___else"); return; }
             if (!c.parentActive || c.taken) { c.active = false; return; }
             bool v = evalCond(rest, line); c.active = v; c.taken = v; return;
         }
         if (d == "else") {
-            if (conds.empty()) { err(line, "##else without ##if"); return; }
+            if (conds.empty()) { err(line, "RIN___else without RIN___if"); return; }
             Cond& c = conds.back();
-            if (c.sawElse) { err(line, "duplicate ##else"); return; }
+            if (c.sawElse) { err(line, "duplicate RIN___else"); return; }
             c.sawElse = true;
             c.active = c.parentActive && !c.taken; c.taken = true; return;
         }
         if (d == "endif") {
-            if (conds.empty()) { err(line, "##endif without ##if"); return; }
+            if (conds.empty()) { err(line, "RIN___endif without RIN___if"); return; }
             conds.pop_back(); return;
         }
         if (!active()) return;
         if (d == "define") {
             size_t i = 0; while (i < rest.size() && idChar((unsigned char)rest[i])) i++;
             std::string name = rest.substr(0, i);
-            if (name.empty() || !idStart((unsigned char)name[0])) { err(line, "##define needs a valid name"); return; }
+            if (name.empty() || !idStart((unsigned char)name[0])) { err(line, "RIN___define needs a valid name"); return; }
             if (name == "defined" || name == "__LINE__" || name == "__FILE__") { err(line, "cannot redefine `" + name + "`"); return; }
             Macro m;
             size_t b = i;
             if (i < rest.size() && rest[i] == '(') {
                 m.fn = true; size_t e = rest.find(')', i);
-                if (e == std::string::npos) { err(line, "##define " + name + ": missing ')' in parameter list"); return; }
+                if (e == std::string::npos) { err(line, "RIN___define " + name + ": missing ')' in parameter list"); return; }
                 std::string pl = rest.substr(i + 1, e - i - 1); std::string cur;
                 for (size_t k = 0; k <= pl.size(); k++) {
                     if (k == pl.size() || pl[k] == ',') {
@@ -597,24 +645,103 @@ private:
             if (old != macros.end() && (old->second.body != m.body || old->second.fn != m.fn)) warn(line, "`" + name + "` redefined");
             macros[name] = m; return;
         }
+        if (d == "make") { makeContainer(rest, line, out, false); return; }
+        if (d == "with") { makeContainer(rest, line, out, true); return; }
+        if (d == "endcontainer") { err(line, "RIN___endcontainer without RIN___container"); return; }
         if (d == "undef") { macros.erase(trim(rest)); return; }
-        if (d == "error") { err(line, "##error " + expand(rest, line)); return; }
-        if (d == "warning") { warn(line, "##warning " + expand(rest, line)); return; }
+        if (d == "error") { err(line, "RIN___error " + expand(rest, line)); return; }
+        if (d == "warning") { warn(line, "RIN___warning " + expand(rest, line)); return; }
         if (d == "pragma") {
             if (rest == "once") { once.insert(canon(curFile)); return; }
-            warn(line, "unknown ##pragma `" + rest + "` ignored"); return;
+            warn(line, "unknown RIN___pragma `" + rest + "` ignored"); return;
         }
         if (d == "include") { include(expand(rest, line), line, out, depth); return; }
-        err(line, "unknown directive `##" + d + "`");
+        err(line, "unknown directive `RIN___" + d + "`");
+    }
+
+    // RIN___container NAME(p1, p2 = ...) : header = "NAME(params)" ; body = نص خام متعدد الأسطر
+    void defineTemplate(const std::string& header, const std::string& body, int line) {
+        size_t i = 0; while (i < header.size() && idChar((unsigned char)header[i])) i++;
+        std::string name = header.substr(0, i);
+        if (name.empty() || !idStart((unsigned char)name[0])) { err(line, "RIN___container needs a template name"); return; }
+        Macro m; m.fn = true;
+        size_t b = i;
+        if (i < header.size() && header[i] == '(') {
+            size_t e = header.find(')', i);
+            if (e == std::string::npos) { err(line, "RIN___container " + name + ": missing ')' in parameter list"); return; }
+            std::string pl = header.substr(i + 1, e - i - 1), cur;
+            for (size_t k = 0; k <= pl.size(); k++) {
+                if (k == pl.size() || pl[k] == ',') {
+                    cur = trim(cur);
+                    if (cur == "...") { if (k != pl.size()) { err(line, "`...` must be the last template parameter"); return; } m.variadic = true; m.params.push_back("__VA_ARGS__"); }
+                    else if (!cur.empty()) m.params.push_back(cur);
+                    else if (k < pl.size()) { err(line, "empty template parameter"); return; }
+                    cur.clear();
+                } else cur += pl[k];
+            }
+            b = e + 1;
+        }
+        if (!trim(header.substr(b)).empty()) { err(line, "unexpected text after RIN___container header"); return; }
+        int kept = 0;
+        m.body = flatten(body, kept);
+        if (kept > 0) warn(line, "template `" + name + "` has multi-line strings: line numbers after its instantiation shift by " + std::to_string(kept));
+        if (templates.count(name)) warn(line, "template `" + name + "` redefined");
+        templates[name] = m;
+    }
+
+    // RIN___make T(args) as Name [kind=K]   → @container[.K]=Name <جسم القالب> .end/container[.K]
+    // RIN___with T(args)                    → جسم القالب فقط (يُدرَج داخل حاوية موجودة)
+    void makeContainer(const std::string& rest, int line, std::string& out, bool withOnly) {
+        size_t i = 0; while (i < rest.size() && idChar((unsigned char)rest[i])) i++;
+        const std::string tname = rest.substr(0, i);
+        auto it = templates.find(tname);
+        if (it == templates.end()) { err(line, std::string("RIN___") + (withOnly ? "with" : "make") + ": unknown container template `" + tname + "`"); return; }
+        const Macro& m = it->second;
+        std::vector<std::string> args; size_t k = i; int nls = 0;
+        std::string tail;
+        if (k < rest.size() && (rest[k] == '(' )) {
+            if (!parseArgs(rest, k, line, tname, args, nls)) return;
+            tail = trim(rest.substr(k));
+        } else tail = trim(rest.substr(k));
+        if (m.variadic) {
+            const size_t fixed = m.params.size() - 1;
+            if (args.size() < fixed) { err(line, "template `" + tname + "` expects at least " + std::to_string(fixed) + " argument(s)"); return; }
+            std::string va; for (size_t q = fixed; q < args.size(); q++) { if (q > fixed) va += ", "; va += trim(args[q]); }
+            args.resize(fixed); args.push_back(va);
+        } else if (args.size() != m.params.size()) {
+            err(line, "template `" + tname + "` expects " + std::to_string(m.params.size()) + " argument(s), got " + std::to_string(args.size())); return;
+        }
+        std::string name, kind;
+        if (!withOnly) {
+            if (tail.compare(0, 2, "as") != 0 || tail.size() < 3 || !(tail[2] == ' ' || tail[2] == '\t')) { err(line, "RIN___make expects: RIN___make Template(args) as Name [kind=K]"); return; }
+            tail = trim(tail.substr(2));
+            size_t q = 0; while (q < tail.size() && idChar((unsigned char)tail[q])) q++;
+            name = tail.substr(0, q);
+            if (name.empty()) { err(line, "RIN___make: missing container name after `as`"); return; }
+            std::string opt = trim(tail.substr(q));
+            if (!opt.empty()) {
+                if (opt.compare(0, 5, "kind=") != 0) { err(line, "RIN___make: unexpected `" + opt + "` (expected kind=K)"); return; }
+                kind = trim(opt.substr(5));
+            }
+        } else if (!tail.empty()) { err(line, "RIN___with: unexpected text `" + tail + "`"); return; }
+        std::set<std::string> hide, h2; hide.insert("__tpl_" + tname); h2 = hide;
+        std::string body;
+        if (!withOnly) cstack.push_back({name, kind});   // __CONTAINER__ داخل الجسم = اسم الحاوية المُنشأة
+        const bool okApply = applyMacro(m, tname, args, hide, h2, line, body);
+        if (!withOnly) cstack.pop_back();
+        if (!okApply) return;
+        if (withOnly) { out += body; return; }
+        const std::string k2 = kind.empty() ? "" : "." + kind;
+        out += "@container" + k2 + "=" + name + " " + body + " .end/container" + k2;
     }
 
     void include(const std::string& spec, int line, std::string& out, int depth) {
         if (spec.size() < 2 || !((spec.front() == '"' && spec.back() == '"') || (spec.front() == '<' && spec.back() == '>'))) {
-            err(line, "##include expects \"file\" or <file>"); return;
+            err(line, "RIN___include expects \"file\" or <file>"); return;
         }
         const bool angle = spec.front() == '<';
         const std::string rel = spec.substr(1, spec.size() - 2);
-        if (depth + 1 > opt.maxIncludeDepth) { err(line, "##include nested too deeply"); return; }
+        if (depth + 1 > opt.maxIncludeDepth) { err(line, "RIN___include nested too deeply"); return; }
         std::vector<std::string> cands;
         if (!angle) cands.push_back(canon(dirOf(curFile) + rel));
         for (auto& d : opt.includeDirs) cands.push_back(canon((d.empty() || d.back() == '/' ? d : d + "/") + rel));
@@ -623,7 +750,7 @@ private:
         for (auto& c : cands) if (readAny(c, text)) { found = c; break; }
         if (found.empty()) { err(line, "cannot open include file `" + rel + "`"); return; }
         if (once.count(found)) return;
-        for (auto& s : stack) if (s == found) { err(line, "recursive ##include of `" + rel + "`"); return; }
+        for (auto& s : stack) if (s == found) { err(line, "recursive RIN___include of `" + rel + "`"); return; }
         stack.push_back(found);
         included.push_back(found);
         std::string sub = file(text, found, depth + 1);
@@ -631,7 +758,7 @@ private:
         int kept = 0;
         std::string flat = flatten(sub, kept);
         out += flat;
-        if (kept > 0) warn(line, "included file `" + rel + "` has multi-line strings: line numbers after this ##include shift by " + std::to_string(kept));
+        if (kept > 0) warn(line, "included file `" + rel + "` has multi-line strings: line numbers after this RIN___include shift by " + std::to_string(kept));
         // (المحافظة على أرقام الأسطر: الأسطر المحفوظة تُضاف إلى out كأسطر فعلية؛ المستدعي يضيف سطر التوجيه نفسه)
     }
 };
