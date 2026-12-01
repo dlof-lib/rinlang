@@ -1,0 +1,167 @@
+// ============================================================================
+//  mod.make — نواة إدارة المولّدات
+//  دوال نقية لوصف مشاريع وملفات ومجلدات ثم توليدها على القرص.
+//  الاستخدام: @import "mod.make" أو تضمين هذا الملف عبر مسار المكتبة.
+// ============================================================================
+
+// ---- حالة المولّد (تراكمية داخل جلسة واحدة) ---------------------------------
+let __mm_plan = {
+    "root": ".",
+    "files": [],      // {path, content, mode?}
+    "dirs": [],       // مسارات مجلدات
+    "meta": {},       // اسم، إصدار، وصف
+    "log": []
+};
+
+fun mm_reset(root) {
+    __mm_plan = {
+        "root": (root == nil ? "." : root),
+        "files": [],
+        "dirs": [],
+        "meta": {},
+        "log": []
+    };
+    return __mm_plan;
+}
+
+fun mm_meta(name, version, description) {
+    __mm_plan["meta"] = {
+        "name": name,
+        "version": (version == nil ? "0.1.0" : version),
+        "description": (description == nil ? "" : description)
+    };
+    return __mm_plan["meta"];
+}
+
+fun mm_log(msg) {
+    push(__mm_plan["log"], msg);
+    return msg;
+}
+
+// ---- وصف مجلد / ملف ------------------------------------------------------
+fun mm_dir(path) {
+    if (path == nil || path == "") { return {"error": "mm_dir: path فارغ"}; }
+    push(__mm_plan["dirs"], path);
+    mm_log("dir  " + path);
+    return path;
+}
+
+fun mm_file(path, content, mode) {
+    if (path == nil || path == "") { return {"error": "mm_file: path فارغ"}; }
+    let c = (content == nil ? "" : content);
+    // تطبيع أسطر
+    if (typeof(c) != "string") { c = toString(c); }
+    let entry = {"path": path, "content": c};
+    if (mode != nil) { entry["mode"] = mode; }
+    push(__mm_plan["files"], entry);
+    mm_log("file " + path + " (" + len(c) + " bytes)");
+    return entry;
+}
+
+// ملف تنفيذي بإطار shebang rin
+fun mm_script(path, body, shebang) {
+    let sh = (shebang == nil ? "#!/bin/rin" : shebang);
+    let text = sh + "\n" + (body == nil ? "" : body);
+    if (!endsWith(text, "\n")) { text = text + "\n"; }
+    return mm_file(path, text, "755");
+}
+
+// قالب بسيط: يستبدل {{key}} من قاموس vars
+fun mm_render(template, vars) {
+    if (template == nil) { return ""; }
+    let out = template;
+    if (vars == nil) { return out; }
+    let ks = keys(vars);
+    for (let i = 0; i < len(ks); i = i + 1) {
+        let k = ks[i];
+        let tag = "{{" + k + "}}";
+        out = replace(out, tag, toString(vars[k]));
+    }
+    return out;
+}
+
+fun mm_file_t(path, template, vars, mode) {
+    return mm_file(path, mm_render(template, vars), mode);
+}
+
+// ---- تنفيذ الخطة على القرص -----------------------------------------------
+fun mm_ensure_parent(path) {
+    // أفضل جهد: إنشاء المجلد الأب إن وُجدت writeDir / mkdir
+    // Rin توفر غالباً writeFile التي تنشئ المسار أو تفشل بوضوح
+    return true;
+}
+
+fun mm_apply() {
+    let root = __mm_plan["root"];
+    let created = [];
+    let errors = [];
+
+    // مجلدات
+    let ds = __mm_plan["dirs"];
+    for (let i = 0; i < len(ds); i = i + 1) {
+        let p = root + "/" + ds[i];
+        // إن وُجدت mkdir
+        let ok = true;
+        try {
+            // بعض البيئات: writeFile على .gitkeep يضمن المجلد
+            writeFile(p + "/.gitkeep", "");
+            push(created, p + "/");
+        } catch (e) {
+            push(errors, {"path": p, "error": toString(e)});
+            ok = false;
+        }
+    }
+
+    // ملفات
+    let fs = __mm_plan["files"];
+    for (let j = 0; j < len(fs); j = j + 1) {
+        let f = fs[j];
+        let p = root + "/" + f["path"];
+        try {
+            writeFile(p, f["content"]);
+            push(created, p);
+        } catch (e) {
+            push(errors, {"path": p, "error": toString(e)});
+        }
+    }
+
+    return {
+        "ok": len(errors) == 0,
+        "root": root,
+        "created": created,
+        "errors": errors,
+        "meta": __mm_plan["meta"],
+        "planned_files": len(fs),
+        "planned_dirs": len(ds)
+    };
+}
+
+// معاينة بلا كتابة
+fun mm_plan() {
+    return {
+        "root": __mm_plan["root"],
+        "meta": __mm_plan["meta"],
+        "dirs": __mm_plan["dirs"],
+        "files": __mm_plan["files"],
+        "log": __mm_plan["log"]
+    };
+}
+
+fun mm_dry_run() {
+    let p = mm_plan();
+    print "=== mod.make dry-run ===";
+    print "root:", p["root"];
+    if (p["meta"] != nil) {
+        print "name:", p["meta"]["name"], "v" + p["meta"]["version"];
+    }
+    print "dirs:", len(p["dirs"]);
+    for (let i = 0; i < len(p["dirs"]); i = i + 1) {
+        print "  [D]", p["dirs"][i];
+    }
+    print "files:", len(p["files"]);
+    for (let j = 0; j < len(p["files"]); j = j + 1) {
+        let f = p["files"][j];
+        print "  [F]", f["path"], "(" + len(f["content"]) + ")";
+    }
+    return p;
+}
