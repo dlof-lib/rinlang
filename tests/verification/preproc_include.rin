@@ -1,0 +1,6 @@
+##define UTIL_SCALE 3
+##include "preproc_inc/mathx.rin"
+##include "preproc_inc/util.rin"
+print scaled(5);
+print scaledPlus(2, 1);
+print __LINE__;
