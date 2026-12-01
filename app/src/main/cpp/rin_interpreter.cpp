@@ -7523,7 +7523,7 @@ for(auto& kv:maskParents) if(maskResolve4(kv.second)==parent && !maskResolve4(kv
         auto it = containers.find(name);
         if (it == containers.end()) return Value::boolean_(false);
         std::string key = asString(a[1], "container.deleteField", line);
-        if (it->second->values.erase(key) > 0) return Value::boolean_(true);
+        if (it->second->values.erase(key) > 0) { fastEpoch_++; return Value::boolean_(true); }
         return Value::boolean_(tableVirtualDelete(name, key)); // rows -> تفريغ الصفوف · style -> إزالة النمط
     };
     natives["container.mergeFields"] = [this](std::vector<Value>& a, int line) -> Value {
@@ -7545,7 +7545,7 @@ for(auto& kv:maskParents) if(maskResolve4(kv.second)==parent && !maskResolve4(kv
         std::string name = canonContainer(asString(a[0], "container.clearFields", line));
         auto it = containers.find(name);
         if (it == containers.end()) return Value::boolean_(false);
-        it->second->values.clear();
+        it->second->values.clear(); fastEpoch_++;
         if (isTableContainer(name)) { tableRowsOf(name)->clear(); containerStyles.erase(name); } // الجدول: + الصفوف والنمط
         if (isDatalistContainer(name)) { docStore[name].clear(); refreshIndexesForContainer(name); } // القائمة: + السجلات
         return Value::boolean_(true);
