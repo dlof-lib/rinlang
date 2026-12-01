@@ -37,6 +37,15 @@ object RinNativeTerminal {
     private val main = Handler(Looper.getMainLooper())
     private val busy = AtomicBoolean(false)
 
+    /** مستقبِل مخرجات بديل: صفحة طرفية Linux المستقلة ([LinuxTerminalActivity]). null = تُكتب في [RinTerminal]. */
+    interface Sink {
+        fun onChunk(chunk: String)
+        /** يُستدعى على الخيط العامل ويُحجَب حتى يجيب المستخدم؛ null = إلغاء. */
+        fun onInput(prompt: String): String?
+    }
+
+    @Volatile var sink: Sink? = null
+
     @Volatile private var handle = 0L
     @Volatile private var linkOk: Boolean? = null
 
@@ -92,7 +101,10 @@ object RinNativeTerminal {
      * يرسل [line] للجلسة على الخيط العامل. يعيد false إن كانت مشغولة (لا يُقبل سطران معاً).
      * [onDone] على الترد الرئيسي بعد ظهور كل المخرجات في الـ terminal.
      */
-    fun submit(line: String, onDone: () -> Unit): Boolean {
+    fun submit(line: String, onDone: () -> Unit): Boolean = submitWithStatus(line) { _ -> onDone() }
+
+    /** كالسابقة، لكن [onDone] يستلم حالة التنفيذ: 0 نجاح، 1 فشل، 2 ناقص، 3 خروج، -1 خطأ داخلي. */
+    fun submitWithStatus(line: String, onDone: (Int) -> Unit): Boolean {
         if (!busy.compareAndSet(false, true)) return false
         executor.execute {
             val started = SystemClock.elapsedRealtime()
@@ -105,13 +117,21 @@ object RinNativeTerminal {
                     if (handle == 0L) error = "could not create the Linux terminal session"
                 }
                 if (handle != 0L) {
-                    RinTerminal.onJobStart(0, repl = true)
-                    val listener = RinEngine.RinStreamListener { _, chunk -> RinTerminal.onChunk(chunk) }
-                    val input = RinEngine.RinInputHandler { prompt ->
-                        RinTerminal.onPrompt(prompt)
-                        val answer = RinInputBridge.request(prompt)
-                        RinTerminal.onAnswer(answer)
-                        answer
+                    val sk = sink
+                    val listener: RinEngine.RinStreamListener
+                    val input: RinEngine.RinInputHandler
+                    if (sk != null) {
+                        listener = RinEngine.RinStreamListener { _, chunk -> sk.onChunk(chunk) }
+                        input = RinEngine.RinInputHandler { prompt -> sk.onInput(prompt) }
+                    } else {
+                        RinTerminal.onJobStart(0, repl = true)
+                        listener = RinEngine.RinStreamListener { _, chunk -> RinTerminal.onChunk(chunk) }
+                        input = RinEngine.RinInputHandler { prompt ->
+                            RinTerminal.onPrompt(prompt)
+                            val answer = RinInputBridge.request(prompt)
+                            RinTerminal.onAnswer(answer)
+                            answer
+                        }
                     }
                     nativeSetColumns(handle, columns)
                     status = nativeFeed(handle, line, listener, input)
@@ -120,7 +140,15 @@ object RinNativeTerminal {
                 error = "[Fatal error]: ${t.message ?: t.javaClass.simpleName}"
             }
             val ms = SystemClock.elapsedRealtime() - started
-            if (error != null) {
+            val sk2 = sink
+            if (sk2 != null) {
+                if (error != null) sk2.onChunk("\u001b[31m$error\u001b[0m\n")
+                if (status == ST_QUIT) {
+                    val h = handle
+                    handle = 0L
+                    if (h != 0L) try { nativeDestroy(h) } catch (_: Throwable) { }
+                }
+            } else if (error != null) {
                 RinTerminal.system(error, TermRole.ERROR)
             } else {
                 // نجاح/ناقص/خروج صامتة (كأي REPL)؛ الفشل يظهر بسطر الحالة. -1 = خطأ داخلي في الجلسة.
@@ -135,7 +163,8 @@ object RinNativeTerminal {
                 }
             }
             busy.set(false)
-            main.post { onDone() }
+            val st = status
+            main.post { onDone(st) }
         }
         return true
     }
