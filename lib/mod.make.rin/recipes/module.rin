@@ -1,0 +1,77 @@
+// وصفة: وحدة واحدة (ملف + اختبار) داخل مشروع قائم
+
+fun mm_recipe_module(name, opts) {
+    if (name == nil || name == "") { return {"error": "mm_recipe_module: name مطلوب"}; }
+    let o = (opts == nil ? {} : opts);
+    let dir = (has(o, "dir") ? o["dir"] : "src");
+    let withTest = !(has(o, "test") && o["test"] == false);
+
+    mm_dir(dir);
+    mm_file_t(dir + "/" + name + ".rin",
+        "// وحدة {{name}}\n" +
+        "fun {{name}}_run(input) {\n" +
+        "    // TODO: منطق الوحدة\n" +
+        "    return input;\n" +
+        "}\n",
+        {"name": name});
+
+    if (withTest) {
+        mm_dir("tests");
+        mm_script("tests/test_" + name + ".rin",
+            "#!/bin/rin\n" +
+            "// اختبار {{name}}\n" +
+            "print \"test {{name}}: ok\";\n");
+    }
+    return {"ok": true, "recipe": "module", "name": name};
+}
+
+// وصفة: خدمة API بسيطة (مسارات + make.api أمثلة)
+fun mm_recipe_service(name, opts) {
+    if (name == nil || name == "") { return {"error": "mm_recipe_service: name مطلوب"}; }
+    let o = (opts == nil ? {} : opts);
+    let ver = (has(o, "version") ? o["version"] : "0.1.0");
+
+    mm_meta(name, ver, "خدمة " + name);
+    mm_dir(name);
+    mm_dir(name + "/routes");
+
+    mm_script(name + "/main.rin",
+        "#!/bin/rin\n" +
+        "print \"service {{name}} v{{version}}\";\n" +
+        "// مثال: let r = make.api(\"https://httpbin.org/get\", {\"timeout\": 5});\n" +
+        "// print r.ok;\n");
+
+    mm_file_t(name + "/routes/health.rin",
+        "fun health() {\n" +
+        "    return {\"ok\": true, \"service\": \"{{name}}\"};\n" +
+        "}\n",
+        {"name": name});
+
+    mm_file_t(name + "/README.md",
+        "# {{name}}\n\nخدمة مولَّدة بـ mod.make.\n",
+        {"name": name});
+
+    return {"ok": true, "recipe": "service", "name": name};
+}
+
+// وصفة: اختبار فقط
+fun mm_recipe_test(name, body) {
+    let b = (body == nil ? "print \"ok\";\n" : body);
+    mm_dir("tests");
+    return mm_script("tests/" + name + ".rin", "#!/bin/rin\n" + b);
+}
+
+// وصفة حرّة: قائمة ملفات {path, content}[]
+fun mm_recipe_custom(root, files, dirs) {
+    if (root != nil) { mm_reset(root); }
+    if (dirs != nil) {
+        for (let i = 0; i < len(dirs); i = i + 1) { mm_dir(dirs[i]); }
+    }
+    if (files != nil) {
+        for (let j = 0; j < len(files); j = j + 1) {
+            let f = files[j];
+            mm_file(f["path"], f["content"], f["mode"]);
+        }
+    }
+    return {"ok": true, "recipe": "custom", "files": len(files)};
+}
