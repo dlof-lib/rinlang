@@ -1,0 +1,34 @@
+RIN___once
+RIN___def PI 3.5
+RIN___def SQR(x) ((x) * (x))
+RIN___alias d define
+RIN___alias cond = if
+RIN___d TWO 2
+RIN___ifd PI
+print PI, SQR(TWO);
+RIN___el
+print "no";
+RIN___fi
+RIN___ifn MISSING
+print "missing";
+RIN___fi
+RIN___cond TWO == 2
+print "two";
+RIN___ei TWO == 3
+print "three";
+RIN___el
+print "other";
+RIN___fi
+RIN___un PI
+RIN___ifd PI
+print "still";
+RIN___el
+print "gone";
+RIN___fi
+RIN___ct Box{n}
+    state v = n;
+RIN___endct
+RIN___mk Box{7} as B
+print B.v;
+RIN___unalias d
+print __LINE__;
