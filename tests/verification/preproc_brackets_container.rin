@@ -1,0 +1,22 @@
+RIN___container Counter{label; start}
+    state value = start;
+    fun inc() { value = value + 1; }
+    fun name() { return __CONTAINER__ + ":" + __STR(label); }
+RIN___endcontainer
+RIN___container Bag[...]
+    state items = [__VA_ARGS__];
+RIN___endcontainer
+
+RIN___make Counter{hits; 0} as Hits
+RIN___make Bag[[1, 2], {a: 1}, 3] as Items
+
+@container=Panel
+    RIN___with Counter{clicks; 10}
+.end/container
+
+Hits.inc();
+Panel.inc();
+print Hits.value, Panel.value;
+print Hits.name(), Panel.name();
+print Items.items;
+print __LINE__;
