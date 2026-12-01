@@ -18,3 +18,9 @@
 ## ملفات
 جديد: FilesDownload.kt، permissions/RinPermissions.kt، strings_downloads.xml (×4)
 معدّل: RinDownloadProgressDialog (عنوان/حالة/إلغاء)، FileTools، FilesExtras، FilesActivity، ProjectsActivity، SettingsActivity، activity_files.xml، activity_projects.xml، menu_project_actions.xml
+
+## shebang (`#!/bin/rin`)
+- جديد: `app/src/main/cpp/rin_shebang.h` + استدعاؤه في `rin_lexer.cpp` (يُحذف السطر مع بقاء أرقام الأسطر) وفي `cli/linux/src/main.cpp` (قبل بادئة .rinz).
+- جديد: ترويسة تنفيذ `#!rin …` (require/arg/help/timeout/budget/depth/engine/cwd/env/needs/once/retry/watch/seal) + `rin shebang seal|verify`.
+- جديد: `rin shebang add|check|remove|show|install` — انظر `docs/shebang.md`، واختبار `tests/shebang/`.
+- RinStudio: تلوين ترويسة `#!` (rin_editor_engine.cpp + RinSyntax.kt)، `RinShebang.kt` (إدراج/ختم/إعادة ختم عند الحفظ)، أمرا قائمة التحرير، نصوص بأربع لغات، واختبار `RinShebangTest.kt`.
