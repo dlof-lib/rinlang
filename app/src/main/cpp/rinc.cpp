@@ -52,7 +52,7 @@
 // ============================================================================
 
 #include "rin_escape.h"   // رموز الهروب الموحّدة (docs/ESCAPES.md)
-#include "rin_preproc.h"   // المعالج المسبق (##define/##if/##include) — docs/PREPROCESSOR.md
+#include "rin_preproc.h"   // المعالج المسبق (RIN___define/RIN___if/RIN___include) — docs/PREPROCESSOR.md
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -2473,7 +2473,7 @@ static void printUsage() {
         "  --keep-c             يُبقي ملف .c/.cpp الوسيط بعد نجاح البناء (يُحذف تلقائياً افتراضياً)\n"
         "  --engine-src=PATH    مسار مجلد مصدر المفسّر الأصلي (app/src/main/cpp) لوضع تضمين\n"
         "                       المفسّر — يُكتشَف تلقائياً عادةً، استخدم هذا فقط إن فشل الاكتشاف\n"
-        "  -D NAME[=V] -U NAME -I dir  المعالج المسبق (##define/##if/##include)؛ -E يطبع الناتج فقط؛ --no-preprocess يعطّله\n"
+        "  -D NAME[=V] -U NAME -I dir  المعالج المسبق (RIN___define/RIN___if/RIN___include)؛ -E يطبع الناتج فقط؛ --no-preprocess يعطّله\n"
         "  --no-accel           يعطّل محرك التسريع (نوى C عددية أصلية؛ docs/accel.md)\n"
         "  --accel-verbose      يطبع أي الدوال سُرّعت وأيها لا ولماذا\n"
         "  --no-embed-fallback  يرفض الميزات غير المدعومة بخطأ تجميع بدل تضمين المفسّر تلقائياً\n";
