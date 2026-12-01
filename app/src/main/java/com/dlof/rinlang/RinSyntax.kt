@@ -300,7 +300,7 @@ private object RinLexer {
         "sqlUpdate", "sqlValidate", "sqrt", "stddev", "str", "streamReply", "subscribe", "substr",
         "sum", "tan", "validateContainer", "printContainer", "newContainer", "isContainerType", "isType", "typeError", "setFieldType", "removeFieldType", "fieldTypes", "txDepth", "toBool", "toHex", "toNumber", "toString", "tokenType", "tokenizeWords",
         "tokens",
-        "number", "numberApprox", "numberChange", "numberCheck", "numberDigits", "numberDivisors", "numberFactors", "numberFormat", "numberFromBase", "numberGcd", "numberIsPrime", "numberKind", "numberLcm", "numberMap", "numberParts", "numberPercent", "numberRound", "numberStats", "numberSum", "numberToBase", "numberWrap",
+        "number", "numberApprox", "numberChange", "numberCheck", "numberDigits", "numberDivisors", "numberFactors", "numberFormat", "numberFromBase", "numberGcd", "numberIsPrime", "numberKind", "numberLcm", "numberMap", "numberParts", "numberPercent", "numberRound", "numberStats", "numberSum", "numberToBase", "complex", "cxAbs", "cxAdd", "cxArg", "cxConj", "cxCos", "cxDiv", "cxEq", "cxExp", "cxImag", "cxIsReal", "cxLog", "cxMul", "cxNeg", "cxNorm", "cxPolar", "cxPow", "cxReal", "cxRoots", "cxSin", "cxSqrt", "cxSub", "cxToPolar", "cxToString", "cxUnity", "decAbs", "decAdd", "decAllocate", "decCmp", "decDiv", "decEq", "decFormat", "decIsValid", "decMul", "decNeg", "decNormalize", "decPercent", "decPow", "decRound", "decScale", "decSign", "decSub", "decSum", "decToNumber", "fracAbs", "fracAdd", "fracCeil", "fracCmp", "fracContinued", "fracDiv", "fracEq", "fracFloor", "fracFromContinued", "fracFromNumber", "fracInv", "fracIsInt", "fracMediant", "fracMul", "fracNeg", "fracParts", "fracPow", "fracRound", "fracSub", "fracSum", "fracToNumber", "fracToString", "fraction", "numVar", "numVarAdd", "numVarClear", "numVarConfigure", "numVarDec", "numVarDelete", "numVarDiv", "numVarGet", "numVarHas", "numVarHistory", "numVarInc", "numVarInfo", "numVarList", "numVarLock", "numVarMul", "numVarRatio", "numVarReset", "numVarRestore", "numVarSet", "numVarSnapshot", "numVarSub", "numVarSwap", "numVarText", "numVarUndo", "numVarUnlock", "numberAbsDiff", "numberAcosh", "numberArith", "numberAsinh", "numberAtanh", "numberBinomial", "numberBitAnd", "numberBitGet", "numberBitLength", "numberBitNot", "numberBitOr", "numberBitSet", "numberBitToggle", "numberBitXor", "numberBits", "numberCatalan", "numberCeilTo", "numberClassify", "numberCollatz", "numberCompare", "numberConst", "numberConsts", "numberCopySign", "numberCosh", "numberCrt", "numberCumprod", "numberCumsum", "numberDegrees", "numberDerangements", "numberDiff", "numberDigitSum", "numberDigitalRoot", "numberDigitsTo", "numberDivmod", "numberDoubleFactorial", "numberErf", "numberErfc", "numberExpm1", "numberExtGcd", "numberFactorial", "numberFib", "numberFloatBits", "numberFloorTo", "numberFrac", "numberFrexp", "numberFromBits", "numberFromFloatBits", "numberFromGray", "numberFromRoman", "numberFromSI", "numberGamma", "numberGeoMean", "numberGeom", "numberGeomspace", "numberGray", "numberHarmMean", "numberHypot", "numberIcbrt", "numberInRange", "numberIntDiv", "numberInvLerp", "numberIsArmstrong", "numberIsCube", "numberIsEven", "numberIsFinite", "numberIsInfinite", "numberIsInt", "numberIsNaN", "numberIsNegZero", "numberIsNegative", "numberIsOdd", "numberIsPalindrome", "numberIsPerfect", "numberIsPositive", "numberIsPow2", "numberIsPowerOf", "numberIsSafeInt", "numberIsSquare", "numberIsTriangular", "numberIsZero", "numberIsqrt", "numberLdexp", "numberLeadingZeros", "numberLinspace", "numberLog", "numberLog1p", "numberLogGamma", "numberLucas", "numberMask", "numberMobius", "numberMod", "numberModInv", "numberModPow", "numberMovAvg", "numberNextDown", "numberNextPow2", "numberNextPrime", "numberNextUp", "numberNormalize", "numberNthPrime", "numberOrdinal", "numberParity", "numberPartitions", "numberPermutations", "numberPolygonal", "numberPopcount", "numberPrevPrime", "numberPrimeCount", "numberPrimesBetween", "numberPrimesUpTo", "numberRadians", "numberRandom", "numberRandomBool", "numberRandomExp", "numberRandomInt", "numberRandomList", "numberRandomNormal", "numberRandomWeighted", "numberReverse", "numberReverseBits", "numberRoot", "numberRotl", "numberRotr", "numberSI", "numberSci", "numberShl", "numberShr", "numberSigma", "numberSigmoid", "numberSignOf", "numberSinh", "numberSmootherstep", "numberSmoothstep", "numberSnap", "numberSubscript", "numberSumRange", "numberSuperscript", "numberTanh", "numberToFloat32", "numberToInt", "numberToRoman", "numberToWords", "numberTotient", "numberTrailingZeros", "numberTriangular", "numberTrunc", "numberUlp", "numberWrap",
         "matZeros", "matOnes", "matEye", "matDiag", "matBuild", "matRandom", "matHilbert", "matVandermonde", "matShape", "matCheck", "matIs", "matAdd", "matSub", "matHadamard", "matScale", "matMul", "matTranspose", "matTrace", "matPow", "matKron", "matMap", "matNorm", "matApprox", "matFormat", "matLU", "matQR", "matCholesky", "matEig", "matEigSym", "matEigvals", "matSVD", "matSolve", "matInv", "matDet", "matRank", "matCond", "matPinv", "matLstsq", "matNull", "matRref", "matSolveIter", "matPowerIter", "vecDot", "vecNorm", "vecCross", "vecNormalize", "vecAngle", "vecProject", "vecAdd", "vecSub", "vecScale", "vecDist", "vecLinspace", "vecSum", "algoRoot", "algoBracket", "algoMinimize", "algoNewton", "algoDiff", "algoGrad", "algoJacobian", "algoIntegrate", "algoTrapz", "algoOde", "algoInterp", "algoPolyFit", "algoPolyEval", "algoPolyRoots", "algoFFT", "algoRandom", "algoBench", "algoComplexity", "algoCompare", "algoCheck", "algoGraphMatrix", "algoDijkstra", "algoFloyd",
         "tokenAt", "tokenCategory", "tokenCheck", "tokenCount", "tokenDump", "tokenIsKeyword", "tokenKeywords", "tokenKinds", "tokenLines", "tokenList", "tokenStats",
         "trim", "trimEnd", "trimStart", "trunc", "type", "typeIs", "unsubscribe", "unwatch",
@@ -315,57 +315,10 @@ private object RinLexer {
     fun tokenize(lines: List<String>): List<RinEditorEngine.Highlight> {
         val out = ArrayList<RinEditorEngine.Highlight>()
         var state = LineState()
-        val headerLines = shebangHeader(lines, out)
         for ((li, text) in lines.withIndex()) {
-            if (li < headerLines) continue
             state = tokenizeLine(li, text, out, state)
         }
         return out
-    }
-
-    private val shebangKnown = setOf("require", "budget", "depth", "engine", "timeout", "cwd", "env", "needs", "help", "arg", "once", "retry", "watch", "seal")
-
-    /** ترويسة التنفيذ (#!/bin/rin + #!rin ...) — تطابق computeShebangHighlights في rin_editor_engine.cpp. تعيد عدد أسطرها. */
-    fun shebangHeader(lines: List<String>, out: MutableList<RinEditorEngine.Highlight>): Int {
-        var count = 0
-        for ((li, raw) in lines.withIndex()) {
-            if (!raw.startsWith("#!")) break
-            count++
-            val t = raw.trimEnd('\r'); val n = t.length
-            if (li == 0) { out.add(hl(li, 0, n, HighlightKind.PREPROCESSOR)); continue }
-            if (!t.startsWith("#!rin") || (n > 5 && t[5] != ' ' && t[5] != '\t')) { out.add(hl(li, 0, n, HighlightKind.ERROR)); continue }
-            out.add(hl(li, 0, 5, HighlightKind.AT))
-            var i = 5
-            while (i < n && (t[i] == ' ' || t[i] == '\t')) i++
-            val ns = i
-            while (i < n && t[i] != ' ' && t[i] != '\t' && t[i] != '=' && t[i] != '"') i++
-            val name = t.substring(ns, i)
-            if (i > ns) out.add(hl(li, ns, i, if (name in shebangKnown) HighlightKind.CONTROL else HighlightKind.ERROR))
-            if (name == "seal") { if (i < n) out.add(hl(li, i, n, HighlightKind.COMMENT)); continue }
-            var first = true
-            while (i < n) {
-                val c = t[i]
-                if (c == ' ' || c == '\t') { i++; continue }
-                if (c == '"') {
-                    var e = i + 1
-                    while (e < n && t[e] != '"') { if (t[e] == '\\' && e + 1 < n) e++; e++ }
-                    if (e < n) e++
-                    out.add(hl(li, i, e, HighlightKind.STRING)); i = e; first = false; continue
-                }
-                if (c == '=') { out.add(hl(li, i, i + 1, HighlightKind.OPERATOR)); i++; continue }
-                val s = i
-                while (i < n && t[i] != ' ' && t[i] != '\t' && t[i] != '"' && t[i] != '=') i++
-                val w = t.substring(s, i)
-                if (name == "arg" && first) {
-                    val col = w.indexOf(':')
-                    if (col < 0) out.add(hl(li, s, i, HighlightKind.PARAMETER))
-                    else { out.add(hl(li, s, s + col, HighlightKind.PARAMETER)); out.add(hl(li, s + col, s + col + 1, HighlightKind.PUNCT)); out.add(hl(li, s + col + 1, i, HighlightKind.TYPE)) }
-                } else if (w.isNotEmpty() && (w[0].isDigit() || w[0] == '-')) out.add(hl(li, s, i, HighlightKind.NUMBER))
-                else out.add(hl(li, s, i, HighlightKind.CONSTANT))
-                first = false
-            }
-        }
-        return count
     }
 
     private fun tokenizeLine(li: Int, text: String, out: MutableList<RinEditorEngine.Highlight>, state: LineState): LineState {
