@@ -28,6 +28,11 @@ class SettingsActivity : RinBaseActivity() {
 
     // ---- نموذج المخطط -----------------------------------------------------------------------
 
+    companion object {
+        /** يفتح الشاشة مباشرة على القسم الذي عنوانه هذا المورد (مثلاً settings_lt_section_title). */
+        const val EXTRA_SECTION_TITLE = "section_title_res"
+    }
+
     private class Option(val value: String, @StringRes val labelRes: Int = 0, val labelText: String? = null)
 
     private sealed class Row {
@@ -100,6 +105,10 @@ class SettingsActivity : RinBaseActivity() {
             Toast.makeText(this, R.string.settings_reset_toast, Toast.LENGTH_SHORT).show()
             render()
             ThemeManager.apply(this)
+        }
+        intent.getIntExtra(EXTRA_SECTION_TITLE, 0).takeIf { it != 0 }?.let { res ->
+            val idx = groups.indexOfFirst { it.section.title == res }
+            if (idx >= 0) selectedCategory = idx
         }
         render()
     }
@@ -215,6 +224,56 @@ class SettingsActivity : RinBaseActivity() {
                 ),
                 read = { AppSettings.getProjectSort(this) },
                 write = { AppSettings.setProjectSort(this, it) }
+            ),
+
+            // طرفية لينكس: حزمة مدمجة (تثبيت/حذف) + صفحة مستقلة بشكل Ubuntu + إعدادات كثيرة
+            Row.Section(R.string.settings_lt_section_title),
+            Row.Link(R.drawable.ic_rn_package, R.string.settings_lt_pack_title, R.string.settings_lt_pack_hint) {
+                if (LinuxTerminalPack.isInstalled(this)) LinuxTerminalPack.confirmUninstall(this) { render() }
+                else LinuxTerminalPack.confirmInstall(this) { render() }
+            },
+            Row.Link(R.drawable.ic_rn_nav_editor, R.string.settings_lt_open_title, R.string.settings_lt_open_hint) {
+                LinuxTerminalPack.openTerminal(this)
+            },
+            Row.Toggle(key.LT_ENABLED, R.string.settings_lt_enabled, R.string.settings_lt_enabled_hint),
+            Row.Toggle(key.LT_CHIPS, R.string.settings_lt_chips, R.string.settings_lt_chips_hint),
+            Row.Toggle(key.LT_DEFAULT_NATIVE, R.string.settings_lt_default_native, R.string.settings_lt_default_native_hint),
+            Row.Toggle(key.LT_TRANSLATE, R.string.settings_lt_translate, R.string.settings_lt_translate_hint),
+            Row.Toggle(key.LT_TABCOMPLETE, R.string.settings_lt_tabcomplete, R.string.settings_lt_tabcomplete_hint),
+            Row.Toggle(key.LT_HISTORY, R.string.settings_lt_history, R.string.settings_lt_history_hint),
+            Row.Toggle(key.LT_RC, R.string.settings_lt_rc, R.string.settings_lt_rc_hint),
+            Row.Toggle(key.LT_BANNER, R.string.settings_lt_banner, R.string.settings_lt_banner_hint),
+            Row.Toggle(key.LT_MENUBAR, R.string.settings_lt_menubar, R.string.settings_lt_menubar_hint),
+            Row.Toggle(key.LT_WINBTNS, R.string.settings_lt_winbtns, R.string.settings_lt_winbtns_hint),
+            Row.Toggle(key.LT_KEYS, R.string.settings_lt_keys, R.string.settings_lt_keys_hint),
+            Row.Toggle(key.LT_KEEP_SCREEN, R.string.settings_lt_keep_screen, R.string.settings_lt_keep_screen_hint),
+            Row.Toggle(key.LT_HAPTIC, R.string.settings_lt_haptic, R.string.settings_lt_haptic_hint),
+            Row.Choice(
+                R.string.settings_lt_theme, R.string.settings_lt_theme_hint,
+                options = listOf(
+                    Option("ubuntu", R.string.lt_theme_ubuntu),
+                    Option("classic", R.string.lt_theme_classic),
+                    Option("solarized", R.string.lt_theme_solarized),
+                    Option("dracula", R.string.lt_theme_dracula)
+                ),
+                read = { LinuxTerminalPrefs.theme(this) },
+                write = { AppSettings.setRawString(this, key.LT_THEME, it) }
+            ),
+            Row.Choice(
+                R.string.settings_lt_font, R.string.settings_lt_font_hint,
+                options = LinuxTerminalPrefs.FONTS.map { Option(it, labelText = it) },
+                read = { LinuxTerminalPrefs.fontSp(this).toInt().toString() },
+                write = { AppSettings.setRawString(this, key.LT_FONT, it) }
+            ),
+            Row.Choice(
+                R.string.settings_lt_prompt, R.string.settings_lt_prompt_hint,
+                options = listOf(
+                    Option("full", R.string.lt_prompt_full),
+                    Option("short", R.string.lt_prompt_short),
+                    Option("minimal", R.string.lt_prompt_minimal)
+                ),
+                read = { LinuxTerminalPrefs.prompt(this) },
+                write = { AppSettings.setRawString(this, key.LT_PROMPT, it) }
             ),
 
             Row.Section(R.string.settings_language_section_title),
