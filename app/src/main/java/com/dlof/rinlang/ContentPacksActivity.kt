@@ -82,6 +82,9 @@ class ContentPacksActivity : RinBaseActivity() {
 
         addHeader(getString(R.string.packs_storage_used_format, size(installed.values.sumOf { it.bytesOnDisk })), accent = false)
 
+        addHeader(getString(R.string.packs_section_features))
+        addLinuxTerminalRow()
+
         addHeader(getString(R.string.packs_section_languages))
         addBuiltinRow(getString(R.string.lang_name_ar))
         catalog.filter { it.type == PackType.LANGUAGE }.forEach { addPackRow(it, installed[it.id]) }
@@ -94,7 +97,7 @@ class ContentPacksActivity : RinBaseActivity() {
 
         // حزم مثبّتة لم تعد في الكتالوج (أو لم يُجلب بعد): تبقى قابلة للحذف على الأقل.
         val known = catalog.map { it.id }.toSet()
-        installed.values.filter { it.id !in known }.forEach { addOrphanRow(it) }
+        installed.values.filter { it.id !in known && it.id != LinuxTerminalPack.ID }.forEach { addOrphanRow(it) }
 
         val hasAnything = catalog.isNotEmpty() || installed.isNotEmpty()
         empty.visibility = if (hasAnything) View.GONE else View.VISIBLE
@@ -149,6 +152,30 @@ class ContentPacksActivity : RinBaseActivity() {
         val c = card()
         c.addView(titleView(name))
         c.addView(subtitleView(getString(R.string.packs_builtin)))
+        list.addView(c)
+    }
+
+    /** بطاقة حزمة «طرفية لينكس» المدمجة: تثبيت محلي بلا تنزيل، فتح، إعدادات، حذف. */
+    private fun addLinuxTerminalRow() {
+        val c = card()
+        c.addView(titleView(getString(R.string.lt_pack_card_title)))
+        val installed = LinuxTerminalPack.isInstalled(this)
+        val state = if (installed) getString(R.string.lt_pack_state_installed, size(LinuxTerminalPack.installedBytes(this)))
+                    else getString(R.string.lt_pack_state_not, size(LinuxTerminalPack.bundledBytes(this).coerceAtLeast(1024L)))
+        c.addView(subtitleView(getString(R.string.lt_pack_card_desc) + "\n" + state))
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
+        if (installed) {
+            actions.addView(buttonView(getString(R.string.lt_pack_open_btn), R.color.rin_accent) { LinuxTerminalPack.openTerminal(this) })
+            actions.addView(buttonView(getString(R.string.lt_pack_settings_btn), R.color.rin_accent) { LinuxTerminalPack.openSettings(this) })
+            actions.addView(buttonView(getString(R.string.packs_action_delete), R.color.log_kind_error) {
+                LinuxTerminalPack.confirmUninstall(this) { render() }
+            })
+        } else {
+            actions.addView(buttonView(getString(R.string.lt_pack_install_btn), R.color.rin_accent) {
+                LinuxTerminalPack.confirmInstall(this) { render() }
+            })
+        }
+        c.addView(actions)
         list.addView(c)
     }
 
