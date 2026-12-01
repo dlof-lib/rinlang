@@ -315,10 +315,57 @@ private object RinLexer {
     fun tokenize(lines: List<String>): List<RinEditorEngine.Highlight> {
         val out = ArrayList<RinEditorEngine.Highlight>()
         var state = LineState()
+        val headerLines = shebangHeader(lines, out)
         for ((li, text) in lines.withIndex()) {
+            if (li < headerLines) continue
             state = tokenizeLine(li, text, out, state)
         }
         return out
+    }
+
+    private val shebangKnown = setOf("require", "budget", "depth", "engine", "timeout", "cwd", "env", "needs", "help", "arg", "once", "retry", "watch", "seal")
+
+    /** ترويسة التنفيذ (#!/bin/rin + #!rin ...) — تطابق computeShebangHighlights في rin_editor_engine.cpp. تعيد عدد أسطرها. */
+    fun shebangHeader(lines: List<String>, out: MutableList<RinEditorEngine.Highlight>): Int {
+        var count = 0
+        for ((li, raw) in lines.withIndex()) {
+            if (!raw.startsWith("#!")) break
+            count++
+            val t = raw.trimEnd('\r'); val n = t.length
+            if (li == 0) { out.add(hl(li, 0, n, HighlightKind.PREPROCESSOR)); continue }
+            if (!t.startsWith("#!rin") || (n > 5 && t[5] != ' ' && t[5] != '\t')) { out.add(hl(li, 0, n, HighlightKind.ERROR)); continue }
+            out.add(hl(li, 0, 5, HighlightKind.AT))
+            var i = 5
+            while (i < n && (t[i] == ' ' || t[i] == '\t')) i++
+            val ns = i
+            while (i < n && t[i] != ' ' && t[i] != '\t' && t[i] != '=' && t[i] != '"') i++
+            val name = t.substring(ns, i)
+            if (i > ns) out.add(hl(li, ns, i, if (name in shebangKnown) HighlightKind.CONTROL else HighlightKind.ERROR))
+            if (name == "seal") { if (i < n) out.add(hl(li, i, n, HighlightKind.COMMENT)); continue }
+            var first = true
+            while (i < n) {
+                val c = t[i]
+                if (c == ' ' || c == '\t') { i++; continue }
+                if (c == '"') {
+                    var e = i + 1
+                    while (e < n && t[e] != '"') { if (t[e] == '\\' && e + 1 < n) e++; e++ }
+                    if (e < n) e++
+                    out.add(hl(li, i, e, HighlightKind.STRING)); i = e; first = false; continue
+                }
+                if (c == '=') { out.add(hl(li, i, i + 1, HighlightKind.OPERATOR)); i++; continue }
+                val s = i
+                while (i < n && t[i] != ' ' && t[i] != '\t' && t[i] != '"' && t[i] != '=') i++
+                val w = t.substring(s, i)
+                if (name == "arg" && first) {
+                    val col = w.indexOf(':')
+                    if (col < 0) out.add(hl(li, s, i, HighlightKind.PARAMETER))
+                    else { out.add(hl(li, s, s + col, HighlightKind.PARAMETER)); out.add(hl(li, s + col, s + col + 1, HighlightKind.PUNCT)); out.add(hl(li, s + col + 1, i, HighlightKind.TYPE)) }
+                } else if (w.isNotEmpty() && (w[0].isDigit() || w[0] == '-')) out.add(hl(li, s, i, HighlightKind.NUMBER))
+                else out.add(hl(li, s, i, HighlightKind.CONSTANT))
+                first = false
+            }
+        }
+        return count
     }
 
     private fun tokenizeLine(li: Int, text: String, out: MutableList<RinEditorEngine.Highlight>, state: LineState): LineState {
