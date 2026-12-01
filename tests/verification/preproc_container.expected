@@ -1,0 +1,12 @@
+📦 container = Hits
+✅ .end/container (Hits)
+📦 container = Views
+✅ .end/container (Views)
+📦 container = Panel
+✅ .end/container (Panel)
+2 6
+Hits:hits Views:views
+hello from Panel
+1
+25
+[]
