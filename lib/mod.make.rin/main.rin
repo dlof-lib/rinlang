@@ -1,0 +1,33 @@
+// ============================================================================
+//  mod.make — نقطة استيراد المكتبة
+//  @import "mod.make";
+// ============================================================================
+// يحمّل النواة والوصفات. إن كان نظام الاستيراد يحمّل main.rin فقط،
+// ضمّن الملفات يدوياً أو انسخ المحتوى حسب إعدادات RinPM/المسارات.
+
+@import "./core/gen.rin";
+@import "./recipes/app.rin";
+@import "./recipes/lib.rin";
+@import "./recipes/module.rin";
+
+// واجهة مختصرة
+fun make_mod(kind, name, opts) {
+    if (kind == "app")     { return mm_recipe_app(name, opts); }
+    if (kind == "lib")     { return mm_recipe_lib(name, opts); }
+    if (kind == "module")  { return mm_recipe_module(name, opts); }
+    if (kind == "service") { return mm_recipe_service(name, opts); }
+    if (kind == "test")    { return mm_recipe_test(name, opts != nil ? opts["body"] : nil); }
+    return {"error": "make_mod: kind غير معروف '" + toString(kind) + "' (app|lib|module|service|test)"};
+}
+
+fun make_mod_help() {
+    print "mod.make — إدارة مولّدات Rin";
+    print "  make_mod(\"app\", name, opts?)";
+    print "  make_mod(\"lib\", name, opts?)";
+    print "  make_mod(\"module\", name, opts?)";
+    print "  make_mod(\"service\", name, opts?)";
+    print "  make_mod(\"test\", name, opts?)";
+    print "  mm_reset(root) → mm_dir/mm_file/mm_script → mm_dry_run() | mm_apply()";
+    print "ملف المشروع: mod.make.rin  مع  #!/bin/rin";
+    return true;
+}
