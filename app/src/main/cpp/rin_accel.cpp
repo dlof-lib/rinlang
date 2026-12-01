@@ -20,11 +20,11 @@
 #include <memory>
 #include <unordered_map>
 #include <unordered_set>
-#include <filesystem>
-#include <fstream>
 #if (defined(__unix__) || defined(__APPLE__)) && !defined(__ANDROID__)
 #include <dlfcn.h>
 #include <unistd.h>
+#include <filesystem>   // الطبقة الأصلية للمضيف فقط (ليست على أندرويد: لا يلزم std::filesystem هناك)
+#include <fstream>
 #define RIN_ACCEL_HAS_NATIVE 1
 #endif
 
