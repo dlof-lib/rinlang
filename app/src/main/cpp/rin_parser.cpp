@@ -6168,12 +6168,39 @@ ExprPtr Parser::equality() {
     return expr;
 }
 
+// عوامل البتّات الكلمية (أسبقيتها بين الجمع والمقارنة كما في بايثون): a shl b ثم a band b ثم a bxor b ثم a bor b
+// تُحوَّل إلى numberShl/numberShr/numberBitAnd/numberBitXor/numberBitOr — أعداد صحيحة غير سالبة حتى 2^53.
+ExprPtr Parser::bitwise() {
+    std::function<ExprPtr(int)> level = [&](int lv) -> ExprPtr {
+        if (lv == 4) return term();
+        ExprPtr e = level(lv + 1);
+        for (;;) {
+            if (!check(TokenType::IDENT)) break;
+            const std::string& w = peek().lexeme;
+            const char* fn = nullptr;
+            if (lv == 0 && w == "bor") fn = "numberBitOr";
+            else if (lv == 1 && w == "bxor") fn = "numberBitXor";
+            else if (lv == 2 && w == "band") fn = "numberBitAnd";
+            else if (lv == 3 && w == "shl") fn = "numberShl";
+            else if (lv == 3 && w == "shr") fn = "numberShr";
+            if (!fn) break;
+            Token kw = advance();
+            ExprPtr r = level(lv + 1);
+            auto c = std::make_shared<CallExpr>(); c->callee = fn; c->line = kw.line;
+            c->args.push_back(e); c->args.push_back(r);
+            e = c;
+        }
+        return e;
+    };
+    return level(0);
+}
+
 ExprPtr Parser::comparison() {
-    auto expr = term();
+    auto expr = bitwise();
     for (;;) {
         if (match({TokenType::LESS, TokenType::LESS_EQUAL, TokenType::GREATER, TokenType::GREATER_EQUAL, TokenType::COMPARE3})) {
             auto op = previous().type;
-            auto right = term();
+            auto right = bitwise();
             auto b = std::make_shared<BinaryExpr>();
             b->left = expr; b->op = op; b->right = right;
             expr = b;
@@ -6182,7 +6209,7 @@ ExprPtr Parser::comparison() {
         // `a in b` -> contains(b, a)  (عضوية في مصفوفة/نص)؛ كلمة سياقية لا تتعارض مع for ... in
         if (noInOp == 0 && check(TokenType::IDENT) && peek().lexeme == "in" && !check(TokenType::END_OF_FILE)) {
             Token kw = advance();
-            auto rhs = term();
+            auto rhs = bitwise();
             auto c = std::make_shared<CallExpr>(); c->callee = "contains"; c->line = kw.line;
             c->args.push_back(rhs); c->args.push_back(expr);
             expr = c;
