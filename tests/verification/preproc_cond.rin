@@ -1,42 +1,42 @@
-##define DEBUG
-##define LEVEL 3
-##define MODE "fast"
-##ifdef DEBUG
+RIN___define DEBUG
+RIN___define LEVEL 3
+RIN___define MODE "fast"
+RIN___ifdef DEBUG
 print "debug on";
-##else
+RIN___else
 print "debug off";
-##endif
-##ifndef RELEASE
+RIN___endif
+RIN___ifndef RELEASE
 print "not release";
-##endif
-##if LEVEL >= 3 && MODE == "fast"
+RIN___endif
+RIN___if LEVEL >= 3 && MODE == "fast"
 print "level ok";
-##elif LEVEL == 2
+RIN___elif LEVEL == 2
 print "never";
-##else
+RIN___else
 print "never2";
-##endif
-##if defined(DEBUG) && !defined(NOPE) && (2 + 3 * 4 == 14)
+RIN___endif
+RIN___if defined(DEBUG) && !defined(NOPE) && (2 + 3 * 4 == 14)
 print "expr ok";
-##endif
-##if LEVEL < 3
+RIN___endif
+RIN___if LEVEL < 3
 print "no";
-##elif LEVEL == 3
+RIN___elif LEVEL == 3
 print "elif taken";
-##elif LEVEL == 3
+RIN___elif LEVEL == 3
 print "elif second not taken";
-##endif
-##ifdef NOPE
-##ifdef ALSO_NOPE
+RIN___endif
+RIN___ifdef NOPE
+RIN___ifdef ALSO_NOPE
 print "no";
-##else
+RIN___else
 print "no";
-##endif
-##endif
-##if 0
-##error this must not fire
-##endif
-##if __OS__ == "linux" || __OS__ == "macos" || __OS__ == "windows" || __OS__ == "android" || __OS__ == "wasm"
+RIN___endif
+RIN___endif
+RIN___if 0
+RIN___error this must not fire
+RIN___endif
+RIN___if __OS__ == "linux" || __OS__ == "macos" || __OS__ == "windows" || __OS__ == "android" || __OS__ == "wasm"
 print "os known";
-##endif
+RIN___endif
 print __RIN_PP__;
