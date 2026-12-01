@@ -1,0 +1,19 @@
+#!/bin/rin
+// يولّد تطبيق hello تحت ./out_hello (معاينة ثم تطبيق)
+// يتطلب أن تكون مكتبة mod.make على مسار الاستيراد.
+
+@import "mod.make";
+
+mm_reset("./out_hello");
+let r = make_mod("app", "hello", {
+    "version": "1.0.0",
+    "description": "تطبيق تجريبي من mod.make",
+    "test": true,
+    "make_unit": true
+});
+print r;
+mm_dry_run();
+
+// اكتب على القرص:
+let applied = mm_apply();
+print applied;
