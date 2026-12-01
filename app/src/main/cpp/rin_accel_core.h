@@ -122,17 +122,21 @@ inline bool verify(const Module& m, std::string* err = nullptr) {
             const std::string at = f.name + "@" + std::to_string(pc) + " " + opName(in.op);
             switch (in.op) {
             case Op::MOV: case Op::NEG: case Op::NOT: case Op::ABS: case Op::SQRT: case Op::FLOOR: case Op::CEIL: case Op::ROUND:
-                if (!reg(in.d) || !reg(in.a)) return fail("bad reg: " + at); break;
+                if (!reg(in.d) || !reg(in.a)) return fail("bad reg: " + at);
+                break;
             case Op::ADD: case Op::SUB: case Op::MUL: case Op::DIV: case Op::MOD:
             case Op::LT: case Op::LE: case Op::GT: case Op::GE: case Op::EQ: case Op::NE:
             case Op::POW: case Op::MIN: case Op::MAX:
-                if (!reg(in.d) || !reg(in.a) || !reg(in.b)) return fail("bad reg: " + at); break;
+                if (!reg(in.d) || !reg(in.a) || !reg(in.b)) return fail("bad reg: " + at);
+                break;
             case Op::JMP: if (in.d < 0 || in.d >= n) return fail("bad target: " + at); break;
             case Op::JT: case Op::JF:
-                if (!reg(in.a) || in.d < 0 || in.d >= n) return fail("bad jump: " + at); break;
+                if (!reg(in.a) || in.d < 0 || in.d >= n) return fail("bad jump: " + at);
+                break;
             case Op::JLT: case Op::JLE: case Op::JGT: case Op::JGE: case Op::JEQ: case Op::JNE:
             case Op::JNLT: case Op::JNLE: case Op::JNGT: case Op::JNGE:
-                if (!reg(in.a) || !reg(in.b) || in.d < 0 || in.d >= n) return fail("bad jump: " + at); break;
+                if (!reg(in.a) || !reg(in.b) || in.d < 0 || in.d >= n) return fail("bad jump: " + at);
+                break;
             case Op::CALL: {
                 if (in.a < 0 || in.a >= static_cast<int>(m.fns.size())) return fail("bad callee: " + at);
                 const Func& cf = m.fns[static_cast<size_t>(in.a)];
