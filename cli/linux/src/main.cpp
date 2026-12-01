@@ -24,6 +24,7 @@
 // ============================================================================
 #include "rin_version.h"
 #include "rin_lexer.h"
+#include "rin_shebang.h"
 #include "rin_parser.h"
 #include "rin_interpreter.h"
 #include "rin_disconom.h"   // مترجم Disconom + disconom.lock (rin lib translate|fmt|lock)
@@ -52,6 +53,9 @@
 #include <unistd.h>
 #include <pthread.h>
 #include <sys/stat.h>
+#include <sys/file.h>
+#include <sys/time.h>
+#include <csignal>
 #include <sys/wait.h>
 #include <dirent.h>
 #include <climits>
@@ -209,6 +213,7 @@ void printUsage() {
         "  rin new <name> [--template console]   إنشاء مشروع Rin جديد\n"
         "  rin pkg <command> [...]                RinPM: مدير حزم Rin (rin pkg --help)\n"
         "  rin --allow-native file.rin            تفعيل جسر C++ (cpp.*) لهذا التشغيل\n"
+        "  rin shebang add|check|seal|verify|remove|show|install   ترويسة #!/bin/rin وعقد التنفيذ #!rin\n"
         "  rin build [file] [-o out] [--release]  بناء تنفيذي أصلي (عبر rinc)\n"
         "  rin run [file] [--import-progress] [--time]  تشغيل برنامج Rin (شريط تحميل لـ @import، --time يعرض زمن التشغيل)\n"
         "  rin check <file> [--format=plain|short|json|lsp]\n"
@@ -1028,6 +1033,7 @@ int cmdRun(const std::vector<std::string>& args) {
     // ملف واجهة بصيغة الوسوم → مسار indsin (وإلا فشل lexer العادي عند أول `<!--` بخطأ E0011)
     if (rin::terminal::isIndsinTagSource(source)) return rin::terminal::runIndsinCommand({file, "--plain"});
     rin::Interpreter interp;
+    rin::stripShebang(source);   // #!/bin/rin قبل البادئة كي لا تُزاح عن بداية الملف
     source = rinzPrelude(file, interp) + source;   // ملف .rinz داخل مكتبة: اربط أجزاءها أولاً
     // --import-progress اختياري تماماً: بدونه السلوك مطابق تماماً لما كان عليه قبل هذه الميزة
     // (لا شريط تحميل، لا أي فرق في الناتج). راجع rin::loaderui في app/src/main/cpp/loader_ui/.
@@ -1426,6 +1432,160 @@ int cmdDoctor() {
 
 } // namespace
 
+
+// ---------------------------------------------------------------------------
+// rin shebang — أدوات سطر #!/bin/rin  (docs/shebang.md)
+//   rin shebang add [--env|--bin] [--args "..."] [--no-chmod] <file...>   يضيف/يستبدل السطر الأول ويجعل الملف قابلاً للتنفيذ
+//   rin shebang check <file...>     يفحص: السطر، bit التنفيذ، CRLF، وجود المفسّر المذكور
+//   rin shebang show                يعرض السطر الموصى به ومسار هذا المفسّر
+//   rin shebang install [--dir D]   يربط D/rin (الافتراضي /usr/local/bin) بهذا المفسّر؛ --bin => /bin
+//   rin shebang remove <file...>    يزيل سطر الـ shebang
+// ---------------------------------------------------------------------------
+static std::string selfExePath() {
+    char buf[PATH_MAX];
+    ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+    if (n <= 0) return "rin";
+    buf[n] = 0;
+    return buf;
+}
+
+static bool writeFileAll(const std::string& path, const std::string& data) {
+    std::ofstream o(path, std::ios::binary | std::ios::trunc);
+    if (!o) return false;
+    o << data;
+    return static_cast<bool>(o);
+}
+
+static std::string validateHeader(const rin::Header& h);
+static std::string sealStatus(const std::string& src, const rin::Header& h);
+
+static int cmdShebang(const std::vector<std::string>& a) {
+    if (a.empty() || a[0] == "--help" || a[0] == "-h") {
+        std::cout <<
+            "rin shebang — دعم #!/bin/rin\n"
+            "  rin shebang add [--env|--bin] [--args \"...\"] [--no-chmod] <file...>\n"
+            "  rin shebang check <file...>\n"
+            "  rin shebang seal|verify <file...>   ختم/فحص سلامة الملف (SHA-256)\n"
+            "  (add: --d \"timeout=5s\" متكرر لإضافة توجيهات #!rin)\n"
+            "  rin shebang remove <file...>\n"
+            "  rin shebang show\n"
+            "  rin shebang install [--dir D | --bin]\n";
+        return a.empty() ? 2 : 0;
+    }
+    const std::string sub = a[0];
+    std::vector<std::string> rest(a.begin() + 1, a.end());
+
+    if (sub == "show") {
+        std::cout << "المفسّر الحالي : " << selfExePath() << "\n"
+                  << "السطر المحمول  : #!/usr/bin/env rin\n"
+                  << "السطر المباشر  : #!/bin/rin   (يلزم: rin shebang install --bin)\n";
+        return 0;
+    }
+
+    if (sub == "install") {
+        std::string dir = "/usr/local/bin";
+        for (size_t i = 0; i < rest.size(); ++i) {
+            if (rest[i] == "--bin") dir = "/bin";
+            else if (rest[i] == "--dir" && i + 1 < rest.size()) dir = rest[++i];
+        }
+        std::string target = dir + "/rin", self = selfExePath();
+        unlink(target.c_str());
+        if (symlink(self.c_str(), target.c_str()) != 0) {
+            std::cerr << "rin shebang: تعذّر إنشاء " << target << " (" << std::strerror(errno) << ")\n"
+                      << "جرّب:  sudo ln -sf " << self << " " << target << "\n";
+            return 1;
+        }
+        std::cout << "تم: " << target << " -> " << self << "\n";
+        return 0;
+    }
+
+    if (sub == "add") {
+        std::string interp = "/usr/bin/env rin", extra;
+        bool doChmod = true; std::string dirsAdd;
+        std::vector<std::string> files;
+        for (size_t i = 0; i < rest.size(); ++i) {
+            if (rest[i] == "--env") interp = "/usr/bin/env rin";
+            else if (rest[i] == "--bin") interp = "/bin/rin";
+            else if (rest[i] == "--args" && i + 1 < rest.size()) extra = rest[++i];
+            else if (rest[i] == "--no-chmod") doChmod = false;
+            else if (rest[i] == "--d" && i + 1 < rest.size()) dirsAdd += "#!rin " + rest[++i] + "\n";
+            else files.push_back(rest[i]);
+        }
+        if (files.empty()) { std::cerr << "rin shebang add: حدّد ملفاً واحداً على الأقل\n"; return 2; }
+        std::string line = "#!" + interp + (extra.empty() ? "" : " " + extra);
+        int rc = 0;
+        for (auto& f : files) {
+            std::string src;
+            if (!readFile(f, src)) { std::cerr << "rin shebang: تعذّر فتح '" << f << "'\n"; rc = 2; continue; }
+            bool had = rin::hasShebang(src);
+            if (had) { size_t e = src.find('\n'); src = (e == std::string::npos) ? "" : src.substr(e + 1); }
+            if (!writeFileAll(f, line + "\n" + dirsAdd + src)) { std::cerr << "rin shebang: تعذّرت الكتابة إلى '" << f << "'\n"; rc = 2; continue; }
+            if (doChmod) chmod(f.c_str(), 0755);
+            std::cout << (had ? "تحديث: " : "إضافة: ") << f << "  ->  " << line << (doChmod ? "  [+x]" : "") << "\n";
+        }
+        return rc;
+    }
+
+    if (sub == "remove") {
+        int rc = 0;
+        for (auto& f : rest) {
+            std::string src;
+            if (!readFile(f, src)) { std::cerr << "rin shebang: تعذّر فتح '" << f << "'\n"; rc = 2; continue; }
+            if (!rin::hasShebang(src)) { std::cout << "لا يوجد shebang: " << f << "\n"; continue; }
+            size_t e = src.find('\n');
+            writeFileAll(f, e == std::string::npos ? "" : src.substr(e + 1));
+            std::cout << "أُزيل: " << f << "\n";
+        }
+        return rc;
+    }
+
+    if (sub == "seal" || sub == "verify") {
+        if (rest.empty()) { std::cerr << "rin shebang " << sub << ": حدّد ملفاً\n"; return 2; }
+        int rc = 0;
+        for (auto& f : rest) {
+            std::string src;
+            if (!readFile(f, src)) { std::cerr << f << ": تعذّر الفتح\n"; rc = 2; continue; }
+            rin::Header h = rin::parseHeader(src);
+            if (!h.present) { std::cerr << f << ": لا يوجد shebang — أضفه أولاً: rin shebang add " << f << "\n"; rc = 2; continue; }
+            if (sub == "verify") { std::string st = sealStatus(src, h); std::cout << f << ": " << (st == "ok" ? "ختم سليم" : st == "none" ? "غير مختوم" : "الختم مكسور — عُدِّل الملف") << "\n"; if (st != "ok") rc = 1; continue; }
+            // seal: احذف الختم القديم ثم أدرج الجديد في آخر الترويسة
+            std::string out; size_t pos = 0;
+            while (pos < src.size()) { size_t e = src.find('\n', pos); size_t n = (e == std::string::npos ? src.size() : e + 1) - pos; if (src.compare(pos, 10, "#!rin seal") != 0) out.append(src, pos, n); pos += n; }
+            rin::Header h2 = rin::parseHeader(out);
+            std::string line = "#!rin seal sha256:" + rin::sealOf(out) + "\n";
+            out.insert(h2.endOffset, line);
+            if (!writeFileAll(f, out)) { std::cerr << f << ": تعذّرت الكتابة\n"; rc = 2; continue; }
+            std::cout << "مختوم: " << f << "  sha256:" << rin::sealOf(out).substr(0, 16) << "…\n";
+        }
+        return rc;
+    }
+
+    if (sub == "check") {
+        if (rest.empty()) { std::cerr << "rin shebang check: حدّد ملفاً\n"; return 2; }
+        int rc = 0;
+        for (auto& f : rest) {
+            std::string src, line;
+            if (!readFile(f, src)) { std::cerr << f << ": تعذّر الفتح\n"; rc = 2; continue; }
+            if (!rin::hasShebang(src, &line)) { std::cout << f << ": لا يوجد shebang\n"; rc = 1; continue; }
+            rin::ShebangInfo si = rin::parseShebang(line);
+            std::vector<std::string> problems;
+            { rin::Header hh = rin::parseHeader(src); std::string ve = validateHeader(hh); if (!ve.empty()) problems.push_back("ترويسة: " + ve); std::string ss = sealStatus(src, hh); if (ss == "BROKEN") problems.push_back("ختم السلامة مكسور"); else if (ss == "ok") std::cout << "  ختم السلامة: سليم\n"; }
+            size_t nl = src.find('\n');
+            if (nl != std::string::npos && nl > 0 && src[nl - 1] == '\r') problems.push_back("نهايات أسطر CRLF: النواة ستبحث عن مفسّر باسم ينتهي بـ \\r (حوّل الملف إلى LF)");
+            struct stat st;
+            if (stat(f.c_str(), &st) == 0 && !(st.st_mode & S_IXUSR)) problems.push_back("لا يملك bit التنفيذ (chmod +x " + f + ")");
+            if (!si.isRin) problems.push_back("المفسّر '" + si.interpreter + "' ليس rin");
+            else if (!si.viaEnv && access(si.interpreter.c_str(), X_OK) != 0) problems.push_back("المسار " + si.interpreter + " غير موجود (rin shebang install" + std::string(si.interpreter == "/bin/rin" ? " --bin" : "") + " أو استعمل #!/usr/bin/env rin)");
+            if (si.arg.find("--allow-native") != std::string::npos) problems.push_back("تنبيه: --allow-native في الـ shebang تعمل فقط عند التنفيذ المباشر ./file، وتُتجاهَل مع rin file");
+            std::cout << f << ": " << line << (problems.empty() ? "  [سليم]" : "") << "\n";
+            for (auto& p : problems) { std::cout << "  - " << p << "\n"; rc = 1; }
+        }
+        return rc;
+    }
+    std::cerr << "rin shebang: أمر فرعي غير معروف '" << sub << "' (rin shebang --help)\n";
+    return 2;
+}
+
 static int realMain(int argc, char** argv);
 
 namespace {
@@ -1442,6 +1602,7 @@ void* mainThreadEntry(void* p) {
 // تُحجز فعلياً إلا عند الاستخدام) ويُرفع حدّ عمق الاستدعاء من 300 إلى 10000 — فتعمل الدوال التكرارية
 // العميقة المشروعة، ويبقى تجاوز الحدّ خطأ Rin عادياً (E0035) لا انهياراً. فشل إنشاء الخيط => تشغيل مباشر.
 static long long g_runtimeBudget = 0;
+static bool g_depthFlag = false;
 // rin vm file.rin [--disasm] [--stats] [args...] : ينفّذ البرنامج على RinVM الحقيقية (آلة بايتكود كاملة).
 int cmdRealVM(const std::vector<std::string>& args) {
     std::string file; bool disasm = false, stats = false, noRun = false;
@@ -1534,6 +1695,207 @@ static int runImageBytes(const std::string& bytes, const std::vector<std::string
     return runSource(im.main, im.name, interp) ? 0 : 1;
 }
 
+
+// ---------------------------------------------------------------------------
+// ترويسة التنفيذ (#!rin ...) — انظر docs/shebang.md و rin_shebang.h
+// ---------------------------------------------------------------------------
+static bool isIdent(const std::string& n) {
+    if (n.empty() || !(isalpha((unsigned char)n[0]) || n[0] == '_')) return false;
+    for (char c : n) if (!(isalnum((unsigned char)c) || c == '_')) return false;
+    return true;
+}
+static bool isIntStr(const std::string& v) { if (v.empty()) return false; size_t i = (v[0] == '-' ? 1 : 0); if (i >= v.size()) return false; for (; i < v.size(); ++i) if (!isdigit((unsigned char)v[i])) return false; return true; }
+static bool isFloatStr(const std::string& v) { char* e = nullptr; if (v.empty()) return false; strtod(v.c_str(), &e); return e && *e == 0; }
+
+static bool parseArgDecl(const rin::Directive& d, rin::ArgDecl& a, std::string& err) {
+    if (d.args.empty()) { err = "arg: الصيغة  arg name[:type][=default] [\"help\"]"; return false; }
+    std::string spec = d.args[0];
+    size_t eq = spec.find('=');
+    if (eq != std::string::npos) { a.def = spec.substr(eq + 1); a.hasDef = true; spec = spec.substr(0, eq); }
+    size_t c = spec.find(':');
+    if (c != std::string::npos) { a.type = spec.substr(c + 1); spec = spec.substr(0, c); }
+    a.name = spec;
+    if (d.args.size() > 1) a.help = d.args[1];
+    if (!isIdent(a.name)) { err = "arg: اسم غير صالح '" + a.name + "'"; return false; }
+    if (a.type != "int" && a.type != "float" && a.type != "bool" && a.type != "str") { err = "arg " + a.name + ": نوع غير معروف '" + a.type + "' (int|float|bool|str)"; return false; }
+    if (a.hasDef) {
+        bool ok = a.type == "str" || (a.type == "int" && isIntStr(a.def)) || (a.type == "float" && isFloatStr(a.def)) || (a.type == "bool" && (a.def == "true" || a.def == "false"));
+        if (!ok) { err = "arg " + a.name + ": القيمة الافتراضية '" + a.def + "' ليست من نوع " + a.type; return false; }
+    }
+    return true;
+}
+
+// يتحقق من كل التوجيهات؛ يعيد "" إن سليمة وإلا رسالة برقم السطر.
+static std::string validateHeader(const rin::Header& h) {
+    if (!h.error.empty()) return "سطر " + std::to_string(h.errorLine) + ": " + h.error;
+    for (auto& d : h.dirs) {
+        std::string e, at = "سطر " + std::to_string(d.line) + ": ";
+        const std::string& n = d.name; auto arg0 = [&]() { return d.args.empty() ? std::string() : d.args[0]; };
+        if (n == "require") { if (arg0().empty() || !isFloatStr(arg0().substr(0, arg0().find('.', arg0().find('.') == std::string::npos ? 0 : arg0().find('.') + 1)))) e = "require: صيغة الإصدار مثل 1.0 أو 1.2.3"; }
+        else if (n == "budget") { if (!isIntStr(arg0()) || arg0()[0] == '-') e = "budget: عدد صحيح موجب"; }
+        else if (n == "depth") { if (!isIntStr(arg0()) || std::atoll(arg0().c_str()) < 1 || std::atoll(arg0().c_str()) > 50000) e = "depth: بين 1 و50000"; }
+        else if (n == "retry") { if (!isIntStr(arg0()) || std::atoi(arg0().c_str()) < 1 || std::atoi(arg0().c_str()) > 100) e = "retry: بين 1 و100"; }
+        else if (n == "engine") { if (arg0() != "vm" && arg0() != "interp") e = "engine: vm أو interp"; }
+        else if (n == "timeout") { if (rin::parseDuration(arg0()) <= 0) e = "timeout: مدّة مثل 500ms أو 5s أو 2m"; }
+        else if (n == "cwd") { if (arg0() != "script") e = "cwd: القيمة المدعومة script"; }
+        else if (n == "env") { if (arg0().find('=') == std::string::npos || arg0()[0] == '=') e = "env: الصيغة  env NAME=VALUE"; }
+        else if (n == "needs") { if (arg0() != "native") e = "needs: القيمة المدعومة native"; }
+        else if (n == "help") { if (d.args.empty()) e = "help: نص مطلوب"; }
+        else if (n == "arg") { rin::ArgDecl a; parseArgDecl(d, a, e); }
+        else if (n == "once" || n == "watch") { if (!d.args.empty()) e = n + ": لا يأخذ وسائط"; }
+        else if (n == "seal") { if (arg0().compare(0, 7, "sha256:") != 0 || arg0().size() != 71) e = "seal: الصيغة sha256:<64 hex> (أنشئه بـ rin shebang seal)"; }
+        else e = "توجيه غير معروف '" + n + "' (require budget depth engine timeout cwd env needs help arg once retry watch seal)";
+        if (!e.empty()) return at + e;
+    }
+    return "";
+}
+
+static std::string sealStatus(const std::string& src, const rin::Header& h) {   // "none" | "ok" | "BROKEN"
+    for (auto& d : h.dirs) if (d.name == "seal") return ("sha256:" + rin::sealOf(src)) == (d.args.empty() ? "" : d.args[0]) ? "ok" : "BROKEN";
+    return "none";
+}
+
+static void onTimeoutSignal(int) {
+    static const char m[] = "\n[rin] انتهت المهلة (#!rin timeout) — أُوقف البرنامج\n";
+    ssize_t r = write(2, m, sizeof(m) - 1); (void)r;
+    _exit(124);
+}
+
+static std::string rinLit(const rin::ArgDecl& a, const std::string& v) {
+    if (a.type == "int" || a.type == "float" || a.type == "bool") return v;
+    std::string o = "\"";
+    for (char c : v) { if (c == '\\') o += "\\\\"; else if (c == '"') o += "\\\""; else if (c == '\n') o += "\\n"; else if (c == '\r') o += "\\r"; else if (c == '\t') o += "\\t"; else o += c; }
+    return o + "\"";
+}
+
+static bool versionAtLeast(const std::string& have, const std::string& need) {
+    auto parts = [](const std::string& v) { std::vector<int> r; size_t i = 0; while (i <= v.size()) { size_t e = v.find('.', i); if (e == std::string::npos) e = v.size(); r.push_back(std::atoi(v.substr(i, e - i).c_str())); i = e + 1; } return r; };
+    auto a = parts(have), b = parts(need);
+    for (size_t i = 0; i < std::max(a.size(), b.size()); ++i) { int x = i < a.size() ? a[i] : 0, y = i < b.size() ? b[i] : 0; if (x != y) return x > y; }
+    return true;
+}
+
+// مُشرف: watch / retry — يشغّل نفسه ابناً ويراقبه (RIN_SUPERVISED=1 يمنع التداخل).
+static int superviseRun(const std::string& scriptPath, bool watch, int retries) {
+    std::vector<std::string> av; { std::ifstream f("/proc/self/cmdline", std::ios::binary); std::string c; while (std::getline(f, c, '\0')) av.push_back(c); }
+    ::setenv("RIN_SUPERVISED", "1", 1);
+    auto mt = [&]() { struct stat st; return stat(scriptPath.c_str(), &st) == 0 ? (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec : 0LL; };
+    int attempt = 0;
+    for (;;) {
+        long long m0 = mt();
+        pid_t pid = fork();
+        if (pid == 0) { std::vector<char*> cv; for (auto& x : av) cv.push_back(const_cast<char*>(x.c_str())); cv.push_back(nullptr); execv("/proc/self/exe", cv.data()); _exit(127); }
+        int st = 0; bool restarted = false;
+        for (;;) {
+            pid_t r = waitpid(pid, &st, WNOHANG);
+            if (r == pid) break;
+            if (watch && mt() != m0) { kill(pid, SIGTERM); waitpid(pid, &st, 0); restarted = true; break; }
+            usleep(100000);
+        }
+        if (restarted) { std::cerr << "[rin] تغيّر الملف — إعادة التشغيل\n"; attempt = 0; continue; }
+        int code = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + (WIFSIGNALED(st) ? WTERMSIG(st) : 0);
+        if (code == 0 && !watch) return 0;
+        if (watch) {
+            std::cerr << "[rin] انتهى (" << code << ") — بانتظار تغيّر الملف (watch)…\n";
+            while (mt() == m0) usleep(150000);
+            std::cerr << "[rin] تغيّر الملف — إعادة التشغيل\n"; attempt = 0; continue;
+        }
+        if (attempt < retries) { ++attempt; std::cerr << "[rin] فشل (" << code << ") — محاولة " << attempt << "/" << retries << " بعد ثانية\n"; sleep(1); continue; }
+        return code;
+    }
+}
+
+// يطبّق ترويسة الملف قبل التشغيل. يعيد -1 للمتابعة أو رمز خروج. rest = وسائط البرنامج (تُعاد مُصفّاة من الخيارات المعرَّفة).
+static int shebangPrepare(const std::string& raw, const std::string& path, std::vector<std::string>& rest, std::string& prelude) {
+    rin::Header h = rin::parseHeader(raw);
+    if (!h.present || h.dirs.empty()) return -1;
+    std::string err = validateHeader(h);
+    if (!err.empty()) { std::cerr << "rin: ترويسة غير صالحة في " << path << " — " << err << "\n"; return 2; }
+    if (sealStatus(raw, h) == "BROKEN") { std::cerr << "rin: ختم السلامة (#!rin seal) لا يطابق محتوى " << path << " — عُدِّل الملف بعد ختمه. لن يُشغَّل.\n      إن كان التعديل مقصوداً:  rin shebang seal " << path << "\n"; return 126; }
+    std::vector<rin::ArgDecl> decls; std::string helpText; double timeoutS = 0; bool watch = false, once = false; int retries = 0;
+    for (auto& d : h.dirs) {
+        const std::string a0 = d.args.empty() ? "" : d.args[0];
+        if (d.name == "require") { if (!versionAtLeast(kVersion, a0)) { std::cerr << "rin: " << path << " يتطلب Rin >= " << a0 << " (الإصدار الحالي " << kVersion << ")\n"; return 3; } }
+        else if (d.name == "needs") { const char* n = getenv("RIN_ALLOW_NATIVE"); if (!n || std::string(n) != "1") { std::cerr << "rin: " << path << " يتطلب جسر C++ الأصلي (needs native). شغّله صراحةً:  rin --allow-native " << path << "\n"; return 77; } }
+        else if (d.name == "arg") { rin::ArgDecl a; std::string e; parseArgDecl(d, a, e); decls.push_back(a); }
+        else if (d.name == "help") helpText = a0;
+        else if (d.name == "timeout") timeoutS = rin::parseDuration(a0);
+        else if (d.name == "watch") watch = true;
+        else if (d.name == "once") once = true;
+        else if (d.name == "retry") retries = std::atoi(a0.c_str());
+    }
+    // ---- الوسائط المعرَّفة → متغيّرات Rin + --help تلقائي ----
+    if (!decls.empty() || !helpText.empty()) {
+        std::string base = path; size_t k = base.find_last_of('/'); if (k != std::string::npos) base = base.substr(k + 1);
+        std::map<std::string, std::string> val; std::vector<std::string> pos; bool endOpts = false;
+        for (size_t i = 0; i < rest.size(); ++i) {
+            const std::string& t = rest[i];
+            if (endOpts || t.size() < 2 || t[0] != '-') { pos.push_back(t); continue; }
+            if (t == "--") { endOpts = true; continue; }
+            if (t == "-h" || t == "--help") {
+                std::cout << "الاستعمال: " << base << " [خيارات] [وسائط]\n";
+                if (!helpText.empty()) std::cout << helpText << "\n";
+                if (!decls.empty()) std::cout << "\nالخيارات:\n";
+                for (auto& a : decls) {
+                    std::string lhs = "  --" + a.name + (a.type == "bool" ? "" : " <" + a.type + ">");
+                    std::cout << lhs << std::string(lhs.size() < 26 ? 26 - lhs.size() : 2, ' ') << a.help << (a.hasDef ? "  (الافتراضي: " + a.def + ")" : "  (مطلوب)") << "\n";
+                }
+                std::cout << "  -h, --help              هذه الرسالة\n";
+                return 0;
+            }
+            std::string nm = t.substr(2), v; bool hasV = false; size_t e = nm.find('=');
+            if (e != std::string::npos) { v = nm.substr(e + 1); nm = nm.substr(0, e); hasV = true; }
+            bool neg = false; rin::ArgDecl* d = nullptr;
+            for (auto& a : decls) if (a.name == nm) d = &a;
+            if (!d && nm.compare(0, 3, "no-") == 0) for (auto& a : decls) if (a.type == "bool" && a.name == nm.substr(3)) { d = &a; neg = true; }
+            if (!d) { std::cerr << "rin: خيار غير معروف '" << t << "' — جرّب --help\n"; return 2; }
+            if (d->type == "bool") { if (!hasV) v = neg ? "false" : "true"; }
+            else if (!hasV) { if (i + 1 >= rest.size()) { std::cerr << "rin: --" << d->name << " يحتاج قيمة (" << d->type << ")\n"; return 2; } v = rest[++i]; }
+            bool ok = d->type == "str" || (d->type == "int" && isIntStr(v)) || (d->type == "float" && isFloatStr(v)) || (d->type == "bool" && (v == "true" || v == "false"));
+            if (!ok) { std::cerr << "rin: --" << d->name << ": '" << v << "' ليست من نوع " << d->type << "\n"; return 2; }
+            val[d->name] = v;
+        }
+        for (auto& a : decls) {
+            std::string v;
+            if (val.count(a.name)) v = val[a.name]; else if (a.hasDef) v = a.def;
+            else { std::cerr << "rin: الخيار المطلوب --" << a.name << " غير موجود — جرّب --help\n"; return 2; }
+            prelude += "let " + a.name + " = " + rinLit(a, v) + "; ";
+        }
+        rest = pos;
+    }
+    // ---- مُشرف (watch/retry) ----
+    char rp[PATH_MAX]; std::string real = realpath(path.c_str(), rp) ? rp : path;
+    bool supervised = getenv("RIN_SUPERVISED") != nullptr;
+    if (!supervised && (watch || retries > 0)) {
+        if (once) {
+            std::string lp = "/tmp/rin-once-" + rin::sha256Hex(real).substr(0, 16) + ".lock";
+            int fd = open(lp.c_str(), O_CREAT | O_RDWR, 0644);
+            if (fd < 0 || flock(fd, LOCK_EX | LOCK_NB) != 0) { std::cerr << "rin: " << path << " يعمل بالفعل (#!rin once)\n"; return 75; }
+        }
+        return superviseRun(path, watch, retries);
+    }
+    if (once && !supervised) {
+        std::string lp = "/tmp/rin-once-" + rin::sha256Hex(real).substr(0, 16) + ".lock";
+        int fd = open(lp.c_str(), O_CREAT | O_RDWR, 0644);
+        if (fd < 0 || flock(fd, LOCK_EX | LOCK_NB) != 0) { std::cerr << "rin: " << path << " يعمل بالفعل (#!rin once)\n"; return 75; }
+    }
+    // ---- بيئة التشغيل ----
+    for (auto& d : h.dirs) {
+        const std::string a0 = d.args.empty() ? "" : d.args[0];
+        if (d.name == "env") { size_t e = a0.find('='); ::setenv(a0.substr(0, e).c_str(), a0.substr(e + 1).c_str(), 0); }
+        else if (d.name == "engine") { if (a0 == "vm") ::setenv("RIN_ENGINE", "vm", 0); else ::unsetenv("RIN_ENGINE"); }
+        else if (d.name == "budget") { if (g_runtimeBudget == 0) g_runtimeBudget = std::atoll(a0.c_str()); }
+        else if (d.name == "depth") { if (!g_depthFlag) rin::Interpreter::setDefaultMaxCallDepth(std::atoi(a0.c_str())); }
+        else if (d.name == "cwd") { size_t k = real.find_last_of('/'); if (k != std::string::npos && k > 0) { if (chdir(real.substr(0, k).c_str()) != 0) std::cerr << "rin: تعذّر cwd=script\n"; } }
+    }
+    if (timeoutS > 0) {
+        struct sigaction sa; std::memset(&sa, 0, sizeof sa); sa.sa_handler = onTimeoutSignal; sigaction(SIGALRM, &sa, nullptr);
+        struct itimerval it; std::memset(&it, 0, sizeof it); it.it_value.tv_sec = (time_t)timeoutS; it.it_value.tv_usec = (suseconds_t)((timeoutS - (time_t)timeoutS) * 1e6);
+        setitimer(ITIMER_REAL, &it, nullptr);
+    }
+    return -1;
+}
+
 static int realMain(int argc, char** argv) {
     // RIN_AVA: إن كان هذا الملف التنفيذي ناتجاً عن rin_ava (برنامج Rin مُلحَق في نهايته) فشغّله
     // مباشرة، وكل وسائط سطر الأوامر تذهب للبرنامج كما هي (دون تفسير خيارات rin).
@@ -1565,7 +1927,7 @@ static int realMain(int argc, char** argv) {
     while (argc >= 2) {
         std::string a = argv[1];
         long long n = 0;
-        if (parseRuntimeLimit(a, "--max-depth", 1, 50000, n)) rin::Interpreter::setDefaultMaxCallDepth(static_cast<int>(n));
+        if (parseRuntimeLimit(a, "--max-depth", 1, 50000, n)) { rin::Interpreter::setDefaultMaxCallDepth(static_cast<int>(n)); g_depthFlag = true; }
         else if (parseRuntimeLimit(a, "--budget", 0, 1000000000000LL, n)) g_runtimeBudget = n;
         else if (a == "--vm" || a == "--engine=vm") ::setenv("RIN_ENGINE", "vm", 1);
         else if (a == "--interp" || a == "--engine=interp") ::unsetenv("RIN_ENGINE");
@@ -1639,6 +2001,7 @@ static int realMain(int argc, char** argv) {
             return rin::terminal::run(topt);
         }
 
+        if (cmd == "shebang") return cmdShebang(rest);   // #!/bin/rin (docs/shebang.md)
         if (cmd == "new") return cmdNew(rest.empty() ? "" : rest[0]);
         if (cmd == "build") return cmdBuild(rest);
         if (cmd == "run") return cmdRun(rest);
@@ -1698,9 +2061,14 @@ static int realMain(int argc, char** argv) {
         source = readAll(std::cin);
     }
 
+    std::string headerPrelude;
+    if (sourceName != "<stdin>" && sourceName != "<inline>") {
+        int hrc = shebangPrepare(source, sourceName, rest, headerPrelude);   // ترويسة #!rin: عقد التنفيذ
+        if (hrc >= 0) return hrc;
+    }
     rin::Interpreter interp;
     if (g_runtimeBudget > 0) interp.setExecutionBudget(g_runtimeBudget);
-    if (sourceName != "<stdin>" && sourceName != "<inline>") source = rinzPrelude(sourceName, interp) + source;
+    if (sourceName != "<stdin>" && sourceName != "<inline>") { rin::stripShebang(source); source = headerPrelude + rinzPrelude(sourceName, interp) + source; }
     interp.setProgramArgs(rest);
     bool ok = runSource(source, sourceName, interp);
     return ok ? 0 : 1;
