@@ -1080,7 +1080,7 @@ void Interpreter::registerNativesExtra3() {
         guardWrite(s->second, "container.moveField", src, line);
         guardWrite(d->second, "container.moveField", dst, line);
         d->second->values[field] = f->second;
-        s->second->values.erase(f);
+        s->second->values.erase(f); fastEpoch_++;
         return B(true);
     };
     // container.getPath(name, "a.b.0.c", default?)
