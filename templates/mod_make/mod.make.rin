@@ -1,0 +1,21 @@
+#!/bin/rin
+// قالب جاهز — انسخه إلى جذر مشروعك وعدّله
+@import "mod.make";
+
+mm_reset(".");
+mm_meta("myproject", "0.1.0", "وصف المشروع");
+
+// اختر وصفة:
+make_mod("app", "myproject", {
+    "version": "0.1.0",
+    "description": "وصف المشروع",
+    "test": true,
+    "make_unit": true
+});
+
+// أو أضف ملفات حرّة:
+// mm_dir("docs");
+// mm_file("docs/architecture.md", "# Architecture\n");
+
+mm_dry_run();
+// mm_apply();
