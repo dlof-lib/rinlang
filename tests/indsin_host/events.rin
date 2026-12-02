@@ -1,0 +1,14 @@
+<warp n={0} />
+<warp msg={"idle"} />
+<Rin>
+fun inc() { n = n + 1; }
+fun hold() { msg = "held"; }
+fun over() { msg = "hover"; }
+fun out() { msg = "idle"; }
+</Rin>
+<Column#root padding=16 gap=10>
+  <Text#count text={"Count: " + str(n)} size=16 />
+  <Text#status text={"State: " + msg} size=14 />
+  <Button#plus label="+" onTap={inc()} onLongPress={hold()} onHoverEnter={over()} onHoverExit={out()} />
+  <Input#field placeholder="type" />
+</Column>
