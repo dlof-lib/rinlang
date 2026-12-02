@@ -1,0 +1,12 @@
+// forge — أمر إنشاء المكتبات:  rin tools/forge.rin <أمر> [وسائط]
+//   new <name> [dir] · build|test [dir] [--force --lint --docs] · lint|docs [dir]
+//   publish [dir] --registry R [--key K] · fetch <name[@range]> --registry R · list --registry R · yank <name@ver> --registry R
+//   info|verify <file.rlib> · diff <old.rlib> <new.rlib>
+@import "lib/rinbc.og.rin";
+@import "lib/libforge.og.rin";
+@import "lib/forgekit.og.rin";
+
+let forgeArgs = [];
+try { forgeArgs = slab.args(); } catch (e) { forgeArgs = []; }
+let forgeRes = fk_run(forgeArgs);
+for l in forgeRes["lines"] { print l; }
