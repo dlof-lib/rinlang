@@ -574,7 +574,11 @@
    "make",
    "with",
    "alias",
-   "unalias"
+   "unalias",
+   "repeat",
+   "endrepeat",
+   "forge",
+   "assert"
   ],
   "shortcuts": {
    "def": "define",
@@ -591,7 +595,9 @@
    "wi": "with",
    "err": "error",
    "warn": "warning",
-   "once": "pragma once"
+   "once": "pragma once",
+   "rep": "repeat",
+   "endrep": "endrepeat"
   },
   "builtinMacros": [
    "__LINE__",
@@ -603,7 +609,13 @@
    "__CONTAINER_DEPTH__",
    "__VA_ARGS__",
    "__CAT",
-   "__STR"
+   "__STR",
+   "__COUNTER__",
+   "__TARGET__",
+   "__INDEX__",
+   "__FORGE_NAME__",
+   "__FORGE_VERSION__",
+   "__FORGE_DESC__"
   ]
  },
  "escapes": {
