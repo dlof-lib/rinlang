@@ -18,6 +18,8 @@
 //  ماكروات مدمجة: __LINE__  __FILE__  __OS__  __RIN_PP__  __CONTAINER__  __CONTAINER_KIND__  __CONTAINER_DEPTH__
 //  حاويات (انظر docs/PREPROCESSOR.md): RIN___container T(p) ... RIN___endcontainer ثم RIN___make T(args) as Name [kind=K] أو RIN___with T(args)
 //  أقواس الاستدعاء: RIN___define F(a, b) | F[a, b] | F{a, b} (يُستدعى بالقوس نفسه)؛ معاملات مفصولة بـ `;` ← استدعاء بـ `;`: MAX2(a; b)
+//  تطوير المكتبات: RIN___repeat V in 1..N | a, b, c ... RIN___endrepeat (توليد متكرّر، مع __INDEX__) · RIN___forge name x.y.z [وصف] (بيانات مكتبة libforge)
+//                  · RIN___assert EXPR[, "رسالة"] · __COUNTER__ · __TARGET__ ("host" افتراضي؛ libforge يضبطها "bytecode")
 //  اختصارات التوجيهات: def un ifd ifn ei el fi inc ct endct mk wi err warn once ؛ ولك: RIN___alias SHORT DIRECTIVE / RIN___unalias SHORT
 //
 //  الضمانات:
@@ -67,6 +69,7 @@ struct Result {
     std::string text;
     std::vector<Message> messages;
     std::vector<std::string> includes;               // الملفات المضمَّنة فعلياً بالترتيب
+    std::map<std::string, std::string> forge;        // بيانات RIN___forge: name · version · description (فارغة إن لم تُستعمل)
 };
 
 // فحص رخيص: هل في المصدر سطر توجيه `RIN___`؟ (يتجاهل ما داخل النصوص المتعددة الأسطر تقريبياً — الفحص الدقيق في process)
@@ -107,6 +110,7 @@ class Processor {
 public:
     explicit Processor(const Options& o) : opt(o) {
         macros["__RIN_PP__"] = {false, false, {}, "1"};
+        macros["__TARGET__"] = {false, false, {}, "\"host\""};
 #if defined(__ANDROID__)
         macros["__OS__"] = {false, false, {}, "\"android\""};
 #elif defined(__EMSCRIPTEN__)
@@ -129,6 +133,7 @@ public:
         r.text = std::move(out);
         r.messages = std::move(msgs);
         r.includes = std::move(included);
+        r.forge = forgeMeta;
         return r;
     }
 
@@ -143,6 +148,8 @@ private:
     std::vector<std::string> stack;
     bool failed = false;
     std::string curFile;
+    std::map<std::string, std::string> forgeMeta;
+    long counter = 0;        // __COUNTER__
     long budget = 4000000;   // سقف حجم التوسيع (يمنع الانفجار)
 
     void err(int line, const std::string& t) { failed = true; msgs.push_back({true, curFile, line, t}); }
@@ -206,14 +213,16 @@ private:
     std::map<std::string, std::string> dirAlias;
     static bool isCanonicalDirective(const std::string& d) {
         static const char* const k[] = {"define", "undef", "if", "ifdef", "ifndef", "elif", "else", "endif", "include", "pragma",
-                                        "error", "warning", "container", "endcontainer", "make", "with", "alias", "unalias"};
+                                        "error", "warning", "container", "endcontainer", "make", "with", "alias", "unalias",
+                                        "repeat", "endrepeat", "forge", "assert"};
         for (const char* x : k) if (d == x) return true;
         return false;
     }
     static const char* builtinAlias(const std::string& d) {
         static const char* const t[][2] = {{"def", "define"}, {"un", "undef"}, {"ifd", "ifdef"}, {"ifn", "ifndef"}, {"ei", "elif"}, {"el", "else"},
                                            {"fi", "endif"}, {"inc", "include"}, {"ct", "container"}, {"endct", "endcontainer"}, {"mk", "make"},
-                                           {"wi", "with"}, {"err", "error"}, {"warn", "warning"}};
+                                           {"wi", "with"}, {"err", "error"}, {"warn", "warning"},
+                                           {"rep", "repeat"}, {"endrep", "endrepeat"}};
         for (auto& e : t) if (d == e[0]) return e[1];
         return nullptr;
     }
@@ -312,6 +321,7 @@ private:
         size_t j = i;
         while (j < s.size() && idChar((unsigned char)s[j])) j++;
         const std::string name = s.substr(i, j - i);
+        if (name == "__COUNTER__") { out = std::to_string(counter++); i = j; return true; }
         if (name == "__LINE__") { out = std::to_string(line); i = j; return true; }
         if (name == "__FILE__") { out = quote(curFile); i = j; return true; }
         if (name == "__CONTAINER__") { out = quote(cstack.empty() ? std::string() : cstack.back().first); i = j; return true; }
@@ -569,6 +579,34 @@ private:
                             continue;
                         }
                     }
+                    {   // RIN___repeat VAR in LIST ... RIN___endrepeat : توليد متكرّر؛ الجسم خام (بلا توجيهات) ويُسطَّح في سطر التوجيه
+                        std::string t0 = trim(text);
+                        size_t pw = 0; while (pw < t0.size() && idChar((unsigned char)t0[pw])) pw++;
+                        if (canonDirective(t0.substr(0, pw)) == "repeat" && active()) {
+                            std::string body; bool closed = false; int taken = 0;
+                            while (i < n) {
+                                size_t e = src.find('\n', i); if (e == std::string::npos) e = n;
+                                std::string ln = src.substr(i, e - i);
+                                i = (e < n) ? e + 1 : n; taken++;
+                                std::string tl = trim(ln);
+                                if (tl.compare(0, 6, "RIN___") == 0) {
+                                    std::string dn = trim(tl.substr(6));
+                                    size_t dw = 0; while (dw < dn.size() && idChar((unsigned char)dn[dw])) dw++;
+                                    if (canonDirective(dn.substr(0, dw)) == "endrepeat") { closed = true; break; }
+                                    err(dline + taken, "directives are not allowed inside a RIN___repeat body (found `" + tl + "`)");
+                                }
+                                body += ln; body += '\n';
+                            }
+                            if (!closed) err(dline, "RIN___repeat without RIN___endrepeat");
+                            std::string gen = repeatBody(trim(t0.substr(pw)), body, dline);
+                            int extra = 0; for (char gc : gen) if (gc == '\n') extra++;
+                            if (extra) warn(dline, "RIN___repeat output has multi-line strings: line numbers after it shift by " + std::to_string(extra));
+                            out += gen;
+                            out.append((size_t)(consumed + taken), '\n');
+                            line += consumed + taken + extra; lineStart = true;
+                            continue;
+                        }
+                    }
                     directive(trim(text), dline, conds, out, depth);
                     out.append((size_t)consumed, '\n');
                     line += consumed; lineStart = true;
@@ -723,7 +761,127 @@ private:
             warn(line, "unknown RIN___pragma `" + rest + "` ignored"); return;
         }
         if (d == "include") { include(expand(rest, line), line, out, depth); return; }
+        if (d == "forge") { forgeDirective(rest, line); return; }
+        if (d == "assert") { assertDirective(rest, line); return; }
+        if (d == "endrepeat") { err(line, "RIN___endrepeat without RIN___repeat"); return; }
         err(line, "unknown directive `RIN___" + d + "`");
+    }
+
+    // RIN___forge name x.y.z [وصف…] : بيانات المكتبة. تُعرِّف __FORGE_NAME__ __FORGE_VERSION__ __FORGE_DESC__ وتُرجَع في Result::forge (يقرؤها libforge).
+    void forgeDirective(const std::string& rest, int line) {
+        size_t i = 0; while (i < rest.size() && rest[i] != ' ' && rest[i] != '\t') i++;
+        const std::string name = rest.substr(0, i);
+        std::string r2 = trim(rest.substr(i));
+        size_t j = 0; while (j < r2.size() && r2[j] != ' ' && r2[j] != '\t') j++;
+        const std::string ver = r2.substr(0, j);
+        std::string desc = trim(r2.substr(j));
+        bool okName = !name.empty() && name[0] >= 'a' && name[0] <= 'z' && name.size() <= 64;
+        for (char c : name) if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) okName = false;
+        if (!okName) { err(line, "RIN___forge: invalid library name `" + name + "` (a-z 0-9 _ - ; must start with a letter)"); return; }
+        int dots = 0; bool okVer = !ver.empty();
+        for (size_t k = 0; k < ver.size(); k++) {
+            if (ver[k] == '.') { dots++; if (k == 0 || ver[k - 1] == '.' || k + 1 == ver.size()) okVer = false; }
+            else if (!std::isdigit((unsigned char)ver[k])) okVer = false;
+        }
+        if (!okVer || dots != 2) { err(line, "RIN___forge: invalid version `" + ver + "` (expected x.y.z)"); return; }
+        if (desc.size() >= 2 && desc.front() == '"' && desc.back() == '"') desc = desc.substr(1, desc.size() - 2);
+        if (!forgeMeta.empty()) warn(line, "RIN___forge declared more than once; the last one wins");
+        forgeMeta["name"] = name; forgeMeta["version"] = ver; forgeMeta["description"] = desc;
+        macros["__FORGE_NAME__"] = {false, false, {}, quote(name)};
+        macros["__FORGE_VERSION__"] = {false, false, {}, quote(ver)};
+        macros["__FORGE_DESC__"] = {false, false, {}, quote(desc)};
+    }
+
+    // RIN___assert EXPR  أو  RIN___assert EXPR, "رسالة"
+    void assertDirective(const std::string& rest, int line) {
+        std::string expr = rest, msg;
+        if (rest.size() >= 2 && rest.back() == '"') {
+            size_t q = rest.rfind('"', rest.size() - 2);
+            if (q != std::string::npos && q > 0) {
+                size_t c = q; while (c > 0 && (rest[c - 1] == ' ' || rest[c - 1] == '\t')) c--;
+                if (c > 0 && rest[c - 1] == ',') { expr = trim(rest.substr(0, c - 1)); msg = rest.substr(q + 1, rest.size() - q - 2); }
+            }
+        }
+        if (trim(expr).empty()) { err(line, "RIN___assert needs an expression"); return; }
+        if (!evalCond(expr, line)) err(line, "RIN___assert failed: " + (msg.empty() ? trim(expr) : msg));
+    }
+
+    // ---- RIN___repeat ----
+    static std::string stripComments(const std::string& body) {   // يحذف // خارج النصوص، ويضمّ الأسطر بمسافة
+        std::string o; size_t i = 0;
+        while (i < body.size()) {
+            size_t e = body.find('\n', i); if (e == std::string::npos) e = body.size();
+            std::string ln = body.substr(i, e - i); i = e + 1;
+            for (size_t k = 0; k < ln.size();) {
+                if (ln[k] == '"' || ln[k] == '`') { k = skipString(ln, k); continue; }
+                if (ln[k] == '/' && k + 1 < ln.size() && ln[k + 1] == '/') { ln = ln.substr(0, k); break; }
+                k++;
+            }
+            ln = trim(ln);
+            if (!ln.empty()) { if (!o.empty()) o += ' '; o += ln; }
+        }
+        return o;
+    }
+    static std::string subst(const std::string& s, const std::string& var, const std::string& val, const std::string& idx) {
+        std::string o; size_t i = 0;
+        while (i < s.size()) {
+            char c = s[i];
+            if (c == '"' || c == '`') { size_t e = skipString(s, i); o.append(s, i, e - i); i = e; continue; }
+            if (c == '#' || c == '.') { o += c; i++; if (i < s.size() && idStart((unsigned char)s[i])) { size_t q = i; while (q < s.size() && idChar((unsigned char)s[q])) q++; o.append(s, i, q - i); i = q; } continue; }
+            if (std::isdigit((unsigned char)c)) { size_t q = i; while (q < s.size() && (idChar((unsigned char)s[q]) || (s[q] == '.' && q + 1 < s.size() && std::isdigit((unsigned char)s[q + 1])))) q++; o.append(s, i, q - i); i = q; continue; }
+            if (idStart((unsigned char)c)) {
+                size_t q = i; while (q < s.size() && idChar((unsigned char)s[q])) q++;
+                std::string w = s.substr(i, q - i);
+                o += (w == var) ? val : (w == "__INDEX__") ? idx : w;
+                i = q; continue;
+            }
+            o += c; i++;
+        }
+        return o;
+    }
+    std::string repeatBody(const std::string& header, const std::string& rawBody, int line) {
+        size_t i = 0; while (i < header.size() && idChar((unsigned char)header[i])) i++;
+        const std::string var = header.substr(0, i);
+        std::string r2 = trim(header.substr(i));
+        if (var.empty() || !idStart((unsigned char)var[0]) || r2.compare(0, 2, "in") != 0 || r2.size() < 3 || !(r2[2] == ' ' || r2[2] == '\t')) {
+            err(line, "RIN___repeat expects: RIN___repeat VAR in A..B   |   RIN___repeat VAR in a, b, c"); return "";
+        }
+        std::string list = trim(r2.substr(2));
+        std::vector<std::string> vals;
+        size_t dd = list.find("..");
+        if (dd != std::string::npos && list.find('"') == std::string::npos && list.find(',') == std::string::npos) {
+            // الحدّان يُوسَّعان كلٌّ على حدة (لأن `..COUNT` يبدو كخاصية بعد نقطة فلا يُوسَّع في نص واحد)
+            std::string a = trim(expand(trim(list.substr(0, dd)), line)), b = trim(expand(trim(list.substr(dd + 2)), line));
+            auto isInt = [](const std::string& x) { if (x.empty()) return false; size_t k = (x[0] == '-') ? 1 : 0; if (k == x.size()) return false; for (; k < x.size(); k++) if (!std::isdigit((unsigned char)x[k])) return false; return x.size() < 10; };
+            if (!isInt(a) || !isInt(b)) { err(line, "RIN___repeat: range bounds must be integers (A..B)"); return ""; }
+            long lo = std::stol(a), hi = std::stol(b);
+            if (hi - lo > 4095 || hi < lo) { err(line, hi < lo ? "RIN___repeat: empty range" : "RIN___repeat: range too large (max 4096)"); return ""; }
+            for (long v = lo; v <= hi; v++) vals.push_back(std::to_string(v));
+        } else {
+            list = trim(expand(list, line));
+            if (list.size() >= 2 && list.front() == '[' && list.back() == ']') list = list.substr(1, list.size() - 2);
+            std::string cur; std::vector<char> st;
+            for (size_t k = 0; k < list.size();) {
+                char c = list[k];
+                if (c == '"' || c == '`') { size_t e = skipString(list, k); cur += list.substr(k, e - k); k = e; continue; }
+                if (isOpen(c)) st.push_back(closerOf(c)); else if (isClose(c) && !st.empty()) st.pop_back();
+                if (c == ',' && st.empty()) { vals.push_back(trim(cur)); cur.clear(); k++; continue; }
+                cur += c; k++;
+            }
+            if (!trim(cur).empty() || !vals.empty()) vals.push_back(trim(cur));
+            for (auto& v : vals) if (v.empty()) { err(line, "RIN___repeat: empty item in list"); return ""; }
+            if (vals.size() > 4096) { err(line, "RIN___repeat: list too large (max 4096)"); return ""; }
+        }
+        if (vals.empty()) { err(line, "RIN___repeat: empty list"); return ""; }
+        const std::string body = stripComments(rawBody);
+        std::string all;
+        for (size_t k = 0; k < vals.size(); k++) {
+            std::set<std::string> hide;
+            std::string piece = expandString(subst(body, var, vals[k], std::to_string(k)), hide, line);
+            if (k) all += ' ';
+            all += piece;
+        }
+        return all;
     }
 
     // RIN___container NAME(p1, p2 = ...) : header = "NAME(params)" ; body = نص خام متعدد الأسطر
