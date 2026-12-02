@@ -19,8 +19,16 @@ static std::string wordKind(EditorEngine& e, int line, const std::string& word, 
     }
     return "none";
 }
+// RinSyn يُصدر `@tmpl` و `@evens` و `@body` كامتداد واحد يشمل علامة @ (القديم كان يفصلها): نقبل كليهما —
+// الكلمة نفسها تماماً، أو الكلمة مسبوقة مباشرةً بـ @ ضمن امتداد واحد.
 static bool isKind(EditorEngine& e, int line, const std::string& w, HighlightKind k) {
-    HighlightKind got; return wordKind(e, line, w, &got) == "ok" && got == k;
+    HighlightKind got;
+    if (wordKind(e, line, w, &got) == "ok") return got == k;
+    return wordKind(e, line, "@" + w, &got) == "ok" && got == k;
+}
+// نداء لدالة مدمجة (repeat/len/…): Call في المسار القديم، Builtin في RinSyn.
+static bool isCallKind(EditorEngine& e, int line, const std::string& w) {
+    return isKind(e, line, w, HighlightKind::Call) || isKind(e, line, w, HighlightKind::Builtin);
 }
 
 int main(int argc, char** argv) {
@@ -37,7 +45,7 @@ int main(int argc, char** argv) {
     CHECK(isKind(e, 0, "limit", HighlightKind::Modifier), "limit kw");
     CHECK(isKind(e, 0, "in", HighlightKind::Modifier), "in kw");
     CHECK(!isKind(e, 3, "loop", HighlightKind::Control), "let loop stays ident");
-    CHECK(isKind(e, 4, "repeat", HighlightKind::Call), "repeat() call not loop");
+    CHECK(isCallKind(e, 4, "repeat"), "repeat() call not loop");
     CHECK(isKind(e, 5, "outer", HighlightKind::Label), "label");
     CHECK(isKind(e, 6, "outer", HighlightKind::Label), "continue label");
     CHECK(isKind(e, 6, "when", HighlightKind::Modifier), "when");
