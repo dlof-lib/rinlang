@@ -25,6 +25,15 @@
 #include <sys/stat.h>
 #include <unordered_map>
 #include <vector>
+#if defined(__has_include)
+#  if __has_include("../../../app/src/main/cpp/bbr/rin_bbr.h")
+#    include "../../../app/src/main/cpp/bbr/rin_bbr.h"
+#    define RIN_VM_HAVE_BBR 1
+#  endif
+#endif
+#ifndef RIN_VM_HAVE_BBR
+#  define RIN_VM_HAVE_BBR 0
+#endif
 
 namespace rin_vm {
 
@@ -79,8 +88,13 @@ inline std::string serialize(const Image& im) {
     return out;
 }
 
-inline bool deserialize(const std::string& bytes, Image& im, std::string* err = nullptr) {
+inline bool deserialize(const std::string& bytes_in, Image& im, std::string* err = nullptr) {
     auto fail = [&](const char* m) { if (err) *err = m; return false; };
+    std::string bbrRaw;   // BBR: ضغط شفّاف (صورة .rvm مضغوطة بـ rinBBR تُفكّ هنا)
+#if RIN_VM_HAVE_BBR
+    if (rin::bbr::isBBR(bytes_in)) { try { bbrRaw = rin::bbr::decompress(bytes_in); } catch (const std::exception& e) { if (err) *err = std::string("BBR: ") + e.what(); return false; } }
+#endif
+    const std::string& bytes = bbrRaw.empty() ? bytes_in : bbrRaw;
     if (bytes.size() < 4 + 4 + 8 || bytes.compare(0, 4, kMagic) != 0) return fail("not an RVM1 image");
     uint64_t want = 0;
     for (int i = 7; i >= 0; --i) want = (want << 8) | static_cast<unsigned char>(bytes[bytes.size() - 8 + i]);
