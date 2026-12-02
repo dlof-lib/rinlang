@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ألوان أنواع التلوين الجديدة التي يُنتجها محرّك RinSyn (48..56) — الوضع الليلي. -->
+<resources>
+    <color name="syntax_escape">#D7BA7D</color>
+    <color name="syntax_interp">#4DD0E1</color>
+    <color name="syntax_format_spec">#E0A070</color>
+    <color name="syntax_embedded">#BCAAA4</color>
+    <color name="syntax_rin_builtin">#C3A6FF</color>
+    <color name="syntax_doc_comment">#7FA18B</color>
+    <color name="syntax_namespace">@color/syntax_class</color>
+    <color name="syntax_variable_decl">#9CDCFE</color>
+    <color name="syntax_macro">#D291E4</color>
+</resources>
