@@ -377,7 +377,10 @@ class RinCodeEditorView @JvmOverloads constructor(
         HighlightKind.MODIFIER -> fontItalic
         HighlightKind.PARAMETER -> fontMediumItalic
         HighlightKind.LABEL, HighlightKind.TEMPLATE -> fontBoldItalic
-        HighlightKind.COMMENT, HighlightKind.PK_COMMENT -> fontLightItalic
+        HighlightKind.BUILTIN, HighlightKind.MACRO -> fontSemiBold
+        HighlightKind.NAMESPACE -> fontBold
+        HighlightKind.ESCAPE, HighlightKind.INTERP, HighlightKind.FORMAT_SPEC, HighlightKind.VARIABLE -> fontMedium
+        HighlightKind.COMMENT, HighlightKind.PK_COMMENT, HighlightKind.DOC_COMMENT -> fontLightItalic
         HighlightKind.OPERATOR -> symMedium
         HighlightKind.COMPARE -> symSemiBold
         HighlightKind.FLOW -> symBold
@@ -616,6 +619,16 @@ class RinCodeEditorView @JvmOverloads constructor(
     private val colorIxState = ContextCompat.getColor(context, R.color.ix_state)
     private val colorIxBrace = ContextCompat.getColor(context, R.color.ix_brace)
     private val colorIxStruct = ContextCompat.getColor(context, R.color.ix_struct)
+    // ألوان أنواع RinSyn (48..56) — colors_rinsyn_syntax.xml (تتبدّل مع الوضع الليلي).
+    private val colorEscape = ContextCompat.getColor(context, R.color.syntax_escape)
+    private val colorInterp = ContextCompat.getColor(context, R.color.syntax_interp)
+    private val colorFormatSpec = ContextCompat.getColor(context, R.color.syntax_format_spec)
+    private val colorEmbedded = ContextCompat.getColor(context, R.color.syntax_embedded)
+    private val colorRinBuiltin = ContextCompat.getColor(context, R.color.syntax_rin_builtin)
+    private val colorDocComment = ContextCompat.getColor(context, R.color.syntax_doc_comment)
+    private val colorNamespace = ContextCompat.getColor(context, R.color.syntax_namespace)
+    private val colorVariableDecl = ContextCompat.getColor(context, R.color.syntax_variable_decl)
+    private val colorMacro = ContextCompat.getColor(context, R.color.syntax_macro)
     // أحمر — خارج المنظومة الست عمداً: حالة تنبيه (خطأ نحوي) لا مفهوم لغوي، ويجب أن يبقى
     // قابلاً للتمييز الفوري عن الستة جميعاً بلا التباس.
     private val colorError = ContextCompat.getColor(context, R.color.syntax_error)
@@ -1523,11 +1536,12 @@ class RinCodeEditorView @JvmOverloads constructor(
         when (kind) {
             HighlightKind.KEYWORD, HighlightKind.CONTROL, HighlightKind.TYPE, HighlightKind.CLASS,
             HighlightKind.FUNCTION_DEF, HighlightKind.AT, HighlightKind.PREPROCESSOR,
-            HighlightKind.IX_TAG, HighlightKind.IX_TAG_CUSTOM, HighlightKind.IX_STRUCT, HighlightKind.IX_STATE -> { bold = true; italic = false }
+            HighlightKind.IX_TAG, HighlightKind.IX_TAG_CUSTOM, HighlightKind.IX_STRUCT, HighlightKind.IX_STATE,
+            HighlightKind.NAMESPACE, HighlightKind.MACRO -> { bold = true; italic = false }
             HighlightKind.LABEL, HighlightKind.TEMPLATE -> { bold = true; italic = true }
             HighlightKind.TEMPLATE_KW -> { bold = true; italic = false }
             HighlightKind.PARAMETER -> { bold = false; italic = true }
-            HighlightKind.COMMENT, HighlightKind.PK_COMMENT, HighlightKind.MODIFIER -> { bold = false; italic = true }
+            HighlightKind.COMMENT, HighlightKind.PK_COMMENT, HighlightKind.DOC_COMMENT, HighlightKind.MODIFIER -> { bold = false; italic = true }
             else -> { bold = false; italic = false }
         }
         textPaint.isFakeBoldText = bold
@@ -1620,6 +1634,15 @@ class RinCodeEditorView @JvmOverloads constructor(
         HighlightKind.IX_STATE -> colorIxState
         HighlightKind.IX_BRACE -> colorIxBrace
         HighlightKind.IX_STRUCT -> colorIxStruct
+        HighlightKind.ESCAPE -> colorEscape
+        HighlightKind.INTERP -> colorInterp
+        HighlightKind.FORMAT_SPEC -> colorFormatSpec
+        HighlightKind.EMBEDDED -> colorEmbedded
+        HighlightKind.BUILTIN -> colorRinBuiltin
+        HighlightKind.DOC_COMMENT -> colorDocComment
+        HighlightKind.NAMESPACE -> colorNamespace
+        HighlightKind.VARIABLE -> colorVariableDecl
+        HighlightKind.MACRO -> colorMacro
         else -> colorDefault
     }
 
