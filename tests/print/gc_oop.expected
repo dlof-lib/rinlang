@@ -1,0 +1,11 @@
+📥 @import: تم استيراد "lib/gc.og.rin" (من القرص)
+📥 @import: تم استيراد "lib/gc_oop.rin" (من القرص)
+mode0=generational
+kept: a->b live=2
+caught=boom verify=0
+weak-before=true
+weak-after=true finalized=1
+eph-alive=true
+eph-dead=true
+after-load verify=0 errors=0
+fuzz bad=0
