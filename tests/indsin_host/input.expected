@@ -1,0 +1,2 @@
+session:init: texts=[type|Hi ]
+session:input: handled changed=["name"] texts=[type|Hi Rin]
