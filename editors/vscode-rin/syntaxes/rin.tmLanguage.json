@@ -1,0 +1,271 @@
+{
+ "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+ "name": "Rin",
+ "scopeName": "source.rin",
+ "fileTypes": [
+  "rin",
+  "og.rin",
+  "pia",
+  "piano"
+ ],
+ "patterns": [
+  {
+   "include": "#shebang"
+  },
+  {
+   "include": "#preproc"
+  },
+  {
+   "include": "#blocks"
+  },
+  {
+   "include": "#code"
+  }
+ ],
+ "repository": {
+  "comments": {
+   "patterns": [
+    {
+     "name": "comment.line.documentation.rin",
+     "match": "//[/!].*$"
+    },
+    {
+     "name": "comment.line.double-slash.rin",
+     "match": "//.*$"
+    }
+   ]
+  },
+  "strings": {
+   "patterns": [
+    {
+     "name": "string.quoted.double.rin",
+     "begin": "\"",
+     "end": "\"",
+     "patterns": [
+      {
+       "include": "#escape"
+      }
+     ]
+    },
+    {
+     "name": "string.template.rin",
+     "begin": "`",
+     "end": "`",
+     "patterns": [
+      {
+       "include": "#escape"
+      },
+      {
+       "include": "#interp"
+      }
+     ]
+    }
+   ]
+  },
+  "escape": {
+   "name": "constant.character.escape.rin",
+   "match": "\\\\(?:[ntrabfveE\"'`\\\\/$sz0]|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|[xuodBXNcRs]\\{[^}\\n]*\\}|:[A-Za-z0-9_+\\-]+:)"
+  },
+  "interp": {
+   "name": "meta.interpolation.rin",
+   "begin": "\\$\\{",
+   "end": "\\}",
+   "beginCaptures": {
+    "0": {
+     "name": "punctuation.definition.template-expression.rin"
+    }
+   },
+   "endCaptures": {
+    "0": {
+     "name": "punctuation.definition.template-expression.rin"
+    }
+   },
+   "patterns": [
+    {
+     "match": ":[^}\\n`\"]*(?=\\})",
+     "name": "constant.other.format-spec.rin"
+    },
+    {
+     "include": "#code"
+    }
+   ]
+  },
+  "preproc": {
+   "patterns": [
+    {
+     "name": "meta.preprocessor.rin",
+     "match": "^\\s*RIN___(?:endcontainer|container|include|unalias|warning|define|ifndef|pragma|alias|endct|endif|error|ifdef|undef|elif|else|make|once|warn|with|def|err|ifd|ifn|inc|ct|ei|el|fi|if|mk|un|wi)\\b"
+    },
+    {
+     "name": "meta.preprocessor.rin",
+     "match": "^\\s*RIN___\\w+"
+    },
+    {
+     "name": "entity.name.function.preprocessor.rin",
+     "match": "\\b(?:__CONTAINER_DEPTH__|__CONTAINER_KIND__|__CONTAINER__|__VA_ARGS__|__RIN_PP__|__FILE__|__LINE__|__OS__|__CAT|__STR)\\b"
+    }
+   ]
+  },
+  "shebang": {
+   "patterns": [
+    {
+     "name": "entity.name.tag.block.rin",
+     "match": "^#!rin\\b"
+    },
+    {
+     "name": "meta.preprocessor.rin",
+     "match": "^#!.*$"
+    }
+   ]
+  },
+  "numbers": {
+   "name": "constant.numeric.rin",
+   "match": "\\b(?:0[xX][0-9A-Fa-f_]+|0[bB][01_]+|0[oO][0-7_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?[kKMBT]?)\\b"
+  },
+  "blocks": {
+   "patterns": [
+    {
+     "name": "entity.name.tag.block.rin",
+     "match": "^\\s*\\.end(?:/[A-Za-z_]\\w*)*"
+    },
+    {
+     "match": "^\\s*(@)(Translations|Containers|Everything|container|Program|Section|element|Object|Volume|effect|import|object|block|table|theme|AUKT|body|grid|loop|make|tmpl|view|doc|top)\\b",
+     "captures": {
+      "1": {
+       "name": "entity.name.tag.block.rin"
+      },
+      "2": {
+       "name": "storage.type.container.rin"
+      }
+     }
+    },
+    {
+     "match": "^\\s*(Translations|Containers|container|Section|Volume|Group)\\s*(=)",
+     "captures": {
+      "1": {
+       "name": "storage.type.container.rin"
+      },
+      "2": {
+       "name": "keyword.operator.rin"
+      }
+     }
+    }
+   ]
+  },
+  "keywords": {
+   "patterns": [
+    {
+     "name": "keyword.control.rin",
+     "match": "\\b(?:otherwise|continue|achieve|finally|nobreak|rethrow|elseif|repeat|return|unless|break|catch|defer|ifnot|match|retry|throw|until|while|case|each|elif|else|goal|loop|when|for|try|if)\\b"
+    },
+    {
+     "name": "constant.language.rin",
+     "match": "\\b(?:false|true|nil)\\b"
+    },
+    {
+     "name": "keyword.operator.comparison.rin",
+     "match": "\\b(?:and|or)\\b"
+    },
+    {
+     "name": "storage.modifier.rin",
+     "match": "\\b(?:distinct|reversed|downto|sorted|unique|window|chain|cross|every|limit|pairs|times|until|where|yield|desc|flat|from|skip|step|take|zip|as|by|in|on|to)\\b"
+    },
+    {
+     "name": "storage.type.container.rin",
+     "match": "\\b(?:Translations|installation|translation|Containers|simplified|container|Section|Volume|Group|merge|tying|file|link|pipe|save|text|end)\\b"
+    },
+    {
+     "name": "keyword.other.rin",
+     "match": "\\b(?:constructor|implements|instanceof|interface|protected|abstract|override|extends|private|restart|rinopen|accept|define|dialog|extend|public|rebase|reckon|resume|rewind|static|struct|unbell|within|abort|burns|class|final|gauge|label|pause|print|rearm|stone|super|timer|touch|trait|trial|unval|where|base|bell|enum|fuse|init|lens|post|redo|ring|self|show|tape|tick|undo|uses|dec|fun|get|inc|lap|let|new|pre|set|val)\\b"
+    }
+   ]
+  },
+  "defs": {
+   "patterns": [
+    {
+     "match": "\\b(fun|function)\\s+([A-Za-z_\\u0080-\\uffff]\\w*)",
+     "captures": {
+      "1": {
+       "name": "keyword.other.rin"
+      },
+      "2": {
+       "name": "entity.name.function.rin"
+      }
+     }
+    },
+    {
+     "match": "\\b(class|struct|interface|trait|enum|extends)\\s+([A-Za-z_\\u0080-\\uffff]\\w*)",
+     "captures": {
+      "1": {
+       "name": "keyword.other.rin"
+      },
+      "2": {
+       "name": "entity.name.type.class.rin"
+      }
+     }
+    }
+   ]
+  },
+  "builtins": {
+   "patterns": [
+    {
+     "match": "\\b(Navigation|automation|container|Autoload|Services|artifact|rintwist|message|Intent|indsin|rinlib|semver|timers|bytes|fetch|icons|links|game|json|lang|main|make|ring|slab|time|Env|Set|app|cpp|dur|log|net|oop|pkg|sec|url|zip|fs|ns)(?=\\s*\\.)",
+     "name": "support.class.namespace.rin"
+    },
+    {
+     "match": "\\b(?:clcContainerMetaVersion|arabicStripDiacritics|clcContainerFileCount|numberDoubleFactorial|clcContainerFileName|clcContainerIdentity|clcContainerMetaName|numberRandomWeighted|volumeContainerCount|defineContainerType|groupContainerCount|numberFromFloatBits|numberPrimesBetween|numberTrailingZeros|rollbackTransaction|token_purge_expired|numberDerangements|numberIsPalindrome|numberIsTriangular|numberLeadingZeros|numberPermutations|numberRandomNormal|numberSmootherstep|volumeHasContainer|appliedMigrations|audit_emit_denies|clcContainerClose|colorToHslaString|colorToRgbaString|commitTransaction|containerTypeInfo|fracFromContinued|groupHasContainer|message_log_limit|message_min_level|numberDigitalRoot|numberIsArmstrong|numberReverseBits|numberSuperscript|pendingMigrations|rollbackMigration|validateContainer|beginTransaction|botReplyMarkdown|candleByRelation|chatMessageCount|clcContainerOpen|containersOfType|destroyContainer|fromArabicDigits|numberIsInfinite|numberIsNegative|numberIsPositive|numberPartitions|numberPrimeCount|numberPrimesUpTo|numberRandomBool|numberRandomList|numberSmoothstep|numberTriangular|token_require_ok|volumeContainers|algoGraphMatrix|arabicNormalize|colorComponents|defineMigration|groupContainers|isContainerType|lastChatMessage|maskByNamespace|maskDescendants|numVarConfigure|numberBitLength|numberBitToggle|numberFactorial|numberFloatBits|numberFromRoman|numberGeomspace|numberIsNegZero|numberIsPerfect|numberIsPowerOf|numberIsSafeInt|numberNextPrime|numberNormalize|numberPolygonal|numberPrevPrime|numberRandomExp|numberRandomInt|numberSubscript|numberToFloat32|programExitCode|removeFieldType|token_remaining|Multiplication|algoComplexity|bytesFromArray|candleRelation|clear_messages|colorGrayscale|colorLuminance|colorWithAlpha|containerImage|containerNames|containerTypes|defineRelation|fracFromNumber|httpSetTimeout|key_conditions|maskChildrenOf|maskHasAllTags|matVandermonde|numVarSnapshot|numberBinomial|numberClassify|numberCopySign|numberDigitSum|numberDigitsTo|numberDivisors|numberFromBase|numberFromBits|numberFromGray|numberHarmMean|numberIsFinite|numberIsSquare|numberLinspace|numberLogGamma|numberNextDown|numberNextPow2|numberNthPrime|numberPopcount|numberSumRange|printContainer|splitSentences|stripInvisible|toArabicDigits|tokenIsKeyword|volumeSnapshot|zlibDeflateRaw|zlibInflateRaw|algoIntegrate|algoPolyRoots|audit_enabled|audit_entries|audit_require|audit_summary|bannerDismiss|bannerSuccess|bannerWarning|blendIntoWith|candleSources|candleTargets|captureOutput|colorContrast|containerTime|containerType|cumulativeSum|extinguishAll|fracContinued|geometricMean|groupSnapshot|inTransaction|libraryExport|listInstalled|listRelations|loadInstalled|maskClearRefs|maskClearTags|maskHasAnyTag|maskKindCount|maskNamespace|maskParentGet|maskParentSet|message_level|message_style|movingAverage|numVarHistory|numVarRestore|numberAbsDiff|numberCatalan|numberCollatz|numberCompare|numberCumprod|numberDegrees|numberFactors|numberFloorTo|numberGeoMean|numberInRange|numberInvLerp|numberIsPrime|numberOrdinal|numberPercent|numberRadians|numberReverse|numberSigmoid|numberToRoman|numberToWords|numberTotient|programFailed|setChatTyping|tokenCategory|tokenKeywords|token_expired|token_has_all|token_has_any|token_refresh|token_require|token_revoked|token_subject|tokenizeWords|truncateWidth|utf8TrimStart|volumeMembers|algoDijkstra|algoJacobian|algoMinimize|algoPolyEval|attachToChat|botReplyCode|candleExists|candleLeaves|colorIsLight|colorLighten|decNormalize|defineSchema|detectScript|displayWidth|fileIsLocked|fracToNumber|fracToString|groupMembers|harmonicMean|hasContainer|imgFloodFill|isChatTyping|maskChildren|matPowerIter|matSolveIter|matTranspose|message_body|message_code|message_meta|message_rank|newContainer|numVarDelete|numVarUnlock|numberApprox|numberBitAnd|numberBitGet|numberBitNot|numberBitSet|numberBitXor|numberCeilTo|numberChange|numberConsts|numberCumsum|numberDigits|numberDivmod|numberExtGcd|numberFormat|numberFromSI|numberIntDiv|numberIsCube|numberIsEven|numberIsPow2|numberIsZero|numberMobius|numberModInv|numberModPow|numberMovAvg|numberNextUp|numberParity|numberRandom|numberSignOf|numberToBase|programError|regexFindAll|regexReplace|runMigration|sectionNames|setFieldType|token_narrow|token_revoke|token_scopes|token_secret|utf8CapFirst|utf8LowFirst|vecNormalize|volumeParent|weightedMean|Subtraction|algoBracket|algoCompare|algoPolyFit|apiRegister|audit_check|audit_clear|audit_count|audit_level|audit_limit|audit_purge|bannerError|blendRecipe|cacheDelete|candleChain|candleCount|candleDepth|candleRoots|chatHistory|colorDarken|colorInvert|colorTextOn|createIndex|decAllocate|decToNumber|dialogClose|docFieldSet|docsWhereIn|findByIndex|findByRange|fracMediant|fromEntries|groupDigits|groupParent|httpRequest|imgFromText|imgGradient|imgTextSize|indentLines|inputNumber|isInstalled|lastIndexOf|levenshtein|listIndexes|maskAliases|maskCompare|maskDisable|maskMembers|maskResolve|maskSummary|maskVersion|matCholesky|matHadamard|mergeSorted|numVarClear|numVarRatio|numVarReset|numberAcosh|numberArith|numberAsinh|numberAtanh|numberBitOr|numberCheck|numberConst|numberExpm1|numberFrexp|numberGamma|numberHypot|numberIcbrt|numberIsInt|numberIsNaN|numberIsOdd|numberIsqrt|numberLdexp|numberLog1p|numberLucas|numberParts|numberRound|numberSigma|numberStats|numberToInt|numberTrunc|programTime|queryOneDoc|regexGroups|relatedDocs|reverseText|sectionVars|sendMessage|sortedIndex|sqlGroupSum|sqlValidate|streamReply|token_clear|token_event|token_store|unsubscribe|utf8Reverse|utf8ToArray|utf8TrimEnd|validateDoc|vecLinspace|volumeNames|zlibInflate|algoInterp|algoNewton|algoRandom|appendFile|as_message|audit_last|bannerInfo|buildDylib|cacheClear|candleInfo|candleTree|charByName|childrenOf|codepoints|colorBlend|colorParse|colorToHsl|colorValid|cxToString|decIsValid|decPercent|deleteFile|dialogInfo|dialogOpen|dropSchema|exportChat|extinguish|fetchImage|fieldTypes|fileExists|fileRename|fileUnlock|groupNames|hasSection|httpDelete|imgEllipse|imgFromLog|imgPolygon|isFunction|is_message|jsonDecode|jsonEncode|layoutText|listFormat|logHistory|maskActive|maskDetach|maskEnable|maskExists|maskHasRef|maskHasTag|maskLocked|maskParent|maskTarget|matEigvals|matHilbert|message_ts|numVarInfo|numVarList|numVarLock|numVarSwap|numVarText|numVarUndo|numberBits|numberCosh|numberDiff|numberErfc|numberFrac|numberGeom|numberGray|numberKind|numberMask|numberRoot|numberRotl|numberRotr|numberSinh|numberSnap|numberTanh|numberWrap|percentile|printImage|regexSplit|rinEdition|rinVersion|showSpaces|siblingsOf|sqlExplain|sqlGroupBy|tokenCheck|tokenCount|tokenKinds|tokenLines|tokenStats|token_list|token_load|token_meta|utf8CharAt|utf8Substr|vecProject|volumePath|volumeVars|algoBench|algoCheck|algoFloyd|algoTrapz|ansiStrip|apiDelete|apiHeader|audit_log|audit_off|blendCook|blendDiff|blendInto|blendWith|cacheKeys|charNames|clearChat|closeChat|colorAnsi|colorHsla|colorRgba|container|countDocs|cxToPolar|dataTypes|decFormat|deepMerge|deleteDoc|dialogAsk|dropIndex|fetchIcon|findKeyIf|fmtNumber|fracFloor|fracIsInt|fracParts|fracRound|fullwidth|getSchema|groupPath|groupVars|hasVolume|httpPatch|hyperlink|imageAnsi|imageInfo|imageText|imgCircle|imgEncode|imgFilter|imgResize|insertDoc|key_terms|maskAlias|maskByTag|maskCount|maskDepth|maskKinds|maskNames|maskUnref|maskUntag|matApprox|matEigSym|matFormat|matRandom|mergeMaps|normalize|numVarAdd|numVarDec|numVarDiv|numVarGet|numVarHas|numVarInc|numVarMul|numVarSet|numVarSub|numberCrt|numberErf|numberFib|numberGcd|numberLcm|numberLog|numberMap|numberMod|numberSci|numberShl|numberShr|numberSum|numberUlp|queryDocs|regexFind|regexTest|shapeDiff|sqlDelete|sqlExists|sqlUpdate|subscribe|timerInfo|timerList|tokenDump|tokenList|tokenType|token_age|token_has|trimStart|typeError|updateDoc|writeFile|Addition|algoDiff|algoGrad|algoRoot|apiPatch|as_error|assertEq|audit_on|botReply|buildCom|buildDll|buildExe|buildLib|cacheGet|cacheHas|cacheSet|charName|coalesce|colorHsl|colorMix|colorRgb|contains|cxIsReal|decRound|decScale|deepCopy|docIdSet|fileLock|fileSize|fileSync|filename|findMask|firstKey|fracCeil|fraction|getField|gradient|hasField|hasGroup|httpPost|imgClear|imgPaste|imgPixel|imgPrint|isNumber|isSorted|isString|is_audit|is_token|lengthIs|logClear|maskInfo|maskKind|maskLock|maskNote|maskRefs|maskRoot|maskTags|matBuild|matCheck|matLstsq|matScale|matShape|matSolve|matTrace|matZeros|messages|numberSI|omitKeys|openChat|padStart|parentOf|pickKeys|positive|readFile|setField|setState|sqlCount|sqlPluck|toNumber|toString|token_id|token_ok|unescape|uniqueBy|utf8Trim|variance|vecAngle|vecCross|vecScale|wrapText|adler32|algoFFT|algoOde|allDocs|apiCall|apiInfo|apiPost|atLeast|barcode|between|blendFn|buildSo|callApi|capture|clockMs|closeTo|compare|complex|confirm|countIf|cxPolar|cxRoots|cxUnity|decSign|dialogs|entries|exactly|findDoc|firstOf|flatten|fracAbs|fracAdd|fracCmp|fracDiv|fracInv|fracMul|fracNeg|fracPow|fracSub|fracSum|getPath|httpGet|httpPut|imgAnsi|imgCopy|imgCrop|imgFlip|imgFree|imgLine|imgLoad|imgRect|imgSave|imgSize|imgText|implies|inRange|indexOf|isArray|isFalse|keyPoll|lastKey|logSave|maskRef|maskTag|matCond|matDiag|matKron|matNorm|matNull|matOnes|matPinv|matRank|matRref|matches|message|offChat|orderBy|outside|pattern|present|product|publish|rainbow|rawMode|replace|reverse|setPath|shapeOf|sleepMs|slotsOf|tokenAt|trimEnd|txDepth|unwatch|utf8Len|utf8Pad|vecDist|vecNorm|apiGet|apiPut|argmax|argmin|assert|atMost|banner|buildA|callFn|charAt|choose|concat|create|cxConj|cxImag|cxNorm|cxReal|cxSqrt|decAbs|decAdd|decCmp|decDiv|decMul|decNeg|decPow|decSub|decSum|docIds|escape|findIf|fracEq|imgNew|isBool|isTrue|isType|isZero|kindOf|lastOf|maskOf|matAdd|matDet|matEig|matEye|matInv|matMap|matMul|matPow|matSVD|matSub|median|minmax|noneOf|notNil|numVar|number|onChat|padEnd|random|relate|remove|render|repeat|sqlAvg|sqlIds|sqlMax|sqlMin|sqlOne|sqlSum|stddev|substr|toBool|tokens|typeIs|values|vecAdd|vecDot|vecSub|vecSum|zscore|Equal|atan2|blank|blend|clamp|count|crc32|cxAbs|cxAdd|cxArg|cxCos|cxDiv|cxExp|cxLog|cxMul|cxNeg|cxPow|cxSin|cxSub|decEq|empty|every|floor|input|isInt|isMap|isNil|isNot|isRtl|light|links|log10|lower|matIs|matLU|matQR|maxBy|maxOf|minBy|minOf|oneOf|range|round|scale|shift|slice|spawn|split|style|toHex|token|trunc|upper|watch|acos|ansi|asin|atan|bidi|call|cbrt|ceil|cxEq|emit|exit|fail|hash|join|keys|lerp|mask|mean|mode|none|push|rank|seed|sign|some|sort|sqrt|time|topN|trim|type|uchr|uord|uuid|Set|abs|all|any|box|chr|cos|exp|fit|has|iqr|len|log|max|min|now|ord|pop|pow|rms|run|sin|sql|str|sum|tan|xor|is|ln|qr)(?=\\s*\\()",
+     "name": "support.function.builtin.rin"
+    },
+    {
+     "match": "\\b[A-Za-z_]\\w*(?=\\s*\\()",
+     "name": "entity.name.function.call.rin"
+    }
+   ]
+  },
+  "operators": {
+   "patterns": [
+    {
+     "name": "keyword.operator.rin",
+     "match": "<!=g=\\?>|=\\[×\\]=|=\\[x\\]=|=\\[X\\]=|=\\[\\*\\]=|=::=|==>|<=>|<==|=/=|=/|==|!=|/=|<=|>=|\\|>|!\\?|\\?!|\\+|\\-|\\*|/|%|=|!|<|>|\\?"
+    },
+    {
+     "name": "keyword.operator.rin",
+     "match": "[$^&](?=\\s)"
+    }
+   ]
+  },
+  "code": {
+   "patterns": [
+    {
+     "include": "#comments"
+    },
+    {
+     "include": "#strings"
+    },
+    {
+     "include": "#numbers"
+    },
+    {
+     "include": "#defs"
+    },
+    {
+     "include": "#keywords"
+    },
+    {
+     "include": "#builtins"
+    },
+    {
+     "include": "#operators"
+    },
+    {
+     "match": "[()\\[\\]{}]",
+     "name": "punctuation.section.brackets.rin"
+    },
+    {
+     "match": "[,;:.]",
+     "name": "punctuation.separator.rin"
+    }
+   ]
+  }
+ }
+}
