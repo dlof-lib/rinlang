@@ -1,0 +1,33 @@
+📥 @import: تم استيراد "lib/gc.og.rin" (من القرص)
+version: 2.1.0
+marksweep scope: kept=true child=true live=2 depth=0
+marksweep after-pop live=0 verify=0
+incremental scope: kept=true child=true live=2 depth=0
+incremental after-pop live=0 verify=0
+generational scope: kept=true child=true live=2 depth=0
+generational after-pop live=0 verify=0
+refcount scope: kept=true child=true live=2 depth=0
+refcount after-pop live=0 verify=0
+marksweep eph-keyalive: val=true key=true
+marksweep eph-keydead: val=false key=false live=1
+incremental eph-keyalive: val=true key=true
+incremental eph-keydead: val=false key=false live=1
+generational eph-keyalive: val=true key=true
+generational eph-keydead: val=false key=false live=1
+array len=3 data=3
+map len=1 has-x=false keys=["y"]
+box=9
+containers verify=0 live=7
+path-len=2
+snapshot-diff={"extra":{"count":1,"bytes":8},"_total":{"count":1,"bytes":8}}
+fuzz-marksweep: bad=0 checks>0=true
+fuzz-incremental: bad=0 checks>0=true
+fuzz-generational: bad=0 checks>0=true
+fuzz-refcount: bad=0 checks>0=true
+auto-garbage: mode=generational verify=0 keep=true
+auto-retain: mode=incremental live=301 verify=0
+stress: live=41 verify=0 collections>=40=true
+fuzz2-marksweep: stress-bad=0 auto-bad=0
+fuzz2-incremental: stress-bad=0 auto-bad=0
+fuzz2-generational: stress-bad=0 auto-bad=0
+fuzz2-refcount: stress-bad=0 auto-bad=0
