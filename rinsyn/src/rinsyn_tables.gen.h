@@ -258,19 +258,21 @@ inline constexpr const char* const kLibModules[] = {
 inline constexpr int kLibModulesCount = 81;
 
 inline constexpr const char* const kPpDirectives[] = {
-  "alias", "container", "define", "elif", "else", "endcontainer", "endif", "error", "if", "ifdef", "ifndef",
-  "include", "make", "pragma", "unalias", "undef", "warning", "with",
+  "alias", "assert", "container", "define", "elif", "else", "endcontainer", "endif", "endrepeat", "error",
+  "forge", "if", "ifdef", "ifndef", "include", "make", "pragma", "repeat", "unalias", "undef", "warning",
+  "with",
 };
-inline constexpr int kPpDirectivesCount = 18;
+inline constexpr int kPpDirectivesCount = 22;
 
 struct Shortcut { const char* from; const char* to; };
-inline constexpr Shortcut kPpShortcuts[] = {{"ct", "container"}, {"def", "define"}, {"ei", "elif"}, {"el", "else"}, {"endct", "endcontainer"}, {"err", "error"}, {"fi", "endif"}, {"ifd", "ifdef"}, {"ifn", "ifndef"}, {"inc", "include"}, {"mk", "make"}, {"once", "pragma once"}, {"un", "undef"}, {"warn", "warning"}, {"wi", "with"}};
-inline constexpr int kPpShortcutsCount = 15;
+inline constexpr Shortcut kPpShortcuts[] = {{"ct", "container"}, {"def", "define"}, {"ei", "elif"}, {"el", "else"}, {"endct", "endcontainer"}, {"endrep", "endrepeat"}, {"err", "error"}, {"fi", "endif"}, {"ifd", "ifdef"}, {"ifn", "ifndef"}, {"inc", "include"}, {"mk", "make"}, {"once", "pragma once"}, {"rep", "repeat"}, {"un", "undef"}, {"warn", "warning"}, {"wi", "with"}};
+inline constexpr int kPpShortcutsCount = 17;
 inline constexpr const char* const kPpBuiltinMacros[] = {
-  "__CAT", "__CONTAINER_DEPTH__", "__CONTAINER_KIND__", "__CONTAINER__", "__FILE__", "__LINE__", "__OS__",
-  "__RIN_PP__", "__STR", "__VA_ARGS__",
+  "__CAT", "__CONTAINER_DEPTH__", "__CONTAINER_KIND__", "__CONTAINER__", "__COUNTER__", "__FILE__",
+  "__FORGE_DESC__", "__FORGE_NAME__", "__FORGE_VERSION__", "__INDEX__", "__LINE__", "__OS__", "__RIN_PP__",
+  "__STR", "__TARGET__", "__VA_ARGS__",
 };
-inline constexpr int kPpBuiltinMacrosCount = 10;
+inline constexpr int kPpBuiltinMacrosCount = 16;
 
 inline constexpr const char* kPpPrefix = "RIN___";
 inline constexpr const char* const kNamespaces[] = {
