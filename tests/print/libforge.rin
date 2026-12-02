@@ -1,0 +1,98 @@
+// libforge — محرّك إنشاء المكتبات (docs/libforge.md). يكتب ملفات مؤقتة تحت _lf_tmp/.
+@import "lib/rinbc.og.rin";
+@import "lib/libforge.og.rin";
+
+fun tryMsg(f) { try { f(); return "no-error"; } catch (e) { return lf__msg(e); } }
+
+// 1) بناء + تنفيذ على آلة Bytecode
+let src = "fun add(a, b) { return a + b; }\nfun _sq(x) { return x * x; }\nfun sumSq(xs) { let t = 0; for x in xs { t += _sq(x); } return t; }\nlet K = 10;\nfun withK(x) { return x + K; }";
+let r = lf_build({"name": "mathkit", "version": "1.2.0", "description": "demo", "sources": [{"path": "m.rin", "source": src}]}, nil);
+print r["ok"], lf_exportNames(r["pkg"]);
+let lib = lf_open(r["pkg"], nil);
+print lf_call(lib, "add", [2, 3]), lf_call(lib, "sumSq", [[1, 2, 3]]), lf_call(lib, "withK", [5]);
+print tryMsg(fun() { lf_call(lib, "_sq", [3]); });
+
+// 2) تغليف حتمي + كشف العبث
+let packed = lf_pack(r["pkg"]);
+print lf_pack(lf_unpack(packed)) == packed;
+print tryMsg(fun() { lf_unpack(replace(packed, "\"add\"", "\"adx\"")); });
+let fns = lf_use(r["pkg"], nil);
+let addf = fns["add"];
+print addf(40, 2);
+
+// 3) الاختبارات على الآلة
+let t = lf_test(r["pkg"], [{"fn": "add", "args": [1, 2], "expect": 3}, {"fn": "sumSq", "args": [[2, 2]], "expect": 8},
+                           {"fn": "add", "args": [1], "throws": true}, {"fn": "add", "args": [1, 1], "expect": 3}], nil);
+print t["total"], t["passed"], t["failed"];
+
+// 4) strict: دالة خارج النواة تُفشِل البناء بتشخيص صريح؛ allowUnsupported تُحوّلها لتحذير
+let bad = lf_build({"name": "badlib", "version": "0.1.0", "sources": [{"path": "b.rin", "source": "fun ok(a) { return a; }\nfun nope(a) { return a.x; }"}]}, nil);
+print bad["ok"], len(bad["errors"]);
+let soft = lf_build({"name": "badlib", "version": "0.1.0", "sources": [{"path": "b.rin", "source": "fun ok(a) { return a; }\nfun nope(a) { return a.x; }"}]}, {"allowUnsupported": true});
+print soft["ok"], lf_exportNames(soft["pkg"]);
+print lf_build({"name": "Bad Name", "version": "1.0", "sources": []}, nil)["errors"];
+
+// 5) سجلّ وتبعيات (ربط على مستوى المصدر) + exports
+let reg = lf_registry();
+lf_install(reg, r["pkg"]);
+let r2 = lf_build({"name": "mathkit", "version": "1.3.0", "sources": [{"path": "m.rin", "source": src + "\nfun triple(x) { return x * 3; }"}]}, nil);
+lf_install(reg, r2["pkg"]);
+print lf_list(reg);
+print lf_resolve(reg, "mathkit", "^1.0.0")["manifest"]["version"], lf_resolve(reg, "mathkit", "~1.2.0")["manifest"]["version"], lf_resolve(reg, "mathkit", "^2.0.0");
+let app = lf_build({"name": "app", "version": "1.0.0", "deps": [{"name": "mathkit", "range": "^1.0.0"}],
+                    "exports": ["area"],
+                    "sources": [{"path": "a.rin", "source": "fun area(w, h) { return triple(w * h) / 3; }"}]}, {"registry": reg});
+print app["ok"], lf_exportNames(app["pkg"]), app["pkg"]["manifest"]["deps"][0]["version"];
+print lf_call(lf_open(app["pkg"], nil), "area", [4, 5]);
+let dup = lf_build({"name": "app2", "version": "1.0.0", "deps": [{"name": "mathkit", "range": "*"}],
+                    "sources": [{"path": "a.rin", "source": "fun add(a, b) { return 0; }"}]}, {"registry": reg});
+print dup["ok"];
+let miss = lf_build({"name": "app3", "version": "1.0.0", "deps": [{"name": "ghost", "range": "*"}], "sources": [{"path": "a.rin", "source": "fun f() { return 1; }"}]}, {"registry": reg});
+print miss["ok"], miss["errors"];
+
+// 6) مشروع على القرص: هيكل ← بناء ← اختبار ← ملف .rlib ← إعادة تحميل
+let plan = lf_scaffold("demokit", {"version": "0.2.0", "description": "مكتبة تجريبية"});
+let written = lf_writePlan("_lf_tmp", plan);
+print len(written);
+let res = lf_buildProject("_lf_tmp", nil);
+print res["build"]["ok"], res["tests"]["passed"] + "/" + res["tests"]["total"], res["path"];
+let loaded = lf_loadPackage(res["path"]);
+print lf_inspect(loaded);
+print lf_call(lf_open(loaded, nil), "sumSquares", [[3, 4]]);
+print tryMsg(fun() { lf_loadPackage("_lf_tmp/dist/none.rlib"); });
+deleteFile("_lf_tmp/dist/demokit-0.2.0.rlib");
+
+// 7) النواة تُترجَم هي نفسها إلى Bytecode وتطابق المضيف
+let sh = lf_selfhost("lib/libforge.og.rin");
+let inst = bc_load(sh, nil);
+print has(bc_exports(inst), "lf_cmpVer"), len(bc_verify(sh));
+let vs = ["1.2.3", "1.10.0", "0.0.1", "2.0.0", "x.y.z"];
+let same = true;
+let i = 0;
+while (i < len(vs)) {
+    let j = 0;
+    while (j < len(vs)) {
+        if (jsonEncode(bc_call(inst, "lf_cmpVer", [vs[i], vs[j]])) != jsonEncode(lf_cmpVer(vs[i], vs[j]))) { same = false; }
+        if (bc_call(inst, "lf_satisfies", [vs[i], "^1.0.0"]) != lf_satisfies(vs[i], "^1.0.0")) { same = false; }
+        j = j + 1;
+    }
+    i = i + 1;
+}
+print "نواة libforge على Bytecode = المضيف:", same;
+print bc_call(inst, "lf_validName", ["my-lib_2"]), bc_call(inst, "lf_validName", ["2bad"]), bc_call(inst, "lf_pickVersion", [["1.0.0", "1.4.2", "2.0.0"], "^1.0.0"]);
+
+// 8) المعالج المسبق: RIN___forge يملأ الاسم/الإصدار، if/define/assert/__LINE__/__COUNTER__، و defines من الخارج
+let gsrc = "RIN___forge geo 2.1.0 \"هندسة\"\nRIN___define SCALE 3\nRIN___if __TARGET__ == \"bytecode\" && SCALE >= 3\nfun area(w, h) { return w * h * SCALE; }\nRIN___else\nfun area(w, h) { return 0; }\nRIN___endif\nfun ver() { return __FORGE_VERSION__; }\nfun line() { return __LINE__; }\nfun cnt() { return [__COUNTER__, __COUNTER__]; }\n";
+writeFile("_lf_tmp/geo.rin", gsrc);
+let gr = lf_buildFile("_lf_tmp/geo.rin", nil);
+print gr["ok"], gr["pkg"]["manifest"]["name"], gr["pkg"]["manifest"]["version"], gr["pkg"]["manifest"]["description"];
+let glib = lf_open(gr["pkg"], nil);
+print lf_call(glib, "area", [2, 5]), lf_call(glib, "ver", []), lf_call(glib, "line", []), lf_call(glib, "cnt", []);
+let pbad = lf_build({"name": "x", "version": "1.0.0", "sources": [{"path": "b.rin", "source": "RIN___assert 1 == 2, \"boom\"\nRIN___include \"y.rin\"\nRIN___if 1\nfun f() { return 1; }\n"}]}, nil);
+print pbad["ok"], pbad["errors"];
+let msrc = "RIN___ifdef FAST\nfun mode() { return \"fast\"; }\nRIN___else\nfun mode() { return \"slow\"; }\nRIN___endif\n";
+let mf = lf_build({"name": "modes", "version": "1.0.0", "sources": [{"path": "m.rin", "source": msrc}]}, {"defines": {"FAST": "1"}});
+let ms = lf_build({"name": "modes", "version": "1.0.0", "sources": [{"path": "m.rin", "source": msrc}]}, nil);
+print lf_call(lf_open(mf["pkg"], nil), "mode", []), lf_call(lf_open(ms["pkg"], nil), "mode", []);
+print lf_pp("RIN___define A 2\nRIN___if A * 3 == 6 && !defined(B)\nok A\nRIN___endif\n", nil, "t.rin")["text"] == "\n\nok 2\n\n";
+deleteFile("_lf_tmp/geo.rin");
