@@ -9600,11 +9600,6 @@ std::string Interpreter::run(const std::vector<StmtPtr>& statements) {
         if (e.diagnostic) {
             lastDiagnostic_ = e.diagnostic;
             appended = "\n" + diag::renderPlain(*e.diagnostic, diag::globalSourceManager()) + "\n";
-        } else if (diag::defaultStyle().rich) {
-            // خطأ قديم بلا Diagnostic: نرفعه إلى Diagnostic كي يظهر ببطاقة Rin الغنيّة (سطر المصدر + السهم).
-            diag::Diagnostic ld = diag::fromLegacy(e.message, e.line, sourceFile);
-            lastDiagnostic_ = ld;
-            appended = "\n" + diag::renderPlain(ld, diag::globalSourceManager()) + "\n";
         } else {
             appended = "\n[Error line " + std::to_string(e.line) + "]: " + e.message + "\n";
         }
@@ -9614,15 +9609,7 @@ std::string Interpreter::run(const std::vector<StmtPtr>& statements) {
         if (streamSink_) streamSink_(appended);
     } catch (ThrowSignal& e) {
         std::string msg = "unhandled exception: " + e.value.toDisplayString();
-        std::string appended;
-        if (diag::defaultStyle().rich) {
-            diag::Diagnostic td(diag::Code::E0035_RuntimeError, msg, diag::SourceLocation::point(sourceFile, e.line, 1));
-            td.withLabel("thrown here").withHint("wrap the call in try { ... } catch (e) { ... } to handle it");
-            lastDiagnostic_ = td;
-            appended = "\n" + diag::renderPlain(td, diag::globalSourceManager()) + "\n";
-        } else {
-            appended = "\n[Error line " + std::to_string(e.line) + "]: " + msg + "\n";
-        }
+        std::string appended = "\n[Error line " + std::to_string(e.line) + "]: " + msg + "\n";
         output << appended;
         lastErrorMessage_ = msg;
         lastErrorLine_ = e.line;
@@ -9631,14 +9618,7 @@ std::string Interpreter::run(const std::vector<StmtPtr>& statements) {
         g_exitCode = e.code;
         if (e.code != 0) { lastErrorMessage_ = "exit code " + std::to_string(e.code); lastErrorLine_ = 0; } // فشل صامت (بلا نص خطأ)
     } catch (ReturnSignal&) {
-        std::string appended = "\n[Error]: 'return' used outside of a function\n";
-        if (diag::defaultStyle().rich) {
-            diag::Diagnostic rd(diag::Code::E0008_InvalidReturn, "`return` used outside of a function",
-                                diag::SourceLocation::point(sourceFile, 0, 0));
-            rd.withHint("`return` is only valid inside a function body");
-            lastDiagnostic_ = rd;
-            appended = "\n" + diag::renderPlain(rd, diag::globalSourceManager()) + "\n";
-        }
+        const char* appended = "\n[Error]: 'return' used outside of a function\n";
         output << appended;
         lastErrorMessage_ = "'return' used outside of a function";
         lastErrorLine_ = 0;
@@ -12580,6 +12560,10 @@ void Interpreter::registerClassStmt(const std::shared_ptr<ClassStmt>& s) {
     def.originMain = g_codeInMain;
     def.name = s->name;
     def.superclass = s->superclass;
+    def.typeParams = s->typeParams;
+    def.superTypeArgs = s->superTypeArgs;
+    for (auto& tp : s->typeParams) typeVarNames_.insert(tp.name);
+    for (auto& m : s->methods) for (auto& tp : m->typeParams) typeVarNames_.insert(tp.name);
     def.isStruct = s->isStruct;
     def.line = s->line;
     def.kind = s->kind;
@@ -12599,6 +12583,7 @@ void Interpreter::registerClassStmt(const std::shared_ptr<ClassStmt>& s) {
         } else {
             def.fieldDefs.push_back({f.name, f.initializer});
             def.fieldMeta[f.name] = mm;
+            if (!f.typeName.empty()) { def.fieldTypes[f.name] = f.typeName; fieldTypesExist_ = true; }
         }
     }
     for (auto& m : s->methods) {
@@ -12755,6 +12740,7 @@ Value Interpreter::copyForBinding(const Value& v) const {
         auto copy = std::make_shared<InstanceData>();
         copy->className = v.instance->className;
         copy->isStruct = true;
+        copy->typeArgs = v.instance->typeArgs;
         copy->fieldOrder = v.instance->fieldOrder;
         for (auto& kv : v.instance->fields) {
             copy->fields[kv.first] = copyForBinding(kv.second); // استنساخ متكرر لأي حقل struct متداخل
@@ -12769,45 +12755,336 @@ Value Interpreter::copyForBinding(const Value& v) const {
 // صنف/بنية مُعرَّف عبر class/struct. Int ليس نوعاً منفصلاً في التخزين (Rin لا تملك أعداداً صحيحة
 // منفصلة عن الأعداد العشرية أصلاً -- كل الأرقام double) بل فحص إضافي فوق Number: العدد الفعلي بلا
 // جزء كسري ومنتهٍ (ليس NaN/Infinity).
+// عرض نوع داخلي (Array<Int>, Map<String,Int>) بصياغة Rin بلا <>: Array of Int / Map of String to Int
+static std::string rinShowType(const std::string& t) {
+    std::string o;
+    for (char c : t) {
+        if (c == '<') o += " of ";
+        else if (c == ',') o += " to ";
+        else if (c == '>') {}
+        else o += c;
+    }
+    return o;
+}
+
 void Interpreter::checkDeclaredType(const Value& v, const std::string& typeName, const std::string& context, int line) const {
     if (typeName.empty()) return; // بلا نوع معلَن -- بلا أي فحص، تماماً كما كانت اللغة قبل هذه الميزة
 
-    static const std::unordered_set<std::string> builtins = {
-        "Any", "Number", "Int", "String", "Bool", "Array", "Map", "Set", "Function"
-    };
-    if (!builtins.count(typeName) && !classes.count(typeName)) {
-        throw errWithReason(diag::Code::E0001_UndefinedVariable, line,
-                             "unknown type `" + typeName + "`",
-                             "`" + typeName + "` is not a built-in type (Any, Number, Int, String, "
-                             "Bool, Array, Map, Set, Function) and no class or struct with that name is "
-                             "defined");
-    }
+    // Generics: الأسماء (بما فيها داخل <...>) تُتحقَّق أولاً (خطأ نوع مجهول كما كان دائماً، حتى لو كانت القيمة nil)
+    validateTypeNames(typeName, genCtx_, line);
 
     if (v.type == Value::Type::NIL) return; // كل نوع قابل لـ nil ضمنياً -- لا Optional/nullable منفصل
 
-    bool ok;
-    if (typeName == "Any") ok = true;
-    else if (typeName == "Number") ok = v.type == Value::Type::NUMBER;
-    else if (typeName == "Int") ok = v.type == Value::Type::NUMBER && std::isfinite(v.number) && v.number == std::floor(v.number);
-    else if (typeName == "String") ok = v.type == Value::Type::STRING;
-    else if (typeName == "Bool") ok = v.type == Value::Type::BOOL;
-    else if (typeName == "Array") ok = v.type == Value::Type::ARRAY;
-    else if (typeName == "Map") ok = v.type == Value::Type::MAP;
-    else if (typeName == "Set") ok = v.type == Value::Type::SET;
-    else if (typeName == "Function") ok = v.type == Value::Type::FUNCTION;
-    else {
-        // اسم صنف/بنية: مطابقة "is-a" عبر سلسلة الوراثة -- نفس منطق findMethod بالضبط، فأي كائن من
-        // صنف فرعي (Dog) يمرّ فحص نوع أبيه (Animal) بلا الحاجة لأي قواعد subtyping إضافية.
-        // Rin 1.0: الآن "is-a" تشمل أيضاً الواجهات (implements) والسمات (uses) وليس سلسلة extends فقط.
-        ok = isInstanceOf(v, typeName);
-    }
-
-    if (!ok) {
+    std::string why;
+    if (!typeOk(v, typeName, genCtx_, 0, &why)) {
+        std::string shown = typeName;
+        if (genCtx_) {
+            std::string res = resolveTypeVars(typeName, genCtx_);
+            if (res != typeName && res.find("Any") == std::string::npos) shown += " (= " + res + ")";
+        }
+        shown = rinShowType(shown);
+        why = rinShowType(why);
         auto d = diagErr(diag::Code::E0004_InvalidType, line,
-                          context + " declared as `" + typeName + "` but got a value of type `" + v.typeName() + "`");
-        d.diagnostic->expected = typeName;
+                          context + " declared as `" + shown + "` but got a value of type `" + v.typeName() + "`" +
+                          (why.empty() ? std::string() : " — " + why));
+        d.diagnostic->expected = shown;
         d.diagnostic->found = v.typeName();
+        if (!why.empty()) d.diagnostic->withReason(why);
         throw d;
+    }
+}
+
+// ============================ Generics (docs/generics.md) ============================
+// النموذج: type-erasure + فحص وقت التشغيل. متغيّر النوع T يُربط (1) صراحةً Box<Int>(..) / f<Int>(..)،
+// (2) أو باستدلال من أول قيمة غير nil تُمرَّر لوسيط نوعه T (أو List<T> ...)، ثم تُفرض بقية الاستخدامات عليه.
+// ربط متغيّرات النوع لكائن يُخزَّن في InstanceData::typeArgs ويبقى طوال عمر الكائن.
+static bool rinIsBuiltinTypeHead(const std::string& h) {
+    static const std::unordered_set<std::string> b = {
+        "Any", "Number", "Int", "String", "Bool", "Array", "List", "Map", "Set", "Function", "Option", "Optional"
+    };
+    return b.count(h) > 0;
+}
+
+void Interpreter::splitType(const std::string& t, std::string& head, std::vector<std::string>& args, bool& nullable) {
+    args.clear(); nullable = false;
+    std::string s = t;
+    if (!s.empty() && s.back() == '?') { nullable = true; s.pop_back(); }
+    size_t lt = s.find('<');
+    if (lt == std::string::npos || s.empty() || s.back() != '>') { head = s; return; }
+    head = s.substr(0, lt);
+    std::string inner = s.substr(lt + 1, s.size() - lt - 2), cur;
+    int depth = 0;
+    for (char c : inner) {
+        if (c == '<') depth++; else if (c == '>') depth--;
+        if (c == ',' && depth == 0) { args.push_back(cur); cur.clear(); } else cur += c;
+    }
+    if (!cur.empty()) args.push_back(cur);
+}
+
+std::string Interpreter::inferTypeName(const Value& v) const {
+    switch (v.type) {
+        case Value::Type::NUMBER:   return "Number";
+        case Value::Type::STRING:   return "String";
+        case Value::Type::BOOL:     return "Bool";
+        case Value::Type::FUNCTION: return "Function";
+        case Value::Type::ARRAY:    return "Array";
+        case Value::Type::MAP:      return "Map";
+        case Value::Type::SET:      return "Set";
+        case Value::Type::INSTANCE: return v.instance ? v.instance->className : std::string();
+        default:                    return std::string();
+    }
+}
+
+std::string Interpreter::genericRoot(const std::string& cls) const {
+    std::string c = cls;
+    for (int g = 0; g < 32 && !c.empty(); ++g) {
+        auto it = classes.find(c);
+        if (it == classes.end()) return std::string();
+        if (!it->second.typeParams.empty()) return c;
+        c = it->second.superclass;
+    }
+    return std::string();
+}
+
+bool Interpreter::classChainHas(const std::string& cls, const std::string& target, int depth) const {
+    if (cls == target) return true;
+    if (depth > 32) return false;
+    auto it = classes.find(cls);
+    if (it == classes.end()) return false;
+    const ClassDef& d = it->second;
+    if (!d.superclass.empty() && classChainHas(d.superclass, target, depth + 1)) return true;
+    for (auto& i : d.interfaces) if (classChainHas(i, target, depth + 1)) return true;
+    for (auto& t : d.traits) if (classChainHas(t, target, depth + 1)) return true;
+    return false;
+}
+
+// هل النوع actual يحقّق required؟ (تغطية: Any · Int⊂Number · وراثة/واجهات/سمات · وسائط النوع بالتغاير)
+bool Interpreter::typeSatisfies(const std::string& actual, const std::string& required, int depth) const {
+    if (depth > 16 || required.empty() || actual.empty() || required == "Any" || actual == required) return true;
+    std::string ah, rh; std::vector<std::string> aa, ra; bool an, rn;
+    splitType(actual, ah, aa, an); splitType(required, rh, ra, rn);
+    if (rh == "Any") return true;
+    auto norm = [&](std::string& h) { if (h == "List" && !classes.count("List")) h = "Array"; };
+    norm(ah); norm(rh);
+    if (ah == rh) {
+        for (size_t i = 0; i < aa.size() && i < ra.size(); ++i)
+            if (!typeSatisfies(aa[i], ra[i], depth + 1)) return false;
+        return true;
+    }
+    if (rh == "Number" && ah == "Int") return true;
+    if (classes.count(ah)) return classChainHas(ah, rh);
+    return false;
+}
+
+std::string Interpreter::resolveTypeVars(const std::string& type, const GenericCtx* ctx, int depth) const {
+    if (depth > 16 || type.empty()) return type;
+    std::string head; std::vector<std::string> args; bool nullable;
+    splitType(type, head, args, nullable);
+    if (ctx && ctx->vars.count(head) && args.empty()) {
+        auto it = ctx->bind.find(head);
+        if (it == ctx->bind.end() || it->second.empty()) return "Any";
+        return resolveTypeVars(it->second, ctx, depth + 1);
+    }
+    if (args.empty()) return type;
+    std::string out = head + "<";
+    for (size_t i = 0; i < args.size(); ++i) { if (i) out += ","; out += resolveTypeVars(args[i], ctx, depth + 1); }
+    out += ">";
+    if (nullable) out += "?";
+    return out;
+}
+
+void Interpreter::validateTypeNames(const std::string& type, const GenericCtx* ctx, int line) const {
+    std::string head; std::vector<std::string> args; bool nullable;
+    splitType(type, head, args, nullable);
+    const bool userCls = classes.count(head) > 0;
+    const bool isVar = (ctx && ctx->vars.count(head)) || typeVarNames_.count(head);
+    if (!userCls && !isVar && !rinIsBuiltinTypeHead(head)) {
+        throw errWithReason(diag::Code::E0001_UndefinedVariable, line,
+                             "unknown type `" + head + "`",
+                             "`" + head + "` is not a built-in type (Any, Number, Int, String, "
+                             "Bool, Array/List, Map, Set, Function, Option) and no class or struct with that name is "
+                             "defined");
+    }
+    if (!args.empty()) {
+        if (userCls) {
+            const ClassDef& d = classes.find(head)->second;
+            if (d.typeParams.empty())
+                throw errWithReason(diag::Code::E0032_InvalidGenericArgument, line,
+                                     "`" + head + "` is not generic but was given type arguments",
+                                     "declare it as `class " + head + "<T>` to make it generic");
+            if (d.typeParams.size() != args.size())
+                throw errWithReason(diag::Code::E0032_InvalidGenericArgument, line,
+                                     "`" + head + "` takes " + std::to_string(d.typeParams.size()) + " type argument(s) but " +
+                                     std::to_string(args.size()) + " were given",
+                                     "the declaration is `" + head + "<" + [&]{ std::string o; for (size_t i = 0; i < d.typeParams.size(); ++i) { if (i) o += ", "; o += d.typeParams[i].name; } return o; }() + ">`");
+        } else if (!isVar) {
+            size_t lo = 1, hi = 1;
+            if (head == "Map") { lo = 1; hi = 2; }
+            if (head == "Any" || head == "Number" || head == "Int" || head == "String" || head == "Bool" || head == "Function") { lo = 0; hi = 0; }
+            if (args.size() < lo || args.size() > hi)
+                throw errWithReason(diag::Code::E0032_InvalidGenericArgument, line,
+                                     "`" + head + "` cannot take " + std::to_string(args.size()) + " type argument(s)",
+                                     hi == 0 ? "`" + head + "` is not a generic type"
+                                             : "`" + head + "` takes " + std::to_string(lo) + (hi != lo ? "-" + std::to_string(hi) : std::string()) + " type argument(s)");
+        }
+        for (auto& a : args) validateTypeNames(a, ctx, line);
+    }
+}
+
+bool Interpreter::typeOk(const Value& v, const std::string& type, const GenericCtx* ctx, int depth, std::string* why) const {
+    if (depth > 16) return true;
+    std::string head; std::vector<std::string> args; bool nullable;
+    splitType(type, head, args, nullable);
+    if (v.type == Value::Type::NIL) return true;
+
+    const bool userCls = classes.count(head) > 0;
+    if (!userCls && args.empty() && ctx && ctx->vars.count(head)) {          // متغيّر نوع مربوط/غير مربوط
+        auto it = ctx->bind.find(head);
+        if (it == ctx->bind.end() || it->second.empty()) return true;
+        return typeOk(v, it->second, ctx, depth + 1, why);
+    }
+    if (!userCls && !rinIsBuiltinTypeHead(head) && typeVarNames_.count(head)) return true;   // متغيّر نوع خارج سياقه (lambda...)
+
+    auto elemFail = [&](const std::string& what, const Value& el, const std::string& want) {
+        if (why) *why = what + " is a `" + el.typeName() + "` but `" + resolveTypeVars(want, ctx) + "` was expected";
+    };
+    if (!userCls && (head == "Option" || head == "Optional")) {
+        return args.empty() ? true : typeOk(v, args[0], ctx, depth + 1, why);
+    }
+    if (!userCls) {
+        if (head == "Any") return true;
+        if (head == "Number") return v.type == Value::Type::NUMBER;
+        if (head == "Int") return v.type == Value::Type::NUMBER && std::isfinite(v.number) && v.number == std::floor(v.number);
+        if (head == "String") return v.type == Value::Type::STRING;
+        if (head == "Bool") return v.type == Value::Type::BOOL;
+        if (head == "Function") return v.type == Value::Type::FUNCTION;
+        if (head == "Array" || head == "List") {
+            if (v.type != Value::Type::ARRAY) return false;
+            if (!args.empty() && v.array) {
+                for (size_t i = 0; i < v.array->size(); ++i) {
+                    if (!typeOk((*v.array)[i], args[0], ctx, depth + 1, nullptr)) { elemFail("element [" + std::to_string(i) + "]", (*v.array)[i], args[0]); return false; }
+                }
+            }
+            return true;
+        }
+        if (head == "Set") {
+            if (v.type != Value::Type::SET) return false;
+            if (!args.empty() && v.set) {
+                size_t i = 0;
+                for (auto& el : v.set->items) {
+                    if (!typeOk(el, args[0], ctx, depth + 1, nullptr)) { elemFail("element #" + std::to_string(i), el, args[0]); return false; }
+                    ++i;
+                }
+            }
+            return true;
+        }
+        if (head == "Map") {
+            if (v.type != Value::Type::MAP) return false;
+            if (!args.empty() && v.map) {
+                const std::string& kT = args.size() == 2 ? args[0] : std::string();
+                const std::string& vT = args.size() == 2 ? args[1] : args[0];
+                for (auto& kv : *v.map) {
+                    if (!kT.empty() && !typeOk(kv.first, kT, ctx, depth + 1, nullptr)) { elemFail("key `" + kv.first.toDisplayString() + "`", kv.first, kT); return false; }
+                    if (!typeOk(kv.second, vT, ctx, depth + 1, nullptr)) { elemFail("value for key `" + kv.first.toDisplayString() + "`", kv.second, vT); return false; }
+                }
+            }
+            return true;
+        }
+    }
+    // اسم صنف/بنية: مطابقة "is-a" (وراثة + واجهات + سمات)
+    if (!isInstanceOf(v, head)) return false;
+    if (!args.empty() && v.type == Value::Type::INSTANCE && v.instance && !v.instance->typeArgs.empty()) {
+        for (size_t i = 0; i < args.size() && i < v.instance->typeArgs.size(); ++i) {
+            std::string want = resolveTypeVars(args[i], ctx);
+            const std::string& have = v.instance->typeArgs[i];
+            if (have.empty() || want == "Any") continue;
+            if (!typeSatisfies(have, want)) {
+                if (why) *why = "the value is a `" + head + "<" + have + ">`, not a `" + head + "<" + want + ">`";
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// استدلال: يربط متغيّرات النوع غير المربوطة في ctx من القيمة الفعلية v المقابلة للنوع المعلَن type.
+void Interpreter::unifyType(const std::string& type, const Value& v, GenericCtx& ctx, int depth) const {
+    if (depth > 8 || v.type == Value::Type::NIL) return;
+    std::string head; std::vector<std::string> args; bool nullable;
+    splitType(type, head, args, nullable);
+    if (args.empty()) {
+        if (ctx.vars.count(head)) {
+            auto& b = ctx.bind[head];
+            if (b.empty()) b = inferTypeName(v);
+        }
+        return;
+    }
+    auto boundCount = [&]() { size_t n = 0; for (auto& kv : ctx.bind) if (!kv.second.empty()) ++n; return n; };
+    const bool userCls = classes.count(head) > 0;
+    if (!userCls && (head == "Option" || head == "Optional")) { unifyType(args[0], v, ctx, depth + 1); return; }
+    if (!userCls && (head == "Array" || head == "List") && v.type == Value::Type::ARRAY && v.array) {
+        size_t before = boundCount();
+        for (size_t i = 0; i < v.array->size() && i < 16; ++i) { unifyType(args[0], (*v.array)[i], ctx, depth + 1); if (boundCount() != before) break; }
+        return;
+    }
+    if (!userCls && head == "Set" && v.type == Value::Type::SET && v.set) {
+        size_t before = boundCount(), i = 0;
+        for (auto& el : v.set->items) { unifyType(args[0], el, ctx, depth + 1); if (boundCount() != before || ++i >= 16) break; }
+        return;
+    }
+    if (!userCls && head == "Map" && v.type == Value::Type::MAP && v.map) {
+        size_t before = boundCount(), i = 0;
+        for (auto& kv : *v.map) {
+            if (args.size() == 2) unifyType(args[0], kv.first, ctx, depth + 1);
+            unifyType(args.back(), kv.second, ctx, depth + 1);
+            if (boundCount() != before || ++i >= 16) break;
+        }
+        return;
+    }
+    if (userCls && v.type == Value::Type::INSTANCE && v.instance) {
+        for (size_t i = 0; i < args.size() && i < v.instance->typeArgs.size(); ++i) {
+            std::string ah; std::vector<std::string> aa; bool an; splitType(args[i], ah, aa, an);
+            if (aa.empty() && ctx.vars.count(ah) && !v.instance->typeArgs[i].empty()) {
+                auto& b = ctx.bind[ah];
+                if (b.empty()) b = v.instance->typeArgs[i];
+            }
+        }
+    }
+}
+
+// يبني ربط متغيّرات صنف عام owner لكائن inst، صاعداً سلسلة extends (class IntBox extends Box<Int>).
+void Interpreter::buildClassBindings(const InstanceData& inst, const std::string& owner, GenericCtx& ctx) const {
+    std::unordered_map<std::string, std::string> cur;      // متغيّرات الصنف الحالي في السلسلة -> نوعها
+    std::string cls = genericRoot(inst.className);
+    if (cls.empty()) cls = inst.className;
+    {
+        auto it = classes.find(cls);
+        if (it != classes.end())
+            for (size_t i = 0; i < it->second.typeParams.size(); ++i)
+                cur[it->second.typeParams[i].name] = i < inst.typeArgs.size() ? inst.typeArgs[i] : std::string();
+    }
+    for (int guard = 0; guard < 32 && !cls.empty(); ++guard) {
+        auto it = classes.find(cls);
+        if (it == classes.end()) return;
+        if (cls == owner) {
+            for (auto& tp : it->second.typeParams) {
+                ctx.vars.insert(tp.name);
+                auto f = cur.find(tp.name);
+                if (f != cur.end() && !f->second.empty()) ctx.bind[tp.name] = f->second;
+            }
+            return;
+        }
+        const ClassDef& d = it->second;
+        auto sit = classes.find(d.superclass);
+        if (sit == classes.end()) return;
+        std::unordered_map<std::string, std::string> next;
+        for (size_t i = 0; i < sit->second.typeParams.size(); ++i) {
+            std::string a = i < d.superTypeArgs.size() ? d.superTypeArgs[i] : std::string();
+            auto f = cur.find(a);                           // extends Box<T> داخل صنف عام آخر
+            next[sit->second.typeParams[i].name] = f != cur.end() ? f->second : a;
+        }
+        cur = std::move(next);
+        cls = d.superclass;
     }
 }
 
@@ -12837,6 +13114,8 @@ std::optional<Value> Interpreter::tryOperatorOverload(const std::string& magicNa
 Value Interpreter::instantiateClass(const std::string& className, std::vector<Value>& args, int line, const EnvPtr& callerEnv) {
     const bool skipInit = skipInit_; // oop.fromMap: إنشاء بلا استدعاء init (يُصفَّر فوراً حتى لا يتسرّب للتداخل)
     skipInit_ = false;
+    std::vector<std::string> explicitTArgs = std::move(pendingTypeArgs_);   // Generics: Box<Int>(..)
+    pendingTypeArgs_.clear();
     // يبني سلسلة الوراثة من الجذر (الأب الأبعد) إلى الصنف نفسه، فيكتشف أي وراثة دائرية أو صنفاً
     // أباً غير معرَّف بخطأ واضح بدل الدخول في حلقة لا نهائية أو تجاهل صامت.
     std::vector<const ClassDef*> chain;
@@ -12868,6 +13147,31 @@ Value Interpreter::instantiateClass(const std::string& className, std::vector<Va
     auto inst = std::make_shared<InstanceData>();
     inst->className = className;
     inst->isStruct = chain.back()->isStruct;
+    {   // Generics: ربط وسائط النوع الصريحة لهذا الكائن (والتحقق من العدد والقيود)
+        const ClassDef& cd = classes.find(className)->second;
+        if (!explicitTArgs.empty()) {
+            if (cd.typeParams.empty())
+                throw errWithReason(diag::Code::E0032_InvalidGenericArgument, line,
+                                     "`" + className + "` is not generic but was given type arguments",
+                                     "declare it as `class " + className + "<T>` to make it generic");
+            if (explicitTArgs.size() != cd.typeParams.size())
+                throw errWithReason(diag::Code::E0032_InvalidGenericArgument, line,
+                                     "`" + className + "` takes " + std::to_string(cd.typeParams.size()) + " type argument(s) but " +
+                                     std::to_string(explicitTArgs.size()) + " were given",
+                                     "write `" + className + "<...>(args)` with one type per type parameter");
+            for (size_t i = 0; i < explicitTArgs.size(); ++i) {
+                validateTypeNames(explicitTArgs[i], genCtx_, line);
+                std::string r = resolveTypeVars(explicitTArgs[i], genCtx_);
+                if (r == "Any") r.clear();
+                const std::string& bnd = cd.typeParams[i].bound;
+                if (!bnd.empty() && !r.empty() && !typeSatisfies(r, bnd))
+                    throw errWithReason(diag::Code::E0032_InvalidGenericArgument, line,
+                                         "type argument `" + r + "` does not satisfy the bound `" + cd.typeParams[i].name + " is " + bnd + "` of `" + className + "`",
+                                         "`" + r + "` must be (or extend/implement) `" + bnd + "`");
+                inst->typeArgs.push_back(r);
+            }
+        }
+    }
     Value instVal = Value::makeInstance(inst);
 
     // بيئة تقييم قيم الحقول الافتراضية: تسمح لأي تعبير تهيئة حقل بقراءة حقول أخرى عُرِّفت قبله
@@ -12922,8 +13226,16 @@ Value Interpreter::instantiateClass(const std::string& className, std::vector<Va
 }
 
 Value Interpreter::callFunction(const std::shared_ptr<Callable>& fn, std::vector<Value>& args, int line) {
-    if (accelOn_) { Value accelOut; if (accelCall(fn, args, accelOut)) return accelOut; } // Rin Accel: نواة عددية نقيّة (docs/accel.md)
-    if (fastEnabled_) { Value fastRet; if (fastTryCall(fn, args, line, fastRet)) return fastRet; } // RinFast
+    // Generics: وسائط النوع الصريحة تخصّ هذا النداء فقط — تُستهلَك فوراً كي لا تتسرّب إلى نداءات متداخلة.
+    std::vector<std::string> explicitTArgs;
+    if (!pendingTypeArgs_.empty()) { explicitTArgs = std::move(pendingTypeArgs_); pendingTypeArgs_.clear(); }
+    const bool genericFn = fn->declaration->usesGenerics;
+    if (!explicitTArgs.empty() && !genericFn)
+        throw errWithReason(diag::Code::E0032_InvalidGenericArgument, line,
+                             "`" + fn->declaration->name + "` is not generic but was given type arguments",
+                             "declare it as `fun " + fn->declaration->name + "<T>(...)` to make it generic");
+    if (accelOn_ && !genericFn) { Value accelOut; if (accelCall(fn, args, accelOut)) return accelOut; } // Rin Accel: نواة عددية نقيّة (docs/accel.md)
+    if (fastEnabled_ && !genericFn) { Value fastRet; if (fastTryCall(fn, args, line, fastRet)) return fastRet; } // RinFast
     if (args.size() > fn->declaration->params.size() || args.size() < (fn->declaration->minArgs >= 0 ? static_cast<size_t>(fn->declaration->minArgs) : fn->declaration->params.size())) {
         auto d = diagErr(diag::Code::E0007_InvalidArguments, line,
                      "invalid number of arguments for `" + fn->declaration->name + "`");
@@ -12953,6 +13265,65 @@ Value Interpreter::callFunction(const std::shared_ptr<Callable>& fn, std::vector
     // أصل الكود أثناء هذا الاستدعاء = أصل الدالة (لأجل slab.main())
     struct OriginGuard { bool prev; ~OriginGuard() { g_codeInMain = prev; } } originGuard{g_codeInMain};
     g_codeInMain = fn->originMain;
+
+    // ---- Generics: ربط متغيّرات النوع لهذا النداء (صنف الكائن + دالة) ثم استدلال من القيم الفعلية ----
+    GenericCtx gctx;
+    struct GenGuard { const GenericCtx*& slot; const GenericCtx* prev; ~GenGuard() { slot = prev; } } genGuard{genCtx_, genCtx_};
+    if (genericFn) {
+        const FunctionStmt& decl = *fn->declaration;
+        Value selfVal, ownerVal;
+        std::shared_ptr<InstanceData> selfInst;
+        std::string ownerName;
+        if (fn->closure && fn->closure->get("self", selfVal) && selfVal.type == Value::Type::INSTANCE && selfVal.instance &&
+            fn->closure->get("__class__", ownerVal) && ownerVal.type == Value::Type::STRING) {
+            selfInst = selfVal.instance; ownerName = ownerVal.str;
+            buildClassBindings(*selfInst, ownerName, gctx);
+        }
+        for (auto& tp : decl.typeParams) { gctx.vars.insert(tp.name); typeVarNames_.insert(tp.name); }
+        if (!explicitTArgs.empty()) {
+            if (explicitTArgs.size() != decl.typeParams.size())
+                throw errWithReason(diag::Code::E0032_InvalidGenericArgument, line,
+                                     "`" + decl.name + "` takes " + std::to_string(decl.typeParams.size()) + " type argument(s) but " +
+                                     std::to_string(explicitTArgs.size()) + " were given",
+                                     "write `" + decl.name + "<...>(args)` with one type per type parameter");
+            for (size_t i = 0; i < explicitTArgs.size(); ++i) {
+                validateTypeNames(explicitTArgs[i], genGuard.prev, line);
+                std::string r = resolveTypeVars(explicitTArgs[i], genGuard.prev);
+                gctx.bind[decl.typeParams[i].name] = (r == "Any") ? std::string() : r;
+            }
+        }
+        for (size_t i = 0; i < args.size() && i < decl.paramTypes.size(); ++i)
+            if (!decl.paramTypes[i].empty()) unifyType(decl.paramTypes[i], args[i], gctx);
+        auto checkBounds = [&](const std::vector<TypeParam>& tps) {
+            for (auto& tp : tps) {
+                if (tp.bound.empty()) continue;
+                auto b = gctx.bind.find(tp.name);
+                if (b == gctx.bind.end() || b->second.empty()) continue;
+                std::string need = resolveTypeVars(tp.bound, &gctx);
+                if (!typeSatisfies(b->second, need))
+                    throw errWithReason(diag::Code::E0032_InvalidGenericArgument, line,
+                                         "type `" + b->second + "` does not satisfy the bound `" + tp.name + " is " + tp.bound + "` in `" + decl.name + "`",
+                                         "`" + b->second + "` must be (or extend/implement) `" + need + "`");
+            }
+        };
+        checkBounds(decl.typeParams);
+        if (selfInst) {
+            auto cit = classes.find(ownerName);
+            if (cit != classes.end() && !cit->second.typeParams.empty()) {
+                checkBounds(cit->second.typeParams);
+                // أول قيمة تُربط T لكائن غير مقيَّد تثبّت النوع طوال عمر الكائن (Stack() ثم push(1) => Stack<Number>)
+                if (ownerName == genericRoot(selfInst->className)) {
+                    auto& tps = cit->second.typeParams;
+                    if (selfInst->typeArgs.size() < tps.size()) selfInst->typeArgs.resize(tps.size());
+                    for (size_t i = 0; i < tps.size(); ++i) {
+                        auto b = gctx.bind.find(tps[i].name);
+                        if (selfInst->typeArgs[i].empty() && b != gctx.bind.end()) selfInst->typeArgs[i] = b->second;
+                    }
+                }
+            }
+        }
+        genCtx_ = &gctx;
+    }
 
     auto callEnv = std::make_shared<Environment>(fn->closure);
     callEnv->values.reserve(args.size() + 2); // يتفادى إعادة التجزئة (rehash) أثناء ربط المعاملات
@@ -13526,6 +13897,11 @@ Value Interpreter::evaluateTree(const ExprPtr& expr, const EnvPtr& env) {
         }
         std::vector<Value> args;
         for (auto& a : e->args) args.push_back(evaluate(a, env));
+        if (!e->typeArgs.empty() && (classes.count(e->callee) || !natives.count(e->callee))) {   // Generics: Name<T>(...)
+            pendingTypeArgs_ = e->typeArgs;
+            struct PendingGuard { std::vector<std::string>& p; ~PendingGuard() { p.clear(); } } pg{pendingTypeArgs_};
+            return invokeCallee(e->callee, args, e->line, env);
+        }
         return invokeCallee(e->callee, args, e->line, env);
     }
     // callee_expr(args...) where callee_expr isn't a plain name (see CallValueExpr in rin_ast.h):
@@ -13772,6 +14148,11 @@ Value Interpreter::evaluateTree(const ExprPtr& expr, const EnvPtr& env) {
             if (tryCallSetMethod(obj, e->method, args, e->line, out)) return out;
         }
         if (obj.type == Value::Type::INSTANCE) {
+            if (!e->typeArgs.empty()) {   // Generics: obj.method<T>(...)
+                pendingTypeArgs_ = e->typeArgs;
+                struct PendingGuard { std::vector<std::string>& p; ~PendingGuard() { p.clear(); } } pg{pendingTypeArgs_};
+                return callMethodOn(obj, e->method, args, env, e->line);
+            }
             return callMethodOn(obj, e->method, args, env, e->line);
         }
         if (obj.type == Value::Type::MAP) {
