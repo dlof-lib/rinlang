@@ -59,6 +59,7 @@
     <string name="wiz_free_empty">Empty</string>
     <string name="wiz_free_greeting">Greeting</string>
     <string name="wiz_free_example">Examples</string>
+    <string name="wiz_free_library">Library (Bytecode)</string>
     <string name="wiz_libs_search">Search libraries</string>
     <string name="wiz_libs_web_note">Web projects don\'t use Rin libraries.</string>
     <string name="wiz_libs_recommended">Recommended</string>
