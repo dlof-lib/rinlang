@@ -119,427 +119,6 @@ fun lf__msg(e) {
 
 fun lf__fail(msg) { throw {"message": "libforge: " + msg}; }
 
-// ───────────────────────── المعالج المسبق (RinPP) على جانب Rin ─────────────────────────
-// يطبّق مجموعة جزئية من docs/PREPROCESSOR.md على مصدر نصّي قبل ترجمة Bytecode (أرقام الأسطر محفوظة):
-//   define NAME [قيمة] (ماكرو بلا وسائط) · undef · ifdef/ifndef/if/elif/else/endif · assert · forge · error · warning · pragma once
-//   تعابير if: أعداد، نصوص، defined(X)، ! && || == != < <= > >= + - * / % وأقواس؛ مدمجات: __LINE__ __FILE__ __COUNTER__ __TARGET__ __RIN_PP__
-// غير المدعوم هنا (يُبلَّغ بوضوح): include · container/make/with · repeat · ماكروات بوسائط · alias → استعمل `rin -E` ثم مرّر الناتج.
-// defs: خريطة اسم ← نص خام للقيمة (مثل {"MODE": "\"fast\"", "DEBUG": "1"}). __TARGET__ = "bytecode" افتراضيًا هنا.
-fun lf__ppIsIdStart(c) { return c != "" and indexOf("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_", c) != -1; }
-fun lf__ppIsIdChar(c) { return c != "" and (lf__ppIsIdStart(c) or indexOf("0123456789", c) != -1); }
-fun lf__ppIsDigit(c) { return c != "" and indexOf("0123456789", c) != -1; }
-
-fun lf__ppTok(e) {
-    let toks = [];
-    let i = 0;
-    let n = len(e);
-    while (i < n) {
-        let c = substr(e, i, 1);
-        let c2 = substr(e, i, 2);
-        if (c == " " or c == "\t") { i = i + 1; }
-        else if (c == "\"") {
-            let j = i + 1;
-            while (j < n and substr(e, j, 1) != "\"") { j = j + 1; }
-            push(toks, {"t": "str", "v": substr(e, i + 1, j - i - 1)});
-            i = j + 1;
-        } else if (lf__ppIsDigit(c)) {
-            let j = i;
-            while (j < n and (lf__ppIsDigit(substr(e, j, 1)) or substr(e, j, 1) == ".")) { j = j + 1; }
-            push(toks, {"t": "num", "v": toNumber(substr(e, i, j - i))});
-            i = j;
-        } else if (lf__ppIsIdStart(c)) {
-            let j = i;
-            while (j < n and lf__ppIsIdChar(substr(e, j, 1))) { j = j + 1; }
-            push(toks, {"t": "id", "v": substr(e, i, j - i)});
-            i = j;
-        } else if (c2 == "==" or c2 == "!=" or c2 == "<=" or c2 == ">=" or c2 == "&&" or c2 == "||") {
-            push(toks, {"t": "op", "v": c2});
-            i = i + 2;
-        } else {
-            push(toks, {"t": "op", "v": c});
-            i = i + 1;
-        }
-    }
-    return toks;
-}
-
-fun lf__ppTruthy(v) {
-    if (isBool(v)) { return v; }
-    if (isNumber(v)) { return v != 0; }
-    if (isString(v)) { return len(v) > 0; }
-    return false;
-}
-
-fun lf__ppPrec(t) {
-    if (t["t"] != "op") { return 0; }
-    let v = t["v"];
-    if (v == "||") { return 1; }
-    if (v == "&&") { return 2; }
-    if (v == "==" or v == "!=") { return 3; }
-    if (v == "<" or v == "<=" or v == ">" or v == ">=") { return 4; }
-    if (v == "+" or v == "-") { return 5; }
-    if (v == "*" or v == "/" or v == "%") { return 6; }
-    return 0;
-}
-
-fun lf__ppNext(p) { let t = p["t"][p["i"]]; p["i"] = p["i"] + 1; return t; }
-fun lf__ppPeek(p) { if (p["i"] >= len(p["t"])) { return {"t": "eof", "v": ""}; } return p["t"][p["i"]]; }
-fun lf__ppIsOp(p, v) { let t = lf__ppPeek(p); return t["t"] == "op" and t["v"] == v; }
-
-fun lf__ppPrimary(p) {
-    let t = lf__ppNext(p);
-    if (t["t"] == "num" or t["t"] == "str") { return t["v"]; }
-    if (t["t"] == "op" and t["v"] == "(") {
-        let v = lf__ppExpr(p, 0);
-        if (!lf__ppIsOp(p, ")")) { lf__fail("RIN___if: «)» متوقَّعة"); }
-        lf__ppNext(p);
-        return v;
-    }
-    if (t["t"] == "op" and t["v"] == "!") { return !lf__ppTruthy(lf__ppPrimary(p)); }
-    if (t["t"] == "op" and t["v"] == "-") { return 0 - lf__ppPrimary(p); }
-    if (t["t"] == "id") {
-        let nm = t["v"];
-        if (nm == "true") { return true; }
-        if (nm == "false") { return false; }
-        if (nm == "defined") {
-            let paren = lf__ppIsOp(p, "(");
-            if (paren) { lf__ppNext(p); }
-            let idt = lf__ppNext(p);
-            if (paren) {
-                if (!lf__ppIsOp(p, ")")) { lf__fail("defined: «)» متوقَّعة"); }
-                lf__ppNext(p);
-            }
-            return has(p["defs"], idt["v"]);
-        }
-        if (has(p["defs"], nm)) {
-            if (p["depth"] > 8) { lf__fail("ماكرو يشير إلى نفسه: " + nm); }
-            let raw = trim(p["defs"][nm]);
-            if (raw == "") { return 1; }
-            let sub = {"t": lf__ppTok(raw), "i": 0, "defs": p["defs"], "depth": p["depth"] + 1};
-            return lf__ppExpr(sub, 0);
-        }
-        return 0;
-    }
-    lf__fail("RIN___if: تعبير غير مفهوم");
-}
-
-fun lf__ppApply(op, a, b) {
-    if (op == "||") { return lf__ppTruthy(a) or lf__ppTruthy(b); }
-    if (op == "&&") { return lf__ppTruthy(a) and lf__ppTruthy(b); }
-    let same = type(a) == type(b);
-    if (op == "==") { return same and a == b; }
-    if (op == "!=") { return !(same and a == b); }
-    if (!same) { return false; }
-    if (op == "<") { return a < b; }
-    if (op == "<=") { return a <= b; }
-    if (op == ">") { return a > b; }
-    if (op == ">=") { return a >= b; }
-    if (!isNumber(a) and op != "+") { lf__fail("RIN___if: العامل " + op + " للأعداد فقط"); }
-    if (op == "+") { return a + b; }
-    if (op == "-") { return a - b; }
-    if (op == "*") { return a * b; }
-    if (b == 0) { lf__fail("RIN___if: قسمة على صفر"); }
-    if (op == "/") { return a / b; }
-    return a % b;
-}
-
-fun lf__ppExpr(p, minPrec) {
-    let left = lf__ppPrimary(p);
-    let go = true;
-    while (go) {
-        let t = lf__ppPeek(p);
-        let pr = lf__ppPrec(t);
-        if (pr == 0 or pr <= minPrec) { go = false; }
-        else {
-            lf__ppNext(p);
-            let right = lf__ppExpr(p, pr);
-            left = lf__ppApply(t["v"], left, right);
-        }
-    }
-    return left;
-}
-
-fun lf__ppEval(expr, defs) {
-    let p = {"t": lf__ppTok(expr), "i": 0, "defs": defs, "depth": 0};
-    let v = lf__ppExpr(p, 0);
-    if (p["i"] < len(p["t"])) { lf__fail("RIN___if: نص زائد بعد التعبير"); }
-    return lf__ppTruthy(v);
-}
-
-// يوسّع الماكروات (بلا وسائط) في سطر شيفرة: يتخطّى النصوص "..." وتعليق // وما بعد . أو #
-fun lf__ppExpand(line, st, ln) {
-    let out = "";
-    let i = 0;
-    let n = len(line);
-    while (i < n) {
-        let c = substr(line, i, 1);
-        if (c == "\"") {
-            let j = i + 1;
-            while (j < n and substr(line, j, 1) != "\"") { if (substr(line, j, 1) == "\\") { j = j + 1; } j = j + 1; }
-            out = out + substr(line, i, j - i + 1);
-            i = j + 1;
-        } else if (c == "/" and substr(line, i + 1, 1) == "/") {
-            out = out + substr(line, i);
-            i = n;
-        } else if (c == "." or c == "#") {
-            out = out + c;
-            i = i + 1;
-            if (lf__ppIsIdStart(substr(line, i, 1))) {
-                let q = i;
-                while (q < n and lf__ppIsIdChar(substr(line, q, 1))) { q = q + 1; }
-                out = out + substr(line, i, q - i);
-                i = q;
-            }
-        } else if (lf__ppIsDigit(c)) {
-            let q = i;
-            while (q < n and (lf__ppIsIdChar(substr(line, q, 1)) or (substr(line, q, 1) == "." and lf__ppIsDigit(substr(line, q + 1, 1))))) { q = q + 1; }
-            out = out + substr(line, i, q - i);
-            i = q;
-        } else if (lf__ppIsIdStart(c)) {
-            let q = i;
-            while (q < n and lf__ppIsIdChar(substr(line, q, 1))) { q = q + 1; }
-            let w = substr(line, i, q - i);
-            if (w == "__LINE__") { out = out + str(ln); }
-            else if (w == "__FILE__") { out = out + jsonEncode(st["file"]); }
-            else if (w == "__COUNTER__") { out = out + str(st["counter"]); st["counter"] = st["counter"] + 1; }
-            else if (has(st["defs"], w)) {
-                let v = st["defs"][w];
-                if (st["depth"] > 8) { lf__fail("توسيع ماكرو عميق جدًا عند " + w); }
-                st["depth"] = st["depth"] + 1;
-                out = out + lf__ppExpand(v, st, ln);
-                st["depth"] = st["depth"] - 1;
-            }
-            else { out = out + w; }
-            i = q;
-        } else {
-            out = out + c;
-            i = i + 1;
-        }
-    }
-    return out;
-}
-
-// يعيد {ok, text, errors, warnings, forge: {name, version, description} أو nil}
-fun lf_pp(source, defines, fileName) {
-    let defs = {"__TARGET__": "\"bytecode\"", "__RIN_PP__": "1"};
-    if (defines != nil) {
-        let dk = keys(defines);
-        let q = 0;
-        while (q < len(dk)) { defs[dk[q]] = str(defines[dk[q]]); q = q + 1; }
-    }
-    let fname = "main.rin";
-    if (fileName != nil) { fname = fileName; }
-    let st = {"defs": defs, "counter": 0, "depth": 0, "file": fname};
-    let errors = [];
-    let warnings = [];
-    let forge = nil;
-    let lines = split(source, "\n");
-    let conds = [];
-    let out = [];
-    let i = 0;
-    while (i < len(lines)) {
-        let raw = lines[i];
-        let ln = i + 1;
-        let tl = trim(raw);
-        if (substr(tl, 0, 6) == "RIN___") {
-            let dtext = substr(tl, 6);
-            let blanks = 1;
-            while (substr(dtext, len(dtext) - 1, 1) == "\\" and i + 1 < len(lines)) {
-                dtext = substr(dtext, 0, len(dtext) - 1) + " " + trim(lines[i + 1]);
-                i = i + 1;
-                blanks = blanks + 1;
-            }
-            let k = 0;
-            while (k < blanks) { push(out, ""); k = k + 1; }
-            let w = 0;
-            while (w < len(dtext) and lf__ppIsIdChar(substr(dtext, w, 1))) { w = w + 1; }
-            let d = substr(dtext, 0, w);
-            let rest = trim(substr(dtext, w));
-            let active = len(conds) == 0 or conds[len(conds) - 1]["active"];
-            try {
-                if (d == "if" or d == "ifdef" or d == "ifndef") {
-                    let c = {"parent": active, "active": false, "taken": true, "sawElse": false, "line": ln};
-                    if (active) {
-                        let v = false;
-                        if (d == "if") { v = lf__ppEval(rest, st["defs"]); }
-                        else {
-                            let id = rest;
-                            let e2 = 0;
-                            while (e2 < len(id) and lf__ppIsIdChar(substr(id, e2, 1))) { e2 = e2 + 1; }
-                            id = substr(id, 0, e2);
-                            if (id == "") { lf__fail(d + " يحتاج اسمًا"); }
-                            v = has(st["defs"], id);
-                            if (d == "ifndef") { v = !v; }
-                        }
-                        c["active"] = v;
-                        c["taken"] = v;
-                    }
-                    push(conds, c);
-                } else if (d == "elif") {
-                    if (len(conds) == 0) { lf__fail("elif بلا if"); }
-                    let c2 = conds[len(conds) - 1];
-                    if (c2["sawElse"]) { lf__fail("elif بعد else"); }
-                    if (!c2["parent"] or c2["taken"]) { c2["active"] = false; }
-                    else { let v2 = lf__ppEval(rest, st["defs"]); c2["active"] = v2; c2["taken"] = v2; }
-                } else if (d == "else") {
-                    if (len(conds) == 0) { lf__fail("else بلا if"); }
-                    let c3 = conds[len(conds) - 1];
-                    if (c3["sawElse"]) { lf__fail("else مكرّرة"); }
-                    c3["sawElse"] = true;
-                    c3["active"] = c3["parent"] and !c3["taken"];
-                    c3["taken"] = true;
-                } else if (d == "endif") {
-                    if (len(conds) == 0) { lf__fail("endif بلا if"); }
-                    pop(conds);
-                } else if (!active) {
-                    // توجيهات أخرى داخل منطقة معطّلة تُتجاهل
-                } else if (d == "define") {
-                    let e3 = 0;
-                    while (e3 < len(rest) and lf__ppIsIdChar(substr(rest, e3, 1))) { e3 = e3 + 1; }
-                    let nm = substr(rest, 0, e3);
-                    if (nm == "" or !lf__ppIsIdStart(substr(nm, 0, 1))) { lf__fail("define يحتاج اسمًا صالحًا"); }
-                    let after = substr(rest, e3);
-                    if (substr(after, 0, 1) == "(" or substr(after, 0, 1) == "[" or substr(after, 0, 1) == "{") { lf__fail("ماكرو بوسائط غير مدعوم في lf_pp (" + nm + ") — استعمل rin -E"); }
-                    let val = trim(after);
-                    let cm = indexOf(val, "//");
-                    if (cm != -1 and indexOf(substr(val, 0, cm), "\"") == -1) { val = trim(substr(val, 0, cm)); }
-                    if (val == "") { val = "1"; }
-                    st["defs"][nm] = val;
-                } else if (d == "undef") {
-                    remove(st["defs"], rest);
-                } else if (d == "assert") {
-                    let ex = rest;
-                    let msg = "";
-                    if (len(rest) >= 2 and substr(rest, len(rest) - 1, 1) == "\"") {
-                        let body = substr(rest, 0, len(rest) - 1);
-                        let q2 = lastIndexOf(body, "\"");
-                        if (q2 > 0) {
-                            let before = trim(substr(body, 0, q2));
-                            if (substr(before, len(before) - 1, 1) == ",") { ex = trim(substr(before, 0, len(before) - 1)); msg = substr(body, q2 + 1); }
-                        }
-                    }
-                    if (!lf__ppEval(ex, st["defs"])) { push(errors, fname + ":" + str(ln) + ": RIN___assert فشل: " + (msg != "" ? msg : ex)); }
-                } else if (d == "forge") {
-                    let parts = split(rest, " ");
-                    let nm2 = parts[0];
-                    let ver = "";
-                    if (len(parts) > 1) { ver = parts[1]; }
-                    let desc = trim(join(slice(parts, 2), " "));
-                    if (len(desc) >= 2 and substr(desc, 0, 1) == "\"" and substr(desc, len(desc) - 1, 1) == "\"") { desc = substr(desc, 1, len(desc) - 2); }
-                    if (!lf_validName(nm2)) { lf__fail("RIN___forge: اسم غير صالح «" + nm2 + "»"); }
-                    if (lf_parseVer(ver) == nil) { lf__fail("RIN___forge: إصدار غير صالح «" + ver + "»"); }
-                    forge = {"name": nm2, "version": ver, "description": desc};
-                    st["defs"]["__FORGE_NAME__"] = jsonEncode(nm2);
-                    st["defs"]["__FORGE_VERSION__"] = jsonEncode(ver);
-                    st["defs"]["__FORGE_DESC__"] = jsonEncode(desc);
-                } else if (d == "error") {
-                    push(errors, fname + ":" + str(ln) + ": RIN___error " + lf__ppExpand(rest, st, ln));
-                } else if (d == "warning") {
-                    push(warnings, fname + ":" + str(ln) + ": RIN___warning " + lf__ppExpand(rest, st, ln));
-                } else if (d == "pragma") {
-                    // pragma once: بلا أثر على ملف واحد
-                } else {
-                    push(errors, fname + ":" + str(ln) + ": التوجيه RIN___" + d + " غير مدعوم في lf_pp — شغّل rin -E أولًا");
-                }
-            } catch (e) {
-                push(errors, fname + ":" + str(ln) + ": " + lf__msg(e));
-            }
-        } else {
-            let active2 = len(conds) == 0 or conds[len(conds) - 1]["active"];
-            if (active2) { push(out, lf__ppExpand(raw, st, ln)); } else { push(out, ""); }
-        }
-        i = i + 1;
-    }
-    if (len(conds) > 0) { push(errors, fname + ":" + str(conds[len(conds) - 1]["line"]) + ": RIN___if بلا RIN___endif"); }
-    return {"ok": len(errors) == 0, "text": join(out, "\n"), "errors": errors, "warnings": warnings, "forge": forge};
-}
-
-// ───────────────────────── الإصدار، إعادة التسمية، البصمات ─────────────────────────
-fun lf_version() { return "2.0.0"; }
-
-// بصمة الحزمة الكاملة (هي نفسها بصمة جسم lf_pack) — تُسجَّل للتبعيات وتُقفَل بها
-fun lf_pkgSha(pkg) { return sec.sha256(jsonEncode(pkg)); }
-
-// يعيد تسمية المعرّفات وفق خريطة {قديم: جديد} خارج النصوص "…" والتعليقات // و /* */ وما بعد . أو #
-fun lf_rename(source, rmap) {
-    let out = "";
-    let i = 0;
-    let n = len(source);
-    while (i < n) {
-        let c = substr(source, i, 1);
-        if (c == "\"") {
-            let j = i + 1;
-            while (j < n and substr(source, j, 1) != "\"") { if (substr(source, j, 1) == "\\") { j = j + 1; } j = j + 1; }
-            out = out + substr(source, i, j - i + 1);
-            i = j + 1;
-        } else if (c == "/" and substr(source, i + 1, 1) == "/") {
-            let e = indexOf(substr(source, i), "\n");
-            if (e == -1) { out = out + substr(source, i); i = n; }
-            else { out = out + substr(source, i, e); i = i + e; }
-        } else if (c == "/" and substr(source, i + 1, 1) == "*") {
-            let e2 = indexOf(substr(source, i + 2), "*/");
-            if (e2 == -1) { out = out + substr(source, i); i = n; }
-            else { out = out + substr(source, i, e2 + 4); i = i + e2 + 4; }
-        } else if (c == "." or c == "#") {
-            out = out + c;
-            i = i + 1;
-            if (lf__ppIsIdStart(substr(source, i, 1))) {
-                let q = i;
-                while (q < n and lf__ppIsIdChar(substr(source, q, 1))) { q = q + 1; }
-                out = out + substr(source, i, q - i);
-                i = q;
-            }
-        } else if (lf__ppIsDigit(c)) {
-            let q2 = i;
-            while (q2 < n and (lf__ppIsIdChar(substr(source, q2, 1)) or (substr(source, q2, 1) == "." and lf__ppIsDigit(substr(source, q2 + 1, 1))))) { q2 = q2 + 1; }
-            out = out + substr(source, i, q2 - i);
-            i = q2;
-        } else if (lf__ppIsIdStart(c)) {
-            let q3 = i;
-            while (q3 < n and lf__ppIsIdChar(substr(source, q3, 1))) { q3 = q3 + 1; }
-            let w = substr(source, i, q3 - i);
-            if (has(rmap, w)) { out = out + rmap[w]; } else { out = out + w; }
-            i = q3;
-        } else {
-            out = out + c;
-            i = i + 1;
-        }
-    }
-    return out;
-}
-
-// alias صالح للتبعية: معرّف Rin يبدأ بحرف أو _ (a-z A-Z 0-9 _)، ولا يحوي «__»
-fun lf__validAlias(a) {
-    if (!isString(a) or len(a) == 0 or len(a) > 32 or !lf__ppIsIdStart(substr(a, 0, 1)) or indexOf(a, "__") != -1) { return false; }
-    let i = 0;
-    while (i < len(a)) { if (!lf__ppIsIdChar(substr(a, i, 1))) { return false; } i = i + 1; }
-    return true;
-}
-
-// خريطة إعادة تسمية كل رموز المستوى الأعلى (دوال ومتغيّرات عامة) في وحدة تبعية: x ← alias__x
-fun lf__depRenameMap(dp, alias) {
-    let m = {};
-    let fns = dp["module"]["functions"];
-    let i = 0;
-    while (i < len(fns)) { if (fns[i]["name"] != "__init") { m[fns[i]["name"]] = alias + "__" + fns[i]["name"]; } i = i + 1; }
-    let gl = dp["module"]["globals"];
-    i = 0;
-    while (i < len(gl)) { m[gl[i]] = alias + "__" + gl[i]; i = i + 1; }
-    return m;
-}
-
-// قفل: {اسم_التبعية: بصمة الحزمة} من حزمة مبنيّة — يُمرَّر لاحقًا إلى lf_build عبر opts.lock للتحقق
-fun lf_lockOf(pkg) {
-    let out = {};
-    let i = 0;
-    while (i < len(pkg["manifest"]["deps"])) {
-        let d = pkg["manifest"]["deps"][i];
-        if (has(d, "sha256")) { out[d["name"]] = d["sha256"]; }
-        i = i + 1;
-    }
-    return out;
-}
-
 // ───────────────────────── البناء ─────────────────────────
 // spec: {name, version, description?, license?, sources:[{path, source}], deps?:[{name, range}], exports?:[أسماء]}
 // opts: {registry, optimize, embed (افتراضي true), allowUnsupported (افتراضي false)}
@@ -551,9 +130,6 @@ fun lf_build(spec, opts) {
     let optimize = false;
     let embed = true;
     let allowUns = false;
-    let lock = nil;
-    let hidden = {};
-    if (opts != nil and has(opts, "lock")) { lock = opts["lock"]; }
     if (opts != nil) {
         if (has(opts, "registry")) { reg = opts["registry"]; }
         if (has(opts, "optimize") and opts["optimize"]) { optimize = true; }
@@ -561,38 +137,6 @@ fun lf_build(spec, opts) {
         if (has(opts, "allowUnsupported") and opts["allowUnsupported"]) { allowUns = true; }
     }
     if (type(spec) != "map") { return {"ok": false, "errors": ["spec ليست خريطة"], "warnings": [], "unsupported": [], "pkg": nil}; }
-    // معالجة مسبقة: مصادر فيها RIN___ (أو defines صريحة) تمرّ على lf_pp؛ RIN___forge يملأ name/version/description الناقصة
-    let ppDefs = nil;
-    if (opts != nil and has(opts, "defines")) { ppDefs = opts["defines"]; }
-    let forgeMeta = nil;
-    if (has(spec, "sources") and type(spec["sources"]) == "array") {
-        let pps = [];
-        let pi = 0;
-        while (pi < len(spec["sources"])) {
-            let ps = spec["sources"][pi];
-            if (type(ps) == "map" and has(ps, "source") and has(ps, "path") and (contains(ps["source"], "RIN___") or ppDefs != nil)) {
-                let pr = lf_pp(ps["source"], ppDefs, ps["path"]);
-                let ei2 = 0;
-                while (ei2 < len(pr["errors"])) { push(errors, pr["errors"][ei2]); ei2 = ei2 + 1; }
-                ei2 = 0;
-                while (ei2 < len(pr["warnings"])) { push(warnings, pr["warnings"][ei2]); ei2 = ei2 + 1; }
-                if (pr["forge"] != nil) { forgeMeta = pr["forge"]; }
-                push(pps, {"path": ps["path"], "source": pr["text"], "orig": ps["source"]});
-            } else { push(pps, ps); }
-            pi = pi + 1;
-        }
-        let spec2 = {};
-        let sk = keys(spec);
-        let sq = 0;
-        while (sq < len(sk)) { spec2[sk[sq]] = spec[sk[sq]]; sq = sq + 1; }
-        spec2["sources"] = pps;
-        if (forgeMeta != nil) {
-            if (!has(spec2, "name")) { spec2["name"] = forgeMeta["name"]; }
-            if (!has(spec2, "version")) { spec2["version"] = forgeMeta["version"]; }
-            if (!has(spec2, "description")) { spec2["description"] = forgeMeta["description"]; }
-        }
-        spec = spec2;
-    }
     let name = "";
     if (has(spec, "name")) { name = spec["name"]; }
     let version = "";
@@ -616,35 +160,12 @@ fun lf_build(spec, opts) {
             if (dp == nil) { push(errors, "تبعية غير محلولة: " + str(d["name"]) + " " + dr); }
             else if (!has(dp, "sources")) { push(errors, "التبعية " + d["name"] + " بلا مصادر مضمَّنة (بُنيت بـ embed=false)"); }
             else {
-                let dn = dp["manifest"]["name"];
-                let depSha = lf_pkgSha(dp);
-                if (lock != nil and has(lock, dn) and lock[dn] != depSha) { push(errors, "التبعية " + dn + "@" + dp["manifest"]["version"] + " تغيّرت بصمتها عن القفل (lock)"); }
-                let alias = "";
-                let rmap = nil;
-                if (has(d, "as")) {
-                    alias = d["as"];
-                    if (!lf__validAlias(alias)) { push(errors, "alias تبعية غير صالح: «" + str(alias) + "» (معرّف بلا «__»)"); alias = ""; }
-                    else {
-                        rmap = lf__depRenameMap(dp, alias);
-                        let rexp = has(d, "reexport") and d["reexport"];
-                        let rk = keys(rmap);
-                        let rki = 0;
-                        while (rki < len(rk)) {
-                            // الخاصّ في التبعية (_x) يبقى خاصًّا دائمًا؛ العام يُخفى إلا مع reexport
-                            if (!rexp or substr(rk[rki], 0, 1) == "_") { hidden[rmap[rk[rki]]] = true; }
-                            rki = rki + 1;
-                        }
-                    }
-                }
-                push(depInfo, {"name": dn, "version": dp["manifest"]["version"], "range": dr, "sha256": depSha, "as": alias});
+                push(depInfo, {"name": dp["manifest"]["name"], "version": dp["manifest"]["version"], "range": dr});
                 let si = 0;
                 while (si < len(dp["sources"])) {
                     let s = dp["sources"][si];
-                    let txt = s["source"];
-                    let spath = s["path"];
-                    if (rmap != nil) { txt = lf_rename(txt, rmap); spath = alias + ":" + spath; }
-                    let h = sec.sha256(txt);
-                    if (!has(seen, h)) { seen[h] = true; push(all, {"path": spath, "source": txt}); }
+                    let h = sec.sha256(s["source"]);
+                    if (!has(seen, h)) { seen[h] = true; push(all, s); }
                     si = si + 1;
                 }
             }
@@ -657,9 +178,7 @@ fun lf_build(spec, opts) {
         let s = spec["sources"][oi];
         if (type(s) != "map" or !has(s, "path") or !has(s, "source")) { push(errors, "مصدر رقم " + str(oi) + " يحتاج path و source"); }
         else {
-            let origText = s["source"];
-            if (has(s, "orig")) { origText = s["orig"]; }
-            push(own, {"path": s["path"], "sha256": sec.sha256(origText), "bytes": len(origText)});
+            push(own, {"path": s["path"], "sha256": sec.sha256(s["source"]), "bytes": len(s["source"])});
             let h2 = sec.sha256(s["source"]);
             if (!has(seen, h2)) { seen[h2] = true; push(all, {"path": s["path"], "source": s["source"]}); }
         }
@@ -680,13 +199,6 @@ fun lf_build(spec, opts) {
         let line = u["module"] + ":" + str(u["line"]) + ": " + u["name"] + " — " + u["reason"];
         if (allowUns) { push(warnings, "خارج Bytecode: " + line); } else { push(errors, "خارج Bytecode: " + line); }
         ui = ui + 1;
-    }
-    // رموز التبعيات ذات alias لا تُصدَّر إلا إن طُلبت صراحة (spec.exports) أو reexport
-    if (!has(spec, "exports") and len(keys(hidden)) > 0) {
-        let kept = [];
-        let hi = 0;
-        while (hi < len(mod["exports"])) { if (!has(hidden, mod["exports"][hi])) { push(kept, mod["exports"][hi]); } hi = hi + 1; }
-        mod["exports"] = kept;
     }
     // تقييد الواجهة العامة
     if (has(spec, "exports")) {
@@ -718,13 +230,9 @@ fun lf_build(spec, opts) {
     let lic = "";
     if (has(spec, "license")) { lic = spec["license"]; }
     let manifest = {"name": name, "version": version, "description": desc, "license": lic,
-                    "builder": "libforge " + lf_version(),
                     "exports": exps, "sources": own, "deps": depInfo,
                     "stats": {"functions": len(mod["functions"]), "consts": len(mod["consts"]), "globals": len(mod["globals"]),
                               "instructions": lf__countInstr(mod)}};
-    let metaKeys = ["authors", "keywords", "homepage", "repository", "readme"];
-    let mi = 0;
-    while (mi < len(metaKeys)) { if (has(spec, metaKeys[mi])) { manifest[metaKeys[mi]] = spec[metaKeys[mi]]; } mi = mi + 1; }
     let pkg = {"format": "RLIB1", "manifest": manifest, "module": mod};
     if (embed) { pkg["sources"] = all; }
     return {"ok": true, "errors": [], "warnings": warnings, "unsupported": [], "pkg": pkg};
@@ -820,7 +328,7 @@ fun lf_exportNames(pkg) {
     return out;
 }
 
-// خريطة اسم ← دالة Rin عادية (حتى 6 معاملات) تُنفَّذ على الآلة
+// خريطة اسم ← دالة Rin عادية (حتى 8 معاملات) تُنفَّذ على الآلة
 fun lf_use(pkg, opts) { return bc_exports(lf_open(pkg, opts)["inst"]); }
 
 // cases: [{fn, args, expect} | {fn, args, throws: true}] ؛ تُشغَّل كلها على نسخة جديدة من الآلة
@@ -854,6 +362,43 @@ fun lf_test(pkg, cases, opts) {
         i = i + 1;
     }
     return {"total": len(cases), "passed": passed, "failed": len(cases) - passed, "results": results};
+}
+
+// ───────────────────────── مقارنة الواجهات والقياس ─────────────────────────
+// فرق الواجهة العامة بين إصدارين: {added, removed, changed} (changed = تغيّر عدد المعاملات)
+fun lf_apiDiff(oldPkg, newPkg) {
+    let o = {};
+    let n = {};
+    let i = 0;
+    while (i < len(oldPkg["manifest"]["exports"])) { let e = oldPkg["manifest"]["exports"][i]; o[e["name"]] = e["arity"]; i = i + 1; }
+    i = 0;
+    while (i < len(newPkg["manifest"]["exports"])) { let e2 = newPkg["manifest"]["exports"][i]; n[e2["name"]] = e2["arity"]; i = i + 1; }
+    let added = [];
+    let removed = [];
+    let changed = [];
+    for k in keys(n) {
+        if (!has(o, k)) { push(added, k); }
+        else if (o[k] != n[k]) { push(changed, {"name": k, "from": o[k], "to": n[k]}); }
+    }
+    for k2 in keys(o) { if (!has(n, k2)) { push(removed, k2); } }
+    sort(added); sort(removed);
+    return {"added": added, "removed": removed, "changed": changed};
+}
+
+// رفع الإصدار الموصى به وفق SemVer: حذف/تغيير توقيع ← major، إضافة ← minor، غير ذلك ← patch
+fun lf_suggestBump(oldPkg, newPkg) {
+    let d = lf_apiDiff(oldPkg, newPkg);
+    if (len(d["removed"]) > 0 or len(d["changed"]) > 0) { return "major"; }
+    if (len(d["added"]) > 0) { return "minor"; }
+    return "patch";
+}
+
+// قياس كلفة نداء على الآلة بعدد التعليمات المنفَّذة (حتميّ، لا يتعلّق بالساعة): {steps, result}
+fun lf_bench(pkg, fname, args, opts) {
+    let lib = lf_open(pkg, opts);
+    let before = lib["inst"]["steps"];
+    let res = lf_call(lib, fname, args);
+    return {"steps": lib["inst"]["steps"] - before, "result": res};
 }
 
 // ───────────────────────── التقارير ─────────────────────────
@@ -1005,10 +550,4 @@ fun lf_buildProject(dir, opts) {
 // يترجم ملف libforge نفسه إلى Bytecode ويعيد وحدة rinbc: دوال النواة تُترجَم، وما عداها يُعلَّم unsupported بتشخيص.
 fun lf_selfhost(path) {
     return bc_compileUnit("libforge-core", [{"path": path, "source": readFile(path)}], nil);
-}
-
-// ملف مكتبة واحد فيه RIN___forge name x.y.z [وصف] ← يُبنى مباشرة (الاسم/الإصدار من التوجيه). opts كما في lf_build.
-fun lf_buildFile(path, opts) {
-    if (!fileExists(path)) { lf__fail("الملف غير موجود: " + path); }
-    return lf_build({"sources": [{"path": path, "source": readFile(path)}]}, opts);
 }
