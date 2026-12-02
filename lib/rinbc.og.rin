@@ -1114,10 +1114,12 @@ fun bc__wrap(inst, name, arity) {
     if (arity == 4) { return fun(a, b, c, d) { return bc_call(inst, name, [a, b, c, d]); }; }
     if (arity == 5) { return fun(a, b, c, d, e) { return bc_call(inst, name, [a, b, c, d, e]); }; }
     if (arity == 6) { return fun(a, b, c, d, e, f) { return bc_call(inst, name, [a, b, c, d, e, f]); }; }
+    if (arity == 7) { return fun(a, b, c, d, e, f, g) { return bc_call(inst, name, [a, b, c, d, e, f, g]); }; }
+    if (arity == 8) { return fun(a, b, c, d, e, f, g, h) { return bc_call(inst, name, [a, b, c, d, e, f, g, h]); }; }
     return nil;
 }
 
-// خريطة اسم ← دالة Rin عادية تنفّذ على الآلة (للدوال العامة حتى 6 معاملات)
+// خريطة اسم ← دالة Rin عادية تنفّذ على الآلة (للدوال العامة حتى 8 معاملات)
 fun bc_exports(inst) {
     let out = {};
     let ex = inst["mod"]["exports"];
