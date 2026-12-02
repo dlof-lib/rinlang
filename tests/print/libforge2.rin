@@ -1,0 +1,15 @@
+@import "lib/rinbc.og.rin";
+@import "lib/libforge.og.rin";
+fun mk(ver, src) { return lf_build({"name": "t", "version": ver, "description": "", "license": "MIT", "sources": [{"path": "t.rin", "source": src}]}, nil)["pkg"]; }
+let v1 = mk("1.0.0", "fun a(x) { return x + 1; }\nfun b(x, y) { return x * y; }\nfun s(n) { let t = 0; let i = 0; while (i < n) { t = t + i; i = i + 1; } return t; }");
+let v2 = mk("1.1.0", "fun a(x) { return x + 1; }\nfun b(x, y) { return x * y; }\nfun s(n) { return n; }\nfun c() { return 3; }");
+let v3 = mk("2.0.0", "fun a(x, z) { return x + z; }\nfun c() { return 3; }");
+print "diff12=" + jsonEncode(lf_apiDiff(v1, v2)) + " bump=" + lf_suggestBump(v1, v2);
+print "diff13=" + jsonEncode(lf_apiDiff(v1, v3)) + " bump=" + lf_suggestBump(v1, v3);
+print "same bump=" + lf_suggestBump(v1, v1);
+let b10 = lf_bench(v1, "s", [10], nil);
+let b100 = lf_bench(v1, "s", [100], nil);
+print "bench result=" + str(b10["result"]) + "/" + str(b100["result"]) + " scales=" + str(b100["steps"] > b10["steps"] * 5) + " deterministic=" + str(lf_bench(v1, "s", [10], nil)["steps"] == b10["steps"]);
+let w = mk("1.0.0", "fun f8(a, b, c, d, e, f, g, h) { return a + b + c + d + e + f + g + h; }\nfun f7(a, b, c, d, e, f, g) { return a + b + c + d + e + f + g; }");
+let u = lf_use(w, nil);
+print "wrap7=" + str(u["f7"](1, 2, 3, 4, 5, 6, 7)) + " wrap8=" + str(u["f8"](1, 2, 3, 4, 5, 6, 7, 8));
