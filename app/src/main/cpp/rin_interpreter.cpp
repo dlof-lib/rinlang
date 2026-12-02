@@ -9600,6 +9600,11 @@ std::string Interpreter::run(const std::vector<StmtPtr>& statements) {
         if (e.diagnostic) {
             lastDiagnostic_ = e.diagnostic;
             appended = "\n" + diag::renderPlain(*e.diagnostic, diag::globalSourceManager()) + "\n";
+        } else if (diag::defaultStyle().rich) {
+            // خطأ قديم بلا Diagnostic: نرفعه إلى Diagnostic كي يظهر ببطاقة Rin الغنيّة (سطر المصدر + السهم).
+            diag::Diagnostic ld = diag::fromLegacy(e.message, e.line, sourceFile);
+            lastDiagnostic_ = ld;
+            appended = "\n" + diag::renderPlain(ld, diag::globalSourceManager()) + "\n";
         } else {
             appended = "\n[Error line " + std::to_string(e.line) + "]: " + e.message + "\n";
         }
@@ -9609,7 +9614,15 @@ std::string Interpreter::run(const std::vector<StmtPtr>& statements) {
         if (streamSink_) streamSink_(appended);
     } catch (ThrowSignal& e) {
         std::string msg = "unhandled exception: " + e.value.toDisplayString();
-        std::string appended = "\n[Error line " + std::to_string(e.line) + "]: " + msg + "\n";
+        std::string appended;
+        if (diag::defaultStyle().rich) {
+            diag::Diagnostic td(diag::Code::E0035_RuntimeError, msg, diag::SourceLocation::point(sourceFile, e.line, 1));
+            td.withLabel("thrown here").withHint("wrap the call in try { ... } catch (e) { ... } to handle it");
+            lastDiagnostic_ = td;
+            appended = "\n" + diag::renderPlain(td, diag::globalSourceManager()) + "\n";
+        } else {
+            appended = "\n[Error line " + std::to_string(e.line) + "]: " + msg + "\n";
+        }
         output << appended;
         lastErrorMessage_ = msg;
         lastErrorLine_ = e.line;
@@ -9618,7 +9631,14 @@ std::string Interpreter::run(const std::vector<StmtPtr>& statements) {
         g_exitCode = e.code;
         if (e.code != 0) { lastErrorMessage_ = "exit code " + std::to_string(e.code); lastErrorLine_ = 0; } // فشل صامت (بلا نص خطأ)
     } catch (ReturnSignal&) {
-        const char* appended = "\n[Error]: 'return' used outside of a function\n";
+        std::string appended = "\n[Error]: 'return' used outside of a function\n";
+        if (diag::defaultStyle().rich) {
+            diag::Diagnostic rd(diag::Code::E0008_InvalidReturn, "`return` used outside of a function",
+                                diag::SourceLocation::point(sourceFile, 0, 0));
+            rd.withHint("`return` is only valid inside a function body");
+            lastDiagnostic_ = rd;
+            appended = "\n" + diag::renderPlain(rd, diag::globalSourceManager()) + "\n";
+        }
         output << appended;
         lastErrorMessage_ = "'return' used outside of a function";
         lastErrorLine_ = 0;
