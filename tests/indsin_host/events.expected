@@ -1,0 +1,12 @@
+session:init: texts=[Count: 0|State: idle|+|type]
+session:tap: handled changed=["n"] texts=[Count: 1|State: idle|+|type]
+session:longpress: handled changed=["msg"] texts=[Count: 1|State: held|+|type]
+session:hover: handled changed=["msg"] texts=[Count: 1|State: hover|+|type]
+session:hover: handled changed=["msg"] texts=[Count: 1|State: idle|+|type]
+session:tick: unhandled changed=[] texts=[Count: 1|State: idle|+|type]
+session:resize: texts=[Count: 1|State: idle|+|type]
+Column 'root' [layout] (0,0 300x188)
+  Text 'count' [text] (16,16 268x22) "Count: 1"
+  Text 'status' [text] (16,48 268x19) "State: idle"
+  Button 'plus' [action] (16,78 268x44) "+"
+  Input 'field' [input] (16,132 268x40) "type"
