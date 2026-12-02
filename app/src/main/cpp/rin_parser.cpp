@@ -1181,7 +1181,7 @@ StmtPtr Parser::letDeclarator() {
     // فقط (انظر Interpreter::checkDeclaredType) -- لا تحليل ساكن، لا استدلال، هذا كل ما في الأمر.
     std::string typeName;
     if (match({TokenType::COLON})) {
-        typeName = consume(TokenType::IDENT, "Expected a type name after ':'").lexeme;
+        typeName = typeExpr();
     }
     ExprPtr initializer = nullptr;
     std::shared_ptr<BlockStmt> elseBlock;
@@ -1883,8 +1883,115 @@ StmtPtr Parser::reckonDeclaration() {
     return stmt;
 }
 
+// ============================ Generics (docs/generics.md) ============================
+// typeExpr: Name | Name<A, B<C>> | Name?  -> نص موحَّد بلا فراغات ("Map<String,List<Int>>").
+// '>>' تُقرأ GREATER GREATER من المحلّل المعجمي فتتداخل الأقواس بلا حيل. ('>=' تُكتب '> =' بفراغ.)
+std::string Parser::typeExpr() {
+    Token head = consume(TokenType::IDENT, "Expected a type name after ':'");
+    std::string s = head.lexeme;
+    // Generics بلا <>: Array of T / Set of Int / Map of String to Int / Array of Array of Int
+    if (check(TokenType::IDENT) && peek().lexeme == "of" && current + 1 < tokens.size() && tokens[current + 1].type == TokenType::IDENT) {
+        advance();
+        std::string a = typeExpr();
+        std::string b;
+        if (check(TokenType::IDENT) && peek().lexeme == "to" && current + 1 < tokens.size() && tokens[current + 1].type == TokenType::IDENT) {
+            advance();
+            b = typeExpr();
+        }
+        s += "<" + a + (b.empty() ? "" : "," + b) + ">";
+    }
+    if (check(TokenType::QUESTION) && !(current + 1 < tokens.size() && (tokens[current + 1].type == TokenType::QUESTION || tokens[current + 1].type == TokenType::DOT))) {
+        advance(); s += "?";
+    }
+    return s;
+}
+
+std::vector<std::string> Parser::typeArgList() {
+    std::vector<std::string> out;
+    consume(TokenType::LESS, "Expected '<'");
+    do { out.push_back(typeExpr()); } while (match({TokenType::COMMA}));
+    consume(TokenType::GREATER, "Expected '>' to close the type arguments");
+    return out;
+}
+
+// Generics بلا <>: معاملات النوع تُعلَنها حاوية بنفس اسم الصنف/الدالة قبلها:
+//     @container=Box
+//         types T;                 // أو types K, V: Shape;  (القيد بعد النقطتين)
+//     .end/container
+//     class Box { let value: T = nil; ... }
+// أي class/fun يحمل اسم حاوية فيها types يصبح عاماً بهذه المعاملات.
+std::vector<TypeParam> Parser::typeParamsFor(const std::string& name) {
+    auto it = containerTypes_.find(name);
+    return it == containerTypes_.end() ? std::vector<TypeParam>() : it->second;
+}
+
+// types T, K is Bound;  — داخل جسم @container. يعيد false (ويستعيد الموضع) إن لم يطابق الشكل.
+bool Parser::tryParseTypesDirective(std::vector<TypeParam>& out) {
+    if (!check(TokenType::IDENT) || peek().lexeme != "types") return false;
+    size_t saved = current;
+    advance();
+    std::vector<TypeParam> got;
+    do {
+        if (!check(TokenType::IDENT)) { current = saved; return false; }
+        TypeParam tp; tp.name = advance().lexeme;
+        if (check(TokenType::IDENT) && peek().lexeme == "is") {   // types T is Shape;  (القيد بالكلمة is بدل ':')
+            advance();
+            if (!check(TokenType::IDENT)) { current = saved; return false; }
+            tp.bound = typeExpr();
+        }
+        for (auto& e : got) if (e.name == tp.name)
+            throw errRich(diag::Code::E0002_DuplicateVariable, previous(), "type parameter `" + tp.name + "` is declared twice",
+                          "each name in `types` must be unique", "rename one of them", "a unique name");
+        got.push_back(std::move(tp));
+    } while (match({TokenType::COMMA}));
+    if (!check(TokenType::SEMICOLON)) { current = saved; return false; }
+    advance();
+    for (auto& g : got) out.push_back(std::move(g));
+    return true;
+}
+
+// هل نحن عند `name < ...type args... > (`؟ مسح محدود للأمام: يقبل فقط IDENT , < > ? ثم '(' مباشرة بعد '>' المغلِقة.
+// وللتفريق عن المقارنة `a < b, c > (d)`: الاسم يجب أن يكون مُعلَناً عاماً في هذا الملف (fun f<T> / class C<T>)
+// أو يبدأ بحرف كبير (أسلوب أسماء الأصناف).
+bool Parser::genericCallAhead(const std::string& name) {
+    return false;   // لا صياغة <> في Rin: الأنواع العامة تُعلَن في @container (types ...)
+    if (!check(TokenType::LESS)) return false;
+    if (!genericScanned_) {
+        genericScanned_ = true;
+        for (size_t i = 0; i + 2 < tokens.size(); ++i) {
+            bool declKw = tokens[i].type == TokenType::FUN ||
+                          (tokens[i].type == TokenType::IDENT && (tokens[i].lexeme == "class" || tokens[i].lexeme == "struct" ||
+                                                                   tokens[i].lexeme == "interface" || tokens[i].lexeme == "trait"));
+            if (declKw && tokens[i + 1].type == TokenType::IDENT && tokens[i + 2].type == TokenType::LESS)
+                genericNames_.insert(tokens[i + 1].lexeme);
+        }
+    }
+    const bool declared = genericNames_.count(name) > 0;
+    bool nameOk = declared || (!name.empty() && name[0] >= 'A' && name[0] <= 'Z');
+    if (!nameOk) return false;
+    // اسم غير مُعلَن عاماً في هذا الملف (مستورَد مثلاً): نقبل فقط وسائط نوع بأسلوب أسماء الأنواع (أول حرف كبير)،
+    // فلا يُفسَّر `A < b, c > (d)` بين متغيّرات عادية كنداء عام.
+    auto typeLike = [&](const std::string& w) { return !w.empty() && w[0] >= 'A' && w[0] <= 'Z'; };
+    size_t i = current;
+    if (i + 1 >= tokens.size() || tokens[i + 1].type != TokenType::IDENT) return false;
+    int depth = 0;
+    for (size_t steps = 0; i < tokens.size() && steps < 96; ++i, ++steps) {
+        switch (tokens[i].type) {
+            case TokenType::LESS: depth++; break;
+            case TokenType::GREATER:
+                if (--depth == 0) return i + 1 < tokens.size() && tokens[i + 1].type == TokenType::LPAREN;
+                break;
+            case TokenType::IDENT: if (!declared && !typeLike(tokens[i].lexeme)) return false; break;
+            case TokenType::COMMA: case TokenType::QUESTION: break;
+            default: return false;
+        }
+    }
+    return false;
+}
+
 StmtPtr Parser::functionDeclaration() {
     auto name = consume(TokenType::IDENT, "Expected function name after 'fun'");
+    auto fnTypeParams = typeParamsFor(name.lexeme);   // Generics: @container=f + types T;
     consume(TokenType::LPAREN, "Expected '(' after function name");
     std::vector<std::string> params;
     std::vector<std::string> paramTypes;
@@ -1896,7 +2003,7 @@ StmtPtr Parser::functionDeclaration() {
             // مستقل (يمكن خلط وسائط مُنوَّعة مع أخرى غير مُنوَّعة بحرّية).
             std::string paramType;
             if (match({TokenType::COLON})) {
-                paramType = consume(TokenType::IDENT, "Expected a type name after ':'").lexeme;
+                paramType = typeExpr();
             }
             paramTypes.push_back(paramType);
             { ExprPtr dv; if (match({TokenType::EQUAL})) dv = assignment(); paramDefaults.push_back(dv); }
@@ -1906,7 +2013,7 @@ StmtPtr Parser::functionDeclaration() {
     // Type System: 'fun f(...): ReturnType { ... }' — نوع الإرجاع اختياري أيضاً.
     std::string returnType;
     if (match({TokenType::COLON})) {
-        returnType = consume(TokenType::IDENT, "Expected a type name after ':'").lexeme;
+        returnType = typeExpr();
     }
     consume(TokenType::LBRACE, "Expected '{' before function body");
     // جسم الدالة يبدأ سياق "حلقة"/"هدف" جديداً من الصفر: break/continue/achieve داخل دالة معرَّفة
@@ -1925,6 +2032,8 @@ StmtPtr Parser::functionDeclaration() {
     fn->params = params;
     fn->paramTypes = paramTypes;
     fn->returnType = returnType;
+    fn->typeParams = fnTypeParams;
+    fn->usesGenerics = !fnTypeParams.empty();
     fn->body = body;
     fn->line = name.line;
     rinApplyParamDefaults(*fn, paramDefaults, name.line);
@@ -1942,6 +2051,7 @@ StmtPtr Parser::classDeclaration(bool isStruct) {
 std::shared_ptr<FunctionStmt> Parser::memberFunction(bool allowBodyless) {
     if (!allowBodyless) return std::dynamic_pointer_cast<FunctionStmt>(functionDeclaration());
     auto name = consume(TokenType::IDENT, "Expected method name after 'fun'");
+    std::vector<TypeParam> mTypeParams;
     consume(TokenType::LPAREN, "Expected '(' after method name");
     std::vector<std::string> params;
     std::vector<std::string> paramTypes;
@@ -1949,19 +2059,21 @@ std::shared_ptr<FunctionStmt> Parser::memberFunction(bool allowBodyless) {
         do {
             params.push_back(consume(TokenType::IDENT, "Expected parameter name").lexeme);
             std::string paramType;
-            if (match({TokenType::COLON})) paramType = consume(TokenType::IDENT, "Expected a type name after ':'").lexeme;
+            if (match({TokenType::COLON})) paramType = typeExpr();
             paramTypes.push_back(paramType);
         } while (match({TokenType::COMMA}));
     }
     consume(TokenType::RPAREN, "Expected ')' after parameters");
     std::string returnType;
-    if (match({TokenType::COLON})) returnType = consume(TokenType::IDENT, "Expected a type name after ':'").lexeme;
+    if (match({TokenType::COLON})) returnType = typeExpr();
     consume(TokenType::SEMICOLON, "Expected ';' after an abstract method signature (a signature has no body)");
     auto fn = std::make_shared<FunctionStmt>();
     fn->name = name.lexeme;
     fn->params = params;
     fn->paramTypes = paramTypes;
     fn->returnType = returnType;
+    fn->typeParams = mTypeParams;
+    fn->usesGenerics = !mTypeParams.empty();
     fn->body = std::make_shared<BlockStmt>();
     fn->isAbstract = true;
     fn->line = name.line;
@@ -1985,6 +2097,7 @@ StmtPtr Parser::classDeclarationEx(bool isStruct, ClassKind kind, bool isAbstrac
     cls->isAbstract = isAbstract;
     cls->isFinal = isFinal;
     cls->line = name.line;
+    cls->typeParams = typeParamsFor(name.lexeme);   // Generics: @container=Box + types T;
 
     auto readNameList = [&](std::vector<std::string>& out, const char* clause) {
         do {
@@ -2124,6 +2237,7 @@ StmtPtr Parser::classDeclarationEx(bool isStruct, ClassKind kind, bool isAbstrac
             ClassFieldDecl fd;
             fd.name = letStmt->name;
             fd.initializer = letStmt->initializer;
+            fd.typeName = letStmt->typeName;
             fd.access = access; fd.isStatic = mStatic; fd.isFinal = mFinal;
             cls->fields.push_back(std::move(fd));
             continue;
@@ -2137,6 +2251,8 @@ StmtPtr Parser::classDeclarationEx(bool isStruct, ClassKind kind, bool isAbstrac
                       "'let' or 'fun'");
     }
     consume(TokenType::RBRACE, std::string("Expected '}' after ") + what + " body");
+    if (!cls->typeParams.empty())
+        for (auto& m : cls->methods) m->usesGenerics = true;   // دوال الصنف العام تُنفَّذ بربط أنواع الكائن
     return cls;
 }
 
@@ -5116,8 +5232,10 @@ StmtPtr Parser::atBlock() {
     PolicyAccumulator policyAccum;
     bool familyTag = isContainerFamilyTag(tag);
     bool groupTag = (tag == "Containers.Group");
+    std::vector<TypeParam> ctypes;   // Generics: types T, K: Bound;
     FrameGuard frame(*this, openBraceIfSameLine(), atTok.line);
     while (!checkClosingTag() && !isAtEnd()) {
+        if (familyTag && tryParseTypesDirective(ctypes)) continue;
         if ((familyTag || groupTag) && tryParsePolicyDirective(policyAccum)) continue;
         auto st = declaration();
         if (auto m = std::dynamic_pointer_cast<MaskStmt>(st); m && m->easyKey) {
@@ -5131,6 +5249,22 @@ StmtPtr Parser::atBlock() {
         } else body.push_back(st);
     }
     consumeEndTag(tag, atTok.line, name);
+    if (!ctypes.empty() && !name.empty()) {
+        containerTypes_[name] = ctypes;
+        // الصنف جزء من الحاوية: كل class/struct/interface/trait/fun مُعلَن داخل جسمها يرث معاملات types تلقائياً.
+        for (auto& st : body) {
+            if (auto cs = std::dynamic_pointer_cast<ClassStmt>(st)) {
+                if (cs->typeParams.empty()) {
+                    cs->typeParams = ctypes;
+                    for (auto& m : cs->methods) m->usesGenerics = true;
+                }
+            } else if (auto fs = std::dynamic_pointer_cast<FunctionStmt>(st)) {
+                if (fs->typeParams.empty()) { fs->typeParams = ctypes; fs->usesGenerics = true; }
+            }
+        }
+        // حاوية تعلن types فقط (بلا جسم ولا سياسة): تصريح وقت التحليل لا غير — لا عبارة تنفيذ ولا طباعة.
+        if (body.empty() && !policyAccum.hasPolicy && tag == "container") return std::make_shared<BlockStmt>();
+    }
 
     if (tag == "container" || tag == "container.pipe" || tag == "pipe" || tag == "container.data" || tag == "data" ||
         tag == "container.api" || tag == "api" || tag == "container.import" ||
@@ -6308,6 +6442,11 @@ ExprPtr Parser::call() {
             expr = v;
             continue;
         }
+        std::vector<std::string> tArgs;   // Generics: Name<Int>(...)
+        if (check(TokenType::LESS)) {
+            if (auto gv = std::dynamic_pointer_cast<VariableExpr>(expr))
+                if (genericCallAhead(gv->name)) tArgs = typeArgList();
+        }
         if (match({TokenType::LPAREN})) {
             auto var = std::dynamic_pointer_cast<VariableExpr>(expr);
             if (!var) {
@@ -6328,6 +6467,7 @@ ExprPtr Parser::call() {
             }
             auto c = std::make_shared<CallExpr>();
             c->callee = var->name;
+            c->typeArgs = tArgs;
             c->line = previous().line;
             if (!check(TokenType::RPAREN)) {
                 do {
@@ -6378,12 +6518,14 @@ ExprPtr Parser::call() {
             // TEXT مسموح أيضاً كاسم خاصية (r.text) -- ناتج make.ocr / make.image.text يحمل حقل "text"؛ كان
             // يُرفَض سابقاً لأن `text` كلمة مفتاحية. إضافي بحت: لم يكن أي برنامج صالح يصل إلى هنا بهذا الرمز.
             Token nameTok = check(TokenType::IDENT) ? advance() : (check(TokenType::TEXT) ? advance() : consume(TokenType::FILE_KW, "Expected property or method name after '.'"));
+            std::vector<std::string> dotTArgs;   // Generics: obj.method<Int>(...)
+            if (check(TokenType::LESS) && genericCallAhead(nameTok.lexeme)) dotTArgs = typeArgList();
             if (auto root = std::dynamic_pointer_cast<VariableExpr>(expr)) {
                 std::string ns = root->name + "." + nameTok.lexeme;
                 if (check(TokenType::LPAREN)) {
                     advance();
                     auto c = std::make_shared<CallExpr>();
-                    c->callee = ns; c->line = dot.line;
+                    c->callee = ns; c->line = dot.line; c->typeArgs = dotTArgs;
                     if (!check(TokenType::RPAREN)) {
                         do { c->args.push_back(argExpression()); } while (match({TokenType::COMMA}));
                     }
@@ -6408,7 +6550,7 @@ ExprPtr Parser::call() {
                         return std::string();
                     };
                     std::string ns = namespaceName(chain) + "." + nameTok.lexeme;
-                    auto c = std::make_shared<CallExpr>(); c->callee = ns; c->line = dot.line;
+                    auto c = std::make_shared<CallExpr>(); c->callee = ns; c->line = dot.line; c->typeArgs = dotTArgs;
                     if (!check(TokenType::RPAREN)) { do { c->args.push_back(argExpression()); } while (match({TokenType::COMMA})); }
                     consume(TokenType::RPAREN, "Expected ')' after arguments");
                     expr = c; continue;
@@ -6418,6 +6560,7 @@ ExprPtr Parser::call() {
                 auto mc = std::make_shared<MethodCallExpr>();
                 mc->object = expr;
                 mc->method = nameTok.lexeme;
+                mc->typeArgs = dotTArgs;
                 mc->line = dot.line;
                 if (!check(TokenType::RPAREN)) {
                     do {
@@ -6561,7 +6704,7 @@ ExprPtr Parser::primary() {
                 params.push_back(consume(TokenType::IDENT, "Expected parameter name").lexeme);
                 std::string paramType;
                 if (match({TokenType::COLON})) {
-                    paramType = consume(TokenType::IDENT, "Expected a type name after ':'").lexeme;
+                    paramType = typeExpr();
                 }
                 paramTypes.push_back(paramType);
                 { ExprPtr dv; if (match({TokenType::EQUAL})) dv = assignment(); paramDefaults.push_back(dv); }
@@ -6570,7 +6713,7 @@ ExprPtr Parser::primary() {
         consume(TokenType::RPAREN, "Expected ')' after parameters");
         std::string returnType;
         if (match({TokenType::COLON})) {
-            returnType = consume(TokenType::IDENT, "Expected a type name after ':'").lexeme;
+            returnType = typeExpr();
         }
         consume(TokenType::LBRACE, "Expected '{' before function body");
         int savedLoopDepth = loopDepth;
