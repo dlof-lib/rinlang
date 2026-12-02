@@ -1672,6 +1672,8 @@ bool parseIndsinArgs(const std::vector<std::string>& args, IndsinArgs& o, std::s
     for (size_t i = 0; i < args.size(); ++i) {
         const std::string& a = args[i];
         if (a == "--dump") o.dump = true;
+        else if (a == "--vm") rin_indsin_set_engine_vm(1);       // تنفيذ الواجهة على آلة البايتكود RinVM
+        else if (a == "--interp") rin_indsin_set_engine_vm(0);   // المفسّر الشجري
         else if (a == "--plain") { o.dump = true; o.plain = true; }
         else if ((a == "--width" || a == "-w") && i + 1 < args.size()) o.width = std::atoi(args[++i].c_str());
         else if (a == "--cols" && i + 1 < args.size()) o.cols = std::atoi(args[++i].c_str());
