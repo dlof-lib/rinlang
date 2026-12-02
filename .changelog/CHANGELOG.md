@@ -2,6 +2,14 @@
 
 > مجمَّع آلياً من ملفات `CHANGES_*.md` المتفرّقة (انظر `cleanup-project.yml`). أضف الجديد هنا مباشرةً.
 
+
+## RinSyn ← RinStudio — محرّك التلوين الرسمي يحلّ محل تلوين rin::Lexer في المحرر الأصلي
+
+- `rinsyn/` (جذر المستودع): نواة التلوين/الرموز/الطيّ/التشخيص + LSP + روابط (Android/Web/.NET/Python) + `editors/vscode-rin`.
+- `rin_editor_engine.cpp`: `computeHighlights()` عبر `rinsyn::Document` تزايدي (لا يفرغ التلوين عند الكود الناقص)، احتياط الطيّ/الهيكل من RinSyn، وإكمال الدوال المدمجة؛ `RINEDIT_LEGACY_HIGHLIGHT` للرجوع للمسار القديم.
+- أنواع تلوين جديدة 48..56 (Escape/Interp/FormatSpec/Embedded/Builtin/DocComment/Namespace/Variable/Macro) في Kotlin (`RinSyntax.kt`، `RinCodeEditorView.kt`، `EditorTheme.kt`) مع `colors_rinsyn_syntax.xml` نهاري/ليلي.
+- اختبار `tests/editor/rinsyn_sync_selftest.cpp` (fuzz) + مهمة CI. التوثيق: `docs/rinsyn.md`.
+
 ## positive — المعامل `=[×]=` (اختبار · مقارنة · إسناد ضربي مشروط)
 
 - `x =[×]=` اختبار موجب · `a =[×]= b` كلاهما موجب · `x =[×]= e;` يضرب فقط إن بقيت النتيجة موجبة. مفاتيح سهلة: `=[x]=` `=[X]=` `=[*]=`، ودالة `positive(...)`.
