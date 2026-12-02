@@ -1,0 +1,614 @@
+// forgekit — أدوات نضج المكتبات فوق libforge: توافق الواجهات وSemVer، توثيق تلقائي، فحص جودة،
+// سجلّ على القرص بفهرس وبصمات وسحب إصدارات (yank)، توقيع HMAC، بناء تزايدي، وأوامر CLI.
+//
+//   @import "lib/rinbc.og.rin";
+//   @import "lib/libforge.og.rin";
+//   @import "lib/forgekit.og.rin";
+//
+// التوثيق: docs/libforge.md · الاختبار: tests/print/forgekit.rin
+
+// ───────────────────────── SemVer والتوافق ─────────────────────────
+// kind: "major" | "minor" | "patch" → الإصدار التالي
+fun fk_bump(ver, kind) {
+    let v = lf_parseVer(ver);
+    if (v == nil) { lf__fail("إصدار غير صالح: " + str(ver)); }
+    if (kind == "major") { return str(v[0] + 1) + ".0.0"; }
+    if (kind == "minor") { return str(v[0]) + "." + str(v[1] + 1) + ".0"; }
+    if (kind == "patch") { return str(v[0]) + "." + str(v[1]) + "." + str(v[2] + 1); }
+    lf__fail("نوع رفع غير معروف: " + str(kind) + " (major|minor|patch)");
+}
+
+fun fk__api(pkg) {
+    let m = {};
+    let ex = pkg["manifest"]["exports"];
+    let i = 0;
+    while (i < len(ex)) { m[ex[i]["name"]] = ex[i]["arity"]; i = i + 1; }
+    return m;
+}
+
+// يقارن واجهتين عامّتين. level: major (حذف/تغيير arity) · minor (إضافة) · patch (تغيّر المصدر فقط) · none
+fun fk_apiDiff(oldPkg, newPkg) {
+    let a = fk__api(oldPkg);
+    let b = fk__api(newPkg);
+    let added = [];
+    let removed = [];
+    let changed = [];
+    let ak = keys(a);
+    let i = 0;
+    while (i < len(ak)) {
+        if (!has(b, ak[i])) { push(removed, ak[i]); }
+        else if (a[ak[i]] != b[ak[i]]) { push(changed, {"name": ak[i], "was": a[ak[i]], "now": b[ak[i]]}); }
+        i = i + 1;
+    }
+    let bk = keys(b);
+    i = 0;
+    while (i < len(bk)) { if (!has(a, bk[i])) { push(added, bk[i]); } i = i + 1; }
+    let level = "none";
+    if (lf_pkgSha(oldPkg["module"]) != lf_pkgSha(newPkg["module"])) { level = "patch"; }
+    if (len(added) > 0) { level = "minor"; }
+    if (len(removed) > 0 or len(changed) > 0) { level = "major"; }
+    return {"added": sort(added), "removed": sort(removed), "changed": changed, "breaking": level == "major", "level": level};
+}
+
+// أدنى إصدار يجوز نشره بعد oldVer لتغيير بمستوى level (0.x: التغيير الكاسر يكفيه رفع minor)
+fun fk_minNext(oldVer, level) {
+    let v = lf_parseVer(oldVer);
+    if (level == "major") { if (v[0] == 0) { return fk_bump(oldVer, "minor"); } return fk_bump(oldVer, "major"); }
+    if (level == "minor") { if (v[0] == 0) { return fk_bump(oldVer, "patch"); } return fk_bump(oldVer, "minor"); }
+    if (level == "patch") { return fk_bump(oldVer, "patch"); }
+    return oldVer;
+}
+
+// فحص إصدار: هل رقم newPkg يحترم SemVer بالنسبة إلى oldPkg؟ يعيد {ok, errors, diff, required}
+fun fk_checkRelease(oldPkg, newPkg) {
+    let d = fk_apiDiff(oldPkg, newPkg);
+    let ov = oldPkg["manifest"]["version"];
+    let nv = newPkg["manifest"]["version"];
+    let req = fk_minNext(ov, d["level"]);
+    let errs = [];
+    if (lf_cmpVer(nv, ov) <= 0) { push(errs, "الإصدار " + nv + " ليس أعلى من " + ov); }
+    else if (lf_cmpVer(nv, req) < 0) {
+        push(errs, "تغيير بمستوى " + d["level"] + " يتطلب إصدارًا ≥ " + req + " (الحالي " + nv + ")");
+    }
+    return {"ok": len(errs) == 0, "errors": errs, "diff": d, "required": req};
+}
+
+fun fk_diffText(d) {
+    let lines = [];
+    let i = 0;
+    while (i < len(d["removed"])) { push(lines, "  - " + d["removed"][i] + "   (محذوفة)"); i = i + 1; }
+    i = 0;
+    while (i < len(d["changed"])) { push(lines, "  ~ " + d["changed"][i]["name"] + "   arity " + str(d["changed"][i]["was"]) + " → " + str(d["changed"][i]["now"])); i = i + 1; }
+    i = 0;
+    while (i < len(d["added"])) { push(lines, "  + " + d["added"][i] + "   (جديدة)"); i = i + 1; }
+    if (len(lines) == 0) { push(lines, "  (لا تغيّر في الواجهة العامة)"); }
+    push(lines, "المستوى: " + d["level"]);
+    return join(lines, "\n");
+}
+
+// ───────────────────────── مسح المصدر (دوال، توثيق، معرّفات) ─────────────────────────
+fun fk__trimStart(l) {
+    let i = 0;
+    while (i < len(l) and (substr(l, i, 1) == " " or substr(l, i, 1) == "\t")) { i = i + 1; }
+    return substr(l, i);
+}
+
+// يعدّ الأقواس { } خارج النصوص والتعليقات في سطر
+fun fk__braceDelta(l) {
+    let d = 0;
+    let i = 0;
+    while (i < len(l)) {
+        let c = substr(l, i, 1);
+        if (c == "\"") {
+            i = i + 1;
+            while (i < len(l) and substr(l, i, 1) != "\"") { if (substr(l, i, 1) == "\\") { i = i + 1; } i = i + 1; }
+        } else if (c == "/" and substr(l, i + 1, 1) == "/") { i = len(l); }
+        else if (c == "{") { d = d + 1; }
+        else if (c == "}") { d = d - 1; }
+        i = i + 1;
+    }
+    return d;
+}
+
+// [{name, params, line, endLine, doc:[…]}] لكل fun على مستوى الملف (يبدأ السطر بـ fun)
+fun fk_scanFuns(src) {
+    let lines = split(src, "\n");
+    let out = [];
+    let docs = [];
+    let i = 0;
+    while (i < len(lines)) {
+        let l = lines[i];
+        if (substr(l, 0, 3) == "///") {
+            push(docs, trim(substr(l, 3)));
+        } else if (substr(l, 0, 4) == "fun ") {
+            let p = indexOf(l, "(");
+            let nm = "";
+            let params = [];
+            if (p != -1) {
+                nm = trim(substr(l, 4, p - 4));
+                let q = indexOf(l, ")");
+                if (q > p) {
+                    let inner = trim(substr(l, p + 1, q - p - 1));
+                    if (inner != "") {
+                        let ps = split(inner, ",");
+                        let pi = 0;
+                        while (pi < len(ps)) { push(params, trim(ps[pi])); pi = pi + 1; }
+                    }
+                }
+            }
+            let depth = 0;
+            let j = i;
+            let started = false;
+            let done = false;
+            while (j < len(lines) and !done) {
+                let dl = fk__braceDelta(lines[j]);
+                if (indexOf(lines[j], "{") != -1) { started = true; }
+                depth = depth + dl;
+                if (started and depth <= 0) { done = true; } else { j = j + 1; }
+            }
+            if (j >= len(lines)) { j = len(lines) - 1; }
+            if (nm != "") { push(out, {"name": nm, "params": params, "line": i + 1, "endLine": j + 1, "doc": docs}); }
+            docs = [];
+        } else if (trim(l) != "" and substr(l, 0, 2) != "//") {
+            docs = [];
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+// خريطة معرّف ← عدد مرّات ظهوره خارج النصوص والتعليقات
+fun fk__identCounts(src) {
+    let cnt = {};
+    let ident = "";
+    let i = 0;
+    let n = len(src);
+    while (i < n) {
+        let c = substr(src, i, 1);
+        if (c == "\"") {
+            i = i + 1;
+            while (i < n and substr(src, i, 1) != "\"") { if (substr(src, i, 1) == "\\") { i = i + 1; } i = i + 1; }
+            i = i + 1;
+        } else if (c == "/" and substr(src, i + 1, 1) == "/") {
+            let e = indexOf(substr(src, i), "\n");
+            if (e == -1) { i = n; } else { i = i + e; }
+        } else if (c == "/" and substr(src, i + 1, 1) == "*") {
+            let e2 = indexOf(substr(src, i + 2), "*/");
+            if (e2 == -1) { i = n; } else { i = i + e2 + 4; }
+        } else if (lf__ppIsIdStart(c)) {
+            let q = i;
+            while (q < n and lf__ppIsIdChar(substr(src, q, 1))) { q = q + 1; }
+            let w = substr(src, i, q - i);
+            if (has(cnt, w)) { cnt[w] = cnt[w] + 1; } else { cnt[w] = 1; }
+            i = q;
+        } else { i = i + 1; }
+    }
+    return cnt;
+}
+
+// ───────────────────────── الفحص (Lint) ─────────────────────────
+// sources: [{path, source}] ؛ يعيد [{level: warn|info, code, path, line, msg}]
+fun fk_lint(sources, opts) {
+    let issues = [];
+    let maxLines = 120;
+    if (opts != nil and has(opts, "maxFunLines")) { maxLines = opts["maxFunLines"]; }
+    let allCounts = {};
+    let si = 0;
+    while (si < len(sources)) {
+        let c = fk__identCounts(sources[si]["source"]);
+        let ck = keys(c);
+        let ci = 0;
+        while (ci < len(ck)) {
+            if (has(allCounts, ck[ci])) { allCounts[ck[ci]] = allCounts[ck[ci]] + c[ck[ci]]; } else { allCounts[ck[ci]] = c[ck[ci]]; }
+            ci = ci + 1;
+        }
+        si = si + 1;
+    }
+    let builtins = bc__builtins();
+    si = 0;
+    while (si < len(sources)) {
+        let path = sources[si]["path"];
+        let src = sources[si]["source"];
+        let funs = fk_scanFuns(src);
+        let fi = 0;
+        while (fi < len(funs)) {
+            let f = funs[fi];
+            let isPrivate = substr(f["name"], 0, 1) == "_";
+            if (isPrivate and allCounts[f["name"]] <= 1) { push(issues, {"level": "warn", "code": "FL001", "path": path, "line": f["line"], "msg": "الدالة الخاصة " + f["name"] + " لا تُستعمل"}); }
+            if (!isPrivate and len(f["doc"]) == 0) { push(issues, {"level": "info", "code": "FL002", "path": path, "line": f["line"], "msg": "الدالة العامة " + f["name"] + " بلا توثيق (///)"}); }
+            if (!isPrivate and len(f["params"]) > 6) { push(issues, {"level": "warn", "code": "FL003", "path": path, "line": f["line"], "msg": f["name"] + " لها " + str(len(f["params"])) + " معاملات؛ lf_use يدعم 6 فقط"}); }
+            if (has(builtins, f["name"])) { push(issues, {"level": "warn", "code": "FL004", "path": path, "line": f["line"], "msg": f["name"] + " تحجب دالة مدمجة بالاسم نفسه"}); }
+            if (f["endLine"] - f["line"] + 1 > maxLines) { push(issues, {"level": "info", "code": "FL006", "path": path, "line": f["line"], "msg": f["name"] + " طويلة (" + str(f["endLine"] - f["line"] + 1) + " سطرًا)"}); }
+            fi = fi + 1;
+        }
+        let lines = split(src, "\n");
+        let li = 0;
+        while (li < len(lines)) {
+            let t = lines[li];
+            if (contains(t, "TODO") or contains(t, "FIXME")) { push(issues, {"level": "info", "code": "FL005", "path": path, "line": li + 1, "msg": "ملاحظة معلّقة: " + trim(t)}); }
+            if (substr(t, 0, 6) == "print ") { push(issues, {"level": "warn", "code": "FL007", "path": path, "line": li + 1, "msg": "print على المستوى الأعلى لا يدخل الـ Bytecode"}); }
+            li = li + 1;
+        }
+        si = si + 1;
+    }
+    return issues;
+}
+
+fun fk_lintText(issues) {
+    let lines = [];
+    let i = 0;
+    while (i < len(issues)) {
+        let x = issues[i];
+        push(lines, x["path"] + ":" + str(x["line"]) + " [" + x["code"] + "/" + x["level"] + "] " + x["msg"]);
+        i = i + 1;
+    }
+    if (len(lines) == 0) { push(lines, "لا ملاحظات"); }
+    return join(lines, "\n");
+}
+
+// ───────────────────────── التوثيق التلقائي ─────────────────────────
+// Markdown من تعليقات /// قبل كل دالة عامة. أسطر @param و @returns و @example تُنسَّق؛ والباقي نص حر.
+fun fk_docs(pkg) {
+    let m = pkg["manifest"];
+    let byName = {};
+    let srcs = [];
+    if (has(pkg, "sources")) { srcs = pkg["sources"]; }
+    let si = 0;
+    while (si < len(srcs)) {
+        let fs = fk_scanFuns(srcs[si]["source"]);
+        let fi = 0;
+        while (fi < len(fs)) { if (!has(byName, fs[fi]["name"])) { byName[fs[fi]["name"]] = fs[fi]; } fi = fi + 1; }
+        si = si + 1;
+    }
+    let out = [];
+    push(out, "# " + m["name"] + " " + m["version"]);
+    if (m["description"] != "") { push(out, ""); push(out, m["description"]); }
+    push(out, "");
+    push(out, "```rin");
+    push(out, "@import \"lib/rinbc.og.rin\";");
+    push(out, "@import \"lib/libforge.og.rin\";");
+    push(out, "let lib = lf_open(lf_loadPackage(\"" + m["name"] + "-" + m["version"] + ".rlib\"), nil);");
+    push(out, "```");
+    if (len(m["deps"]) > 0) {
+        push(out, "");
+        push(out, "## التبعيات");
+        let di = 0;
+        while (di < len(m["deps"])) {
+            let d = m["deps"][di];
+            let al = "";
+            if (has(d, "as") and d["as"] != "") { al = " (as `" + d["as"] + "`)"; }
+            push(out, "- `" + d["name"] + "` " + d["range"] + " → " + d["version"] + al);
+            di = di + 1;
+        }
+    }
+    push(out, "");
+    push(out, "## الواجهة (" + str(len(m["exports"])) + ")");
+    let ei = 0;
+    while (ei < len(m["exports"])) {
+        let e = m["exports"][ei];
+        let info = nil;
+        if (has(byName, e["name"])) { info = byName[e["name"]]; }
+        let sig = e["name"] + "(";
+        if (info != nil) { sig = sig + join(info["params"], ", "); }
+        else { let k = 0; let ps = []; while (k < e["arity"]) { push(ps, "arg" + str(k + 1)); k = k + 1; } sig = sig + join(ps, ", "); }
+        sig = sig + ")";
+        push(out, "");
+        push(out, "### `" + sig + "`");
+        if (info != nil and len(info["doc"]) > 0) {
+            let free = [];
+            let tags = [];
+            let ex = [];
+            let di2 = 0;
+            while (di2 < len(info["doc"])) {
+                let dl = info["doc"][di2];
+                if (substr(dl, 0, 6) == "@param") {
+                    let pt = trim(substr(dl, 6));
+                    let sp = indexOf(pt, " ");
+                    if (sp == -1) { push(tags, "- `" + pt + "`"); }
+                    else { push(tags, "- `" + substr(pt, 0, sp) + "` — " + trim(substr(pt, sp + 1))); }
+                }
+                else if (substr(dl, 0, 8) == "@returns") { push(tags, "- **يعيد:** " + trim(substr(dl, 8))); }
+                else if (substr(dl, 0, 8) == "@example") { push(ex, trim(substr(dl, 8))); }
+                else { push(free, dl); }
+                di2 = di2 + 1;
+            }
+            if (len(free) > 0) { push(out, ""); push(out, join(free, "\n")); }
+            if (len(tags) > 0) { push(out, ""); push(out, join(tags, "\n")); }
+            if (len(ex) > 0) { push(out, ""); push(out, "```rin"); push(out, join(ex, "\n")); push(out, "```"); }
+        }
+        ei = ei + 1;
+    }
+    return join(out, "\n") + "\n";
+}
+
+// ───────────────────────── التوقيع (HMAC-SHA256) ─────────────────────────
+// الرسالة الموقَّعة = بصمة الحزمة (lf_pkgSha) ؛ الناتج: "RLIBSIG1\n<keyId>\n<hex>"
+fun fk_sign(pkg, key, keyId) {
+    if (!isString(key) or len(key) < 8) { lf__fail("مفتاح التوقيع قصير (8 أحرف على الأقل)"); }
+    return "RLIBSIG1\n" + keyId + "\n" + sec.hmacSha256(key, lf_pkgSha(pkg));
+}
+
+fun fk_verifySig(pkg, sigText, key) {
+    let p = split(sigText, "\n");
+    if (len(p) < 3 or p[0] != "RLIBSIG1") { return false; }
+    return p[2] == sec.hmacSha256(key, lf_pkgSha(pkg));
+}
+
+// ───────────────────────── السجلّ على القرص ─────────────────────────
+// root/index.json = {"format":"RLIBIDX1","pkgs":{name:{version:{file,sha256,bytes,yanked}}}} ؛ root/<name>/<version>.rlib
+fun fk_dirIndex(root) {
+    let ip = root + "/index.json";
+    if (!fileExists(ip)) { return {"format": "RLIBIDX1", "pkgs": {}}; }
+    let idx = jsonDecode(readFile(ip));
+    if (type(idx) != "map" or !has(idx, "format") or idx["format"] != "RLIBIDX1") { lf__fail("فهرس سجلّ غير صالح: " + ip); }
+    return idx;
+}
+
+fun fk__saveIndex(root, idx) { writeFile(root + "/index.json", jsonEncode(idx)); }
+
+// أعلى إصدار غير مسحوب أقلّ من ver (للمقارنة عند النشر) ؛ nil إن لم يوجد
+fun fk__prevVersion(idx, name, ver) {
+    if (!has(idx["pkgs"], name)) { return nil; }
+    let vs = keys(idx["pkgs"][name]);
+    let best = nil;
+    let i = 0;
+    while (i < len(vs)) {
+        if (!idx["pkgs"][name][vs[i]]["yanked"] and lf_cmpVer(vs[i], ver) < 0) {
+            if (best == nil or lf_cmpVer(vs[i], best) > 0) { best = vs[i]; }
+        }
+        i = i + 1;
+    }
+    return best;
+}
+
+// opts: {semver: true (افتراضي), signKey, keyId}
+// الإصدار المنشور ثابت: إعادة نشر نفس الإصدار ببصمة مختلفة مرفوضة؛ وبنفس البصمة لا أثر.
+fun fk_dirPublish(root, pkg, opts) {
+    let errs = lf_check(pkg);
+    if (len(errs) > 0) { return {"ok": false, "errors": errs, "path": nil}; }
+    let name = pkg["manifest"]["name"];
+    let ver = pkg["manifest"]["version"];
+    let idx = fk_dirIndex(root);
+    let packed = lf_pack(pkg);
+    let sha = split(packed, "\n")[1];
+    if (has(idx["pkgs"], name) and has(idx["pkgs"][name], ver)) {
+        if (idx["pkgs"][name][ver]["sha256"] == sha) { return {"ok": true, "errors": [], "path": root + "/" + idx["pkgs"][name][ver]["file"], "unchanged": true}; }
+        return {"ok": false, "errors": [name + "@" + ver + " منشورة سابقًا ببصمة مختلفة (الإصدارات ثابتة — ارفع الإصدار)"], "path": nil};
+    }
+    let checkSemver = true;
+    if (opts != nil and has(opts, "semver") and !opts["semver"]) { checkSemver = false; }
+    if (checkSemver) {
+        let pv = fk__prevVersion(idx, name, ver);
+        if (pv != nil) {
+            let prev = fk_dirFetch(root, name, pv, nil);
+            let rel = fk_checkRelease(prev, pkg);
+            if (!rel["ok"]) { return {"ok": false, "errors": rel["errors"], "path": nil, "diff": rel["diff"]}; }
+        }
+    }
+    let relPath = name + "/" + ver + ".rlib";
+    writeFile(root + "/" + relPath, packed);
+    if (opts != nil and has(opts, "signKey")) {
+        let kid = "default";
+        if (has(opts, "keyId")) { kid = opts["keyId"]; }
+        writeFile(root + "/" + relPath + ".sig", fk_sign(pkg, opts["signKey"], kid));
+    }
+    if (!has(idx["pkgs"], name)) { idx["pkgs"][name] = {}; }
+    idx["pkgs"][name][ver] = {"file": relPath, "sha256": sha, "bytes": len(packed), "yanked": false};
+    fk__saveIndex(root, idx);
+    return {"ok": true, "errors": [], "path": root + "/" + relPath, "unchanged": false};
+}
+
+// يسحب أعلى إصدار غير مسحوب يحقّق range، ويتحقق من بصمة الفهرس (وتوقيع إن مُرّر verifyKey)
+fun fk_dirFetch(root, name, range, opts) {
+    let idx = fk_dirIndex(root);
+    if (!has(idx["pkgs"], name)) { lf__fail("الحزمة غير موجودة في السجلّ: " + name); }
+    let vs = keys(idx["pkgs"][name]);
+    let live = [];
+    let i = 0;
+    while (i < len(vs)) { if (!idx["pkgs"][name][vs[i]]["yanked"]) { push(live, vs[i]); } i = i + 1; }
+    let v = lf_pickVersion(live, range);
+    if (v == nil) { lf__fail("لا إصدار من " + name + " يحقّق " + range); }
+    let ent = idx["pkgs"][name][v];
+    let path = root + "/" + ent["file"];
+    if (!fileExists(path)) { lf__fail("ملف الحزمة مفقود: " + path); }
+    let packedText = readFile(path);
+    if (split(packedText, "\n")[1] != ent["sha256"]) { lf__fail("بصمة " + name + "@" + v + " لا تطابق الفهرس (تلاعب أو تلف)"); }
+    let pkg = lf_unpack(packedText);
+    if (opts != nil and has(opts, "verifyKey")) {
+        if (!fileExists(path + ".sig")) { lf__fail(name + "@" + v + " بلا توقيع"); }
+        if (!fk_verifySig(pkg, readFile(path + ".sig"), opts["verifyKey"])) { lf__fail("توقيع " + name + "@" + v + " غير صالح"); }
+    }
+    return pkg;
+}
+
+fun fk_dirYank(root, name, ver, yanked) {
+    let idx = fk_dirIndex(root);
+    if (!has(idx["pkgs"], name) or !has(idx["pkgs"][name], ver)) { lf__fail("غير موجودة: " + name + "@" + ver); }
+    idx["pkgs"][name][ver]["yanked"] = yanked;
+    fk__saveIndex(root, idx);
+    return true;
+}
+
+fun fk_dirList(root) {
+    let idx = fk_dirIndex(root);
+    let out = [];
+    let ns = sort(keys(idx["pkgs"]));
+    let i = 0;
+    while (i < len(ns)) {
+        let vs = sort(keys(idx["pkgs"][ns[i]]));
+        let j = 0;
+        while (j < len(vs)) {
+            let mark = "";
+            if (idx["pkgs"][ns[i]][vs[j]]["yanked"]) { mark = " (yanked)"; }
+            push(out, ns[i] + "@" + vs[j] + mark);
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+// يحمّل كل الإصدارات غير المسحوبة إلى سجلّ الذاكرة (لـ lf_build opts.registry)
+fun fk_dirLoad(root, reg) {
+    let idx = fk_dirIndex(root);
+    let ns = keys(idx["pkgs"]);
+    let i = 0;
+    while (i < len(ns)) {
+        let vs = keys(idx["pkgs"][ns[i]]);
+        let j = 0;
+        while (j < len(vs)) {
+            if (!idx["pkgs"][ns[i]][vs[j]]["yanked"]) { lf_install(reg, fk_dirFetch(root, ns[i], vs[j], nil)); }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return reg;
+}
+
+// ───────────────────────── مشروع كامل: بناء تزايدي + فحص + توثيق ─────────────────────────
+// forge.json يقبل أيضًا: registry (مسار سجلّ نسبةً للمشروع) · defines · authors · keywords · homepage · repository
+// opts: {force, lint, docs}. يعيد {ok, cached, build, tests, lint, path, docsPath, errors}
+fun fk_buildProject(dir, opts) {
+    let spec = lf_loadProject(dir);
+    let force = opts != nil and has(opts, "force") and opts["force"];
+    let reg = lf_registry();
+    if (has(spec, "registry")) { fk_dirLoad(dir + "/" + spec["registry"], reg); }
+    let bopts = {"registry": reg};
+    if (has(spec, "defines")) { bopts["defines"] = spec["defines"]; }
+    if (opts != nil and has(opts, "lock")) { bopts["lock"] = opts["lock"]; }
+    let key = sec.sha256(jsonEncode(spec) + "|" + lf_version() + "|" + jsonEncode(lf_list(reg)));
+    let cachePath = dir + "/dist/.forgecache";
+    let outPath = dir + "/dist/" + spec["name"] + "-" + spec["version"] + ".rlib";
+    if (!force and fileExists(cachePath) and fileExists(outPath)) {
+        let c = jsonDecode(readFile(cachePath));
+        if (c["key"] == key and split(readFile(outPath), "\n")[1] == c["sha256"]) {
+            return {"ok": true, "cached": true, "build": nil, "tests": nil, "lint": [], "path": outPath, "docsPath": nil, "errors": []};
+        }
+    }
+    let res = lf_buildProject(dir, bopts);
+    let out = {"ok": res["build"]["ok"], "cached": false, "build": res["build"], "tests": res["tests"], "lint": [], "path": res["path"], "docsPath": nil, "errors": res["build"]["errors"]};
+    if (!res["build"]["ok"]) { return out; }
+    if (res["tests"] != nil and res["tests"]["failed"] > 0) { out["ok"] = false; push(out["errors"], str(res["tests"]["failed"]) + " اختبار فشل"); return out; }
+    if (opts != nil and has(opts, "lint") and opts["lint"]) { out["lint"] = fk_lint(spec["sources"], nil); }
+    if (opts != nil and has(opts, "docs") and opts["docs"]) {
+        let dp = dir + "/dist/" + spec["name"] + "-" + spec["version"] + ".md";
+        writeFile(dp, fk_docs(res["build"]["pkg"]));
+        out["docsPath"] = dp;
+    }
+    writeFile(cachePath, jsonEncode({"key": key, "sha256": split(readFile(res["path"]), "\n")[1]}));
+    return out;
+}
+
+// ───────────────────────── CLI ─────────────────────────
+// fk_run(args) → {code, lines}. الأوامر:
+//   new <name> [dir] · build [dir] [--force] [--lint] [--docs] · test [dir] · lint [dir] · docs [dir]
+//   publish [dir] --registry R [--key K] · fetch <name[@range]> --registry R · list --registry R · yank <name@ver> --registry R
+//   info <file.rlib> · diff <old.rlib> <new.rlib> · verify <file.rlib>
+fun fk__flag(args, name) {
+    let i = 0;
+    while (i < len(args)) { if (args[i] == name and i + 1 < len(args)) { return args[i + 1]; } i = i + 1; }
+    return nil;
+}
+fun fk__has(args, name) { return lf__inList(args, name); }
+fun fk__positional(args) {
+    let out = [];
+    let i = 0;
+    while (i < len(args)) {
+        if (substr(args[i], 0, 2) == "--") { if (args[i] == "--registry" or args[i] == "--key") { i = i + 1; } }
+        else { push(out, args[i]); }
+        i = i + 1;
+    }
+    return out;
+}
+
+fun fk_run(args) {
+    let lines = [];
+    if (len(args) == 0) { return {"code": 2, "lines": ["forge " + lf_version() + " — أوامر: new build test lint docs publish fetch list yank info diff verify"]}; }
+    let cmd = args[0];
+    let pos = fk__positional(slice(args, 1));
+    let dir = ".";
+    if (len(pos) > 0) { dir = pos[0]; }
+    try {
+        if (cmd == "new") {
+            if (len(pos) == 0) { return {"code": 2, "lines": ["الاستعمال: forge new <name> [dir]"]}; }
+            let root = pos[0];
+            if (len(pos) > 1) { root = pos[1]; }
+            let written = lf_writePlan(root, lf_scaffold(pos[0], nil));
+            let wi = 0;
+            while (wi < len(written)) { push(lines, "كُتب " + written[wi]); wi = wi + 1; }
+            return {"code": 0, "lines": lines};
+        }
+        if (cmd == "build" or cmd == "test") {
+            let r = fk_buildProject(dir, {"force": fk__has(args, "--force") or cmd == "test", "lint": fk__has(args, "--lint"), "docs": fk__has(args, "--docs")});
+            if (r["cached"]) { push(lines, "✔ حديث (من الكاش): " + r["path"]); return {"code": 0, "lines": lines}; }
+            push(lines, lf_reportText(r["build"]));
+            if (r["tests"] != nil) { push(lines, "اختبارات: " + str(r["tests"]["passed"]) + "/" + str(r["tests"]["total"])); }
+            if (len(r["lint"]) > 0) { push(lines, fk_lintText(r["lint"])); }
+            let ei = 0;
+            while (ei < len(r["errors"])) { push(lines, "خطأ: " + r["errors"][ei]); ei = ei + 1; }
+            if (r["path"] != nil) { push(lines, "→ " + r["path"]); }
+            if (r["docsPath"] != nil) { push(lines, "→ " + r["docsPath"]); }
+            let code = 0;
+            if (!r["ok"]) { code = 1; }
+            return {"code": code, "lines": lines};
+        }
+        if (cmd == "lint") {
+            let issues = fk_lint(lf_loadProject(dir)["sources"], nil);
+            return {"code": 0, "lines": [fk_lintText(issues)]};
+        }
+        if (cmd == "docs") {
+            let b = lf_build(lf_loadProject(dir), nil);
+            if (!b["ok"]) { return {"code": 1, "lines": [lf_reportText(b)]}; }
+            return {"code": 0, "lines": [fk_docs(b["pkg"])]};
+        }
+        if (cmd == "publish") {
+            let reg = fk__flag(args, "--registry");
+            if (reg == nil) { return {"code": 2, "lines": ["--registry مطلوب"]}; }
+            let r2 = fk_buildProject(dir, nil);
+            if (!r2["ok"]) { return {"code": 1, "lines": ["البناء فشل: " + join(r2["errors"], "; ")]}; }
+            let pkg = lf_loadPackage(r2["path"]);
+            let po = {};
+            if (fk__flag(args, "--key") != nil) { po["signKey"] = fk__flag(args, "--key"); }
+            let pr = fk_dirPublish(reg, pkg, po);
+            if (!pr["ok"]) { return {"code": 1, "lines": ["رُفض النشر: " + join(pr["errors"], "; ")]}; }
+            return {"code": 0, "lines": ["نُشرت " + pkg["manifest"]["name"] + "@" + pkg["manifest"]["version"] + " → " + pr["path"]]};
+        }
+        if (cmd == "fetch" or cmd == "list" or cmd == "yank") {
+            let reg2 = fk__flag(args, "--registry");
+            if (reg2 == nil) { return {"code": 2, "lines": ["--registry مطلوب"]}; }
+            if (cmd == "list") { return {"code": 0, "lines": fk_dirList(reg2)}; }
+            if (len(pos) == 0) { return {"code": 2, "lines": ["اسم الحزمة مطلوب"]}; }
+            let at = indexOf(pos[0], "@");
+            let nm = pos[0];
+            let rg = "*";
+            if (at != -1) { nm = substr(pos[0], 0, at); rg = substr(pos[0], at + 1); }
+            if (cmd == "yank") { fk_dirYank(reg2, nm, rg, true); return {"code": 0, "lines": ["سُحب " + nm + "@" + rg]}; }
+            let fp = fk_dirFetch(reg2, nm, rg, nil);
+            return {"code": 0, "lines": [lf_inspect(fp)]};
+        }
+        if (cmd == "info" or cmd == "verify") {
+            if (len(pos) == 0) { return {"code": 2, "lines": ["الملف مطلوب"]}; }
+            let p = lf_loadPackage(pos[0]);
+            if (cmd == "verify") { return {"code": 0, "lines": ["✔ سليمة: " + p["manifest"]["name"] + "@" + p["manifest"]["version"] + " sha256=" + lf_pkgSha(p)]}; }
+            return {"code": 0, "lines": [lf_inspect(p)]};
+        }
+        if (cmd == "diff") {
+            if (len(pos) < 2) { return {"code": 2, "lines": ["الاستعمال: forge diff <old.rlib> <new.rlib>"]}; }
+            let pa = lf_loadPackage(pos[0]);
+            let pb = lf_loadPackage(pos[1]);
+            let rel = fk_checkRelease(pa, pb);
+            push(lines, fk_diffText(rel["diff"]));
+            let rc = 0;
+            // الإصداران المتطابقان: عرض الفرق فقط؛ وإلا يُفرض SemVer
+            if (lf_cmpVer(pb["manifest"]["version"], pa["manifest"]["version"]) != 0) {
+                let ri = 0;
+                while (ri < len(rel["errors"])) { push(lines, "✘ " + rel["errors"][ri]); ri = ri + 1; }
+                if (!rel["ok"]) { rc = 1; }
+            }
+            return {"code": rc, "lines": lines};
+        }
+        return {"code": 2, "lines": ["أمر غير معروف: " + cmd]};
+    } catch (e) {
+        return {"code": 1, "lines": ["✘ " + lf__msg(e)]};
+    }
+}
