@@ -66,6 +66,9 @@ add_library(
         clc/clc_rin_opt.cpp
         clc/clc_zip_import.cpp
         clc/sha256.cpp
+        # bbr/: BBR (Betaforce Bytecode Rin) — ضغط شفّاف للبايتكود/الصور (header-only + جسر JNI لـ RinBBR.kt).
+        # يعمل في الخلفية بالتدريج وبأولوية منخفضة؛ انظر docs/BBR.md.
+        bbr/rin_bbr_jni.cpp
         # المحرر الأصلي هنا C++17 ومربوط عبر JNI، ويستخدم rin::Lexer الحقيقي من نفس مصدر اللغة
         # لتلوين Rin وإكمالها، بحيث لا توجد نسخة ثانية من قواعد اللغة داخل واجهة Android.
         # طرفية Linux (rin terminal) مُضمَّنة في المحرّر: نفس Session المستعملة في `rin terminal` على لينكس
