@@ -1,0 +1,18 @@
+📥 @import: تم استيراد "lib/rinbc.og.rin" (من القرص)
+📥 @import: تم استيراد "lib/libforge.og.rin" (من القرص)
+📥 @import: تم استيراد "lib/gc.og.rin" (من القرص)
+build-ok: true errors=0 unsupported=0
+exports: true
+repack-stable: true
+tamper-detected: true
+version-vm: 2.1.0
+vm-selftest-marksweep: bad=0 live=4 allocs=20 freed=16 same-as-host=true
+vm-selftest-incremental: bad=0 live=4 allocs=20 freed=16 same-as-host=true
+vm-selftest-generational: bad=0 live=4 allocs=20 freed=16 same-as-host=true
+vm-selftest-refcount: bad=0 live=5 allocs=20 freed=15 same-as-host=true
+vm-live: 2
+vm-cycle-freed: 0
+vm-verify: 0
+lf_test: total=4 passed=4 failed=0
+vm-opts-marksweep: auto-same=true stress-same=true bad=0
+vm-opts-generational: auto-same=true stress-same=true bad=0
