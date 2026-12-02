@@ -599,12 +599,13 @@ class RinJobAdapter(private val context: Context) : RecyclerView.Adapter<RinJobA
             }
             session.diagnostics.forEach { diagnostic ->
                 val summary = TextView(context).apply {
-                    text = RinDiagnosticRenderer.render(
-                        diagnostic, RinDiagnosticRenderer.snippetSource(diagnostic, job.source), contextLines = 2
+                    text = RinDiagnosticSpannable.build(
+                        RinDiagnosticRenderer.render(
+                            diagnostic, RinDiagnosticRenderer.snippetSource(diagnostic, job.source), contextLines = 2
+                        )
                     )
                     textSize = 12.5f
                     typeface = Typeface.MONOSPACE
-                    setTextColor(ContextCompat.getColor(context, R.color.log_kind_error))
                     setTextIsSelectable(true)
                     setPadding(0, (4 * dp).toInt(), 0, 0)
                 }
