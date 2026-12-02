@@ -59,6 +59,7 @@
     <string name="wiz_free_empty">Vacío</string>
     <string name="wiz_free_greeting">Saludo</string>
     <string name="wiz_free_example">Ejemplos</string>
+    <string name="wiz_free_library">Biblioteca (Bytecode)</string>
     <string name="wiz_libs_search">Buscar bibliotecas</string>
     <string name="wiz_libs_web_note">Los proyectos web no usan bibliotecas Rin.</string>
     <string name="wiz_libs_recommended">Recomendadas</string>
