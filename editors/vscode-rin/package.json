@@ -1,0 +1,18 @@
+{
+  "name": "vscode-rin",
+  "displayName": "Rin Language",
+  "description": "تلوين دلالي كامل ورموز وطيّ وتشخيصات للغة Rin عبر محرك RinSyn الرسمي",
+  "version": "1.0.0",
+  "publisher": "rinlang",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Programming Languages"],
+  "main": "./client/extension.js",
+  "activationEvents": ["onLanguage:rin"],
+  "contributes": {
+    "languages": [{ "id": "rin", "aliases": ["Rin", "rin"], "extensions": [".rin", ".og.rin", ".pia", ".piano"], "configuration": "./language-configuration.json" }],
+    "grammars": [{ "language": "rin", "scopeName": "source.rin", "path": "./syntaxes/rin.tmLanguage.json" }],
+    "configuration": { "title": "Rin", "properties": { "rin.server.path": { "type": "string", "default": "", "description": "مسار rinsyn-lsp (فارغ = من PATH أو مجلد server/ داخل الإضافة)" } } },
+    "semanticTokenScopes": [{ "language": "rin", "scopes": {
+      "macro": ["entity.name.function.preprocessor.rin"], "decorator": ["keyword.control.directive.rin"], "event": ["entity.name.tag.rin"] } }]
+  }
+}
