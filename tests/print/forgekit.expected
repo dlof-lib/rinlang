@@ -1,0 +1,78 @@
+📥 @import: تم استيراد "lib/rinbc.og.rin" (من القرص)
+📥 @import: تم استيراد "lib/libforge.og.rin" (من القرص)
+📥 @import: تم استيراد "lib/forgekit.og.rin" (من القرص)
+2.0.0 1.3.0 1.2.4
+minor ["mul"]
+major ["clamp", "noDoc"] add 2 3
+true false ["تغيير بمستوى major يتطلب إصدارًا ≥ 2.0.0 (الحالي 1.2.0)"] true
+  - clamp   (محذوفة)
+  - noDoc   (محذوفة)
+  ~ add   arity 2 → 3
+المستوى: major
+true 0.4.0
+m.rin:15 [FL001/warn] الدالة الخاصة _unused لا تُستعمل
+m.rin:16 [FL002/info] الدالة العامة noDoc بلا توثيق (///)
+m.rin:16 [FL005/info] ملاحظة معلّقة: fun noDoc(x) { return x; } // TODO: وثّق
+m.rin:17 [FL007/warn] print على المستوى الأعلى لا يدخل الـ Bytecode
+# mathkit 1.0.0
+
+رياضيات
+
+```rin
+@import "lib/rinbc.og.rin";
+@import "lib/libforge.og.rin";
+let lib = lf_open(lf_loadPackage("mathkit-1.0.0.rlib"), nil);
+```
+
+## الواجهة (3)
+
+### `add(a, b)`
+
+يجمع عددين.
+
+- `a` — العدد الأول
+- `b` — العدد الثاني
+- **يعيد:** المجموع
+
+```rin
+add(2, 3)
+```
+
+### `clamp(x, lo, hi)`
+
+يقصّ x بين lo و hi.
+
+### `noDoc(x)`
+
+true
+true
+["mathkit@1.0.0 منشورة سابقًا ببصمة مختلفة (الإصدارات ثابتة — ارفع الإصدار)"]
+["تغيير بمستوى major يتطلب إصدارًا ≥ 2.0.0 (الحالي 1.2.0)"]
+true true
+["mathkit@1.0.0", "mathkit@1.1.0", "mathkit@2.0.0"]
+1.1.0 2.0.0
+1.0.0
+libforge: توقيع mathkit@1.0.0 غير صالح
+libforge: mathkit@1.1.0 بلا توقيع
+1.1.0 ["mathkit@1.0.0", "mathkit@1.1.0", "mathkit@2.0.0 (yanked)"]
+libforge: بصمة الجسم لا تطابق (ملف تالف أو معدَّل)
+true false
+true ["add", "both"] 17
+true
+["التبعية mathkit@1.0.0 تغيّرت بصمتها عن القفل (lock)"]
+["alias تبعية غير صالح: «bad__alias» (معرّف بلا «__»)"]
+0 5
+0 → _fk_tmp/demo/dist/demo-0.1.0.rlib
+0 ["✔ حديث (من الكاش): _fk_tmp/demo/dist/demo-0.1.0.rlib"]
+0 ✔ نجح البناء
+demo v0.1.0 — مكتبة demo
+الواجهة العامة:
+  add/2
+  clamp/3
+  sumSquares/1
+  triple/1
+إحصاءات: 5 دالة · 63 تعليمة · 3 ثابت · 0 متغيّر عام
+0 ["نُشرت demo@0.1.0 → _fk_tmp/reg2/demo/0.1.0.rlib"]
+["demo@0.1.0"]
+0 2 0
+true
