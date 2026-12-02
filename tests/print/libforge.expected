@@ -1,0 +1,36 @@
+📥 @import: تم استيراد "lib/rinbc.og.rin" (من القرص)
+📥 @import: تم استيراد "lib/libforge.og.rin" (من القرص)
+true ["add", "sumSq", "withK"]
+5 14 15
+libforge: «_sq» ليست ضمن واجهة المكتبة العامة
+true
+libforge: بصمة الجسم لا تطابق (ملف تالف أو معدَّل)
+42
+4 3 1
+false 1
+true ["ok"]
+["اسم مكتبة غير صالح: «Bad Name»", "إصدار غير صالح (متوقَّع x.y.z): «1.0»", "لا مصادر للبناء"]
+["mathkit@1.2.0", "mathkit@1.3.0"]
+1.3.0 1.2.0 nil
+true ["area"] 1.3.0
+20
+false
+false ["تبعية غير محلولة: ghost *"]
+5
+true 3/3 _lf_tmp/dist/demokit-0.2.0.rlib
+demokit v0.2.0 — مكتبة تجريبية
+الواجهة العامة:
+  add/2
+  clamp/3
+  sumSquares/1
+إحصاءات: 4 دالة · 57 تعليمة · 2 ثابت · 0 متغيّر عام
+25
+libforge: الملف غير موجود: _lf_tmp/dist/none.rlib
+true 0
+نواة libforge على Bytecode = المضيف: true
+true false 1.4.2
+true geo 2.1.0 هندسة
+30 2.1.0 9 [0, 1]
+false ["b.rin:1: RIN___assert فشل: boom", "b.rin:2: التوجيه RIN___include غير مدعوم في lf_pp — شغّل rin -E أولًا", "b.rin:3: RIN___if بلا RIN___endif"]
+fast slow
+true
