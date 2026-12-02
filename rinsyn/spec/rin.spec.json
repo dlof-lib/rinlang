@@ -1,0 +1,722 @@
+{
+ "$comment": "المصدر الوحيد لمفردات Rin في كل المنصات. كل ما تحت rinsyn/generated و syntaxes/rin.tmLanguage.json يُولَّد من هذا الملف + builtins.auto.json عبر scripts/gen.py. لا تعدّل المولَّد يدوياً.",
+ "version": "1.0.0",
+ "name": "rin",
+ "scopeName": "source.rin",
+ "fileExtensions": [
+  ".rin",
+  ".og.rin",
+  ".pia",
+  ".piano"
+ ],
+ "lineComment": "//",
+ "kinds": [
+  {
+   "id": 0,
+   "name": "Default",
+   "scope": "source.rin",
+   "lsp": null
+  },
+  {
+   "id": 1,
+   "name": "Keyword",
+   "scope": "keyword.other.rin",
+   "lsp": "keyword"
+  },
+  {
+   "id": 2,
+   "name": "String",
+   "scope": "string.quoted.double.rin",
+   "lsp": "string"
+  },
+  {
+   "id": 3,
+   "name": "Number",
+   "scope": "constant.numeric.rin",
+   "lsp": "number"
+  },
+  {
+   "id": 4,
+   "name": "Ident",
+   "scope": "variable.other.rin",
+   "lsp": "variable"
+  },
+  {
+   "id": 5,
+   "name": "Operator",
+   "scope": "keyword.operator.rin",
+   "lsp": "operator"
+  },
+  {
+   "id": 6,
+   "name": "Bracket",
+   "scope": "punctuation.section.brackets.rin",
+   "lsp": null
+  },
+  {
+   "id": 7,
+   "name": "At",
+   "scope": "entity.name.tag.block.rin",
+   "lsp": "decorator"
+  },
+  {
+   "id": 8,
+   "name": "Error",
+   "scope": "invalid.illegal.rin",
+   "lsp": null
+  },
+  {
+   "id": 9,
+   "name": "Call",
+   "scope": "entity.name.function.call.rin",
+   "lsp": "function"
+  },
+  {
+   "id": 10,
+   "name": "Comment",
+   "scope": "comment.line.double-slash.rin",
+   "lsp": "comment"
+  },
+  {
+   "id": 11,
+   "name": "Type",
+   "scope": "storage.type.container.rin",
+   "lsp": "type"
+  },
+  {
+   "id": 12,
+   "name": "Preprocessor",
+   "scope": "meta.preprocessor.rin",
+   "lsp": "macro"
+  },
+  {
+   "id": 20,
+   "name": "Constant",
+   "scope": "constant.language.rin",
+   "lsp": "enumMember"
+  },
+  {
+   "id": 21,
+   "name": "FunctionDef",
+   "scope": "entity.name.function.rin",
+   "lsp": "function",
+   "mods": [
+    "declaration"
+   ]
+  },
+  {
+   "id": 22,
+   "name": "Control",
+   "scope": "keyword.control.rin",
+   "lsp": "keyword"
+  },
+  {
+   "id": 23,
+   "name": "Modifier",
+   "scope": "storage.modifier.rin",
+   "lsp": "modifier"
+  },
+  {
+   "id": 24,
+   "name": "Label",
+   "scope": "entity.name.label.rin",
+   "lsp": "label"
+  },
+  {
+   "id": 25,
+   "name": "Class",
+   "scope": "entity.name.type.class.rin",
+   "lsp": "class"
+  },
+  {
+   "id": 26,
+   "name": "Property",
+   "scope": "variable.other.property.rin",
+   "lsp": "property"
+  },
+  {
+   "id": 27,
+   "name": "Template",
+   "scope": "entity.name.function.template.rin",
+   "lsp": "function",
+   "mods": [
+    "declaration"
+   ]
+  },
+  {
+   "id": 28,
+   "name": "TemplateKw",
+   "scope": "keyword.control.template.rin",
+   "lsp": "keyword"
+  },
+  {
+   "id": 29,
+   "name": "Parameter",
+   "scope": "variable.parameter.rin",
+   "lsp": "parameter"
+  },
+  {
+   "id": 30,
+   "name": "Compare",
+   "scope": "keyword.operator.comparison.rin",
+   "lsp": "operator"
+  },
+  {
+   "id": 31,
+   "name": "Punct",
+   "scope": "punctuation.separator.rin",
+   "lsp": null
+  },
+  {
+   "id": 32,
+   "name": "Flow",
+   "scope": "keyword.operator.flow.rin",
+   "lsp": "operator"
+  },
+  {
+   "id": 33,
+   "name": "Bracket0",
+   "scope": "punctuation.section.brackets.level0.rin",
+   "lsp": null
+  },
+  {
+   "id": 34,
+   "name": "Bracket1",
+   "scope": "punctuation.section.brackets.level1.rin",
+   "lsp": null
+  },
+  {
+   "id": 35,
+   "name": "Bracket2",
+   "scope": "punctuation.section.brackets.level2.rin",
+   "lsp": null
+  },
+  {
+   "id": 36,
+   "name": "IxBracket",
+   "scope": "punctuation.definition.tag.indsin",
+   "lsp": null
+  },
+  {
+   "id": 37,
+   "name": "IxTag",
+   "scope": "entity.name.tag.indsin",
+   "lsp": "class"
+  },
+  {
+   "id": 38,
+   "name": "IxTagCustom",
+   "scope": "entity.name.tag.custom.indsin",
+   "lsp": "class"
+  },
+  {
+   "id": 39,
+   "name": "IxId",
+   "scope": "entity.other.attribute-name.id.indsin",
+   "lsp": "label"
+  },
+  {
+   "id": 40,
+   "name": "IxAttr",
+   "scope": "entity.other.attribute-name.indsin",
+   "lsp": "property"
+  },
+  {
+   "id": 41,
+   "name": "IxEvent",
+   "scope": "entity.other.attribute-name.event.indsin",
+   "lsp": "event"
+  },
+  {
+   "id": 42,
+   "name": "IxToken",
+   "scope": "support.constant.token.indsin",
+   "lsp": "enumMember"
+  },
+  {
+   "id": 43,
+   "name": "IxColor",
+   "scope": "constant.other.color.indsin",
+   "lsp": "string"
+  },
+  {
+   "id": 44,
+   "name": "IxLength",
+   "scope": "constant.numeric.length.indsin",
+   "lsp": "number"
+  },
+  {
+   "id": 45,
+   "name": "IxState",
+   "scope": "variable.other.state.indsin",
+   "lsp": "variable"
+  },
+  {
+   "id": 46,
+   "name": "IxBrace",
+   "scope": "punctuation.section.embedded.indsin",
+   "lsp": null
+  },
+  {
+   "id": 47,
+   "name": "IxStruct",
+   "scope": "keyword.control.structure.indsin",
+   "lsp": "keyword"
+  },
+  {
+   "id": 48,
+   "name": "Escape",
+   "scope": "constant.character.escape.rin",
+   "lsp": "regexp"
+  },
+  {
+   "id": 49,
+   "name": "Interp",
+   "scope": "punctuation.definition.template-expression.rin",
+   "lsp": null
+  },
+  {
+   "id": 50,
+   "name": "FormatSpec",
+   "scope": "constant.other.format-spec.rin",
+   "lsp": "string"
+  },
+  {
+   "id": 51,
+   "name": "Embedded",
+   "scope": "meta.embedded.block.piano.rin",
+   "lsp": "string"
+  },
+  {
+   "id": 52,
+   "name": "Builtin",
+   "scope": "support.function.builtin.rin",
+   "lsp": "function",
+   "mods": [
+    "defaultLibrary"
+   ]
+  },
+  {
+   "id": 53,
+   "name": "DocComment",
+   "scope": "comment.line.documentation.rin",
+   "lsp": "comment",
+   "mods": [
+    "documentation"
+   ]
+  },
+  {
+   "id": 54,
+   "name": "Namespace",
+   "scope": "support.class.namespace.rin",
+   "lsp": "namespace",
+   "mods": [
+    "defaultLibrary"
+   ]
+  },
+  {
+   "id": 55,
+   "name": "Variable",
+   "scope": "variable.other.readwrite.declaration.rin",
+   "lsp": "variable",
+   "mods": [
+    "declaration"
+   ]
+  },
+  {
+   "id": 56,
+   "name": "Macro",
+   "scope": "entity.name.function.preprocessor.rin",
+   "lsp": "macro"
+  }
+ ],
+ "legacyFallback": {
+  "48": 20,
+  "49": 31,
+  "50": 2,
+  "51": 2,
+  "52": 9,
+  "53": 10,
+  "54": 25,
+  "55": 4,
+  "56": 12
+ },
+ "lspModifiers": [
+  "declaration",
+  "defaultLibrary",
+  "documentation",
+  "readonly"
+ ],
+ "kindOfReserved": {
+  "if": "Control",
+  "else": "Control",
+  "while": "Control",
+  "for": "Control",
+  "return": "Control",
+  "break": "Control",
+  "continue": "Control",
+  "true": "Constant",
+  "false": "Constant",
+  "nil": "Constant",
+  "and": "Compare",
+  "or": "Compare",
+  "text": "Type",
+  "container": "Type",
+  "Containers": "Type",
+  "Group": "Type",
+  "Volume": "Type",
+  "Section": "Type",
+  "Translations": "Type",
+  "translation": "Type",
+  "link": "Type",
+  "tying": "Type",
+  "merge": "Type",
+  "installation": "Type",
+  "simplified": "Type",
+  "save": "Type",
+  "file": "Type",
+  "end": "Type",
+  "pipe": "Type",
+  "let": "Keyword",
+  "print": "Keyword",
+  "show": "Keyword",
+  "fun": "Keyword",
+  "rinopen": "Keyword"
+ },
+ "symbolShorthands": {
+  "$": "Keyword",
+  "^": "Control",
+  "&": "Keyword"
+ },
+ "contextualCore": [
+  "reckon",
+  "where",
+  "stone",
+  "gauge",
+  "tape",
+  "lens",
+  "fuse",
+  "bell",
+  "trial",
+  "undo",
+  "redo",
+  "rearm",
+  "unbell",
+  "abort",
+  "val",
+  "touch",
+  "unval",
+  "dialog",
+  "within",
+  "burns",
+  "timer",
+  "tick",
+  "ring",
+  "pause",
+  "resume",
+  "restart",
+  "lap",
+  "extend",
+  "base",
+  "accept",
+  "inc",
+  "dec",
+  "rebase",
+  "rewind",
+  "pre",
+  "post",
+  "label",
+  "define"
+ ],
+ "oopWords": [
+  "class",
+  "struct",
+  "interface",
+  "trait",
+  "enum",
+  "extends",
+  "implements",
+  "uses",
+  "instanceof",
+  "abstract",
+  "final",
+  "override",
+  "static",
+  "protected",
+  "public",
+  "private",
+  "get",
+  "set",
+  "self",
+  "super",
+  "constructor",
+  "init",
+  "new"
+ ],
+ "flowWords": [
+  "when",
+  "otherwise",
+  "unless",
+  "elif",
+  "elseif",
+  "ifnot",
+  "until",
+  "match",
+  "case",
+  "goal",
+  "achieve",
+  "finally",
+  "defer",
+  "rethrow",
+  "try",
+  "catch",
+  "throw",
+  "nobreak",
+  "each",
+  "repeat",
+  "loop",
+  "retry"
+ ],
+ "loopStarters": [
+  "each",
+  "repeat",
+  "loop",
+  "retry"
+ ],
+ "loopModifiers": [
+  "in",
+  "to",
+  "step",
+  "by",
+  "window",
+  "every",
+  "zip",
+  "skip",
+  "take",
+  "until",
+  "where",
+  "reversed",
+  "yield",
+  "sorted",
+  "desc",
+  "unique",
+  "flat",
+  "chain",
+  "downto",
+  "cross",
+  "pairs",
+  "from",
+  "limit",
+  "as",
+  "times",
+  "distinct",
+  "on"
+ ],
+ "reducers": [
+  "sum",
+  "product",
+  "count",
+  "avg",
+  "min",
+  "max",
+  "any",
+  "all",
+  "first",
+  "last"
+ ],
+ "namespaceTypes": [
+  "Set",
+  "Env"
+ ],
+ "blockTags": [
+  "container",
+  "Containers",
+  "Volume",
+  "element",
+  "loop",
+  "view",
+  "theme",
+  "make",
+  "table",
+  "doc",
+  "block",
+  "object",
+  "Object",
+  "AUKT",
+  "Everything",
+  "Program",
+  "Section",
+  "Translations",
+  "tmpl",
+  "body",
+  "import",
+  "effect",
+  "top",
+  "grid"
+ ],
+ "preprocessor": {
+  "prefix": "RIN___",
+  "directives": [
+   "define",
+   "undef",
+   "ifdef",
+   "ifndef",
+   "if",
+   "elif",
+   "else",
+   "endif",
+   "include",
+   "pragma",
+   "error",
+   "warning",
+   "container",
+   "endcontainer",
+   "make",
+   "with",
+   "alias",
+   "unalias"
+  ],
+  "shortcuts": {
+   "def": "define",
+   "un": "undef",
+   "ifd": "ifdef",
+   "ifn": "ifndef",
+   "ei": "elif",
+   "el": "else",
+   "fi": "endif",
+   "inc": "include",
+   "ct": "container",
+   "endct": "endcontainer",
+   "mk": "make",
+   "wi": "with",
+   "err": "error",
+   "warn": "warning",
+   "once": "pragma once"
+  },
+  "builtinMacros": [
+   "__LINE__",
+   "__FILE__",
+   "__OS__",
+   "__RIN_PP__",
+   "__CONTAINER__",
+   "__CONTAINER_KIND__",
+   "__CONTAINER_DEPTH__",
+   "__VA_ARGS__",
+   "__CAT",
+   "__STR"
+  ]
+ },
+ "escapes": {
+  "single": "ntrabfveE\"'`\\/$sz0",
+  "hexByte": "x",
+  "unicode4": "u",
+  "unicode8": "U",
+  "braced": [
+   "x",
+   "u",
+   "o",
+   "d",
+   "B",
+   "X",
+   "N",
+   "c",
+   "R",
+   "s"
+  ],
+  "colonName": true
+ },
+ "operators": [
+  "==>",
+  "<=>",
+  "<==",
+  "<!=g=?>",
+  "=[×]=",
+  "=[x]=",
+  "=[X]=",
+  "=[*]=",
+  "=::=",
+  "=/=",
+  "=/",
+  "==",
+  "!=",
+  "/=",
+  "<=",
+  ">=",
+  "|>",
+  "!?",
+  "?!",
+  "+",
+  "-",
+  "*",
+  "/",
+  "%",
+  "=",
+  "!",
+  "<",
+  ">",
+  "?"
+ ],
+ "numberSuffixes": [
+  "k",
+  "K",
+  "M",
+  "B",
+  "T"
+ ],
+ "numberPrefixes": [
+  "0x",
+  "0X",
+  "0b",
+  "0B",
+  "0o",
+  "0O"
+ ],
+ "shebang": {
+  "prefix": "#!",
+  "directivePrefix": "#!rin"
+ },
+ "bracketPairs": [
+  [
+   "(",
+   ")"
+  ],
+  [
+   "[",
+   "]"
+  ],
+  [
+   "{",
+   "}"
+  ]
+ ],
+ "autoClosingPairs": [
+  [
+   "(",
+   ")"
+  ],
+  [
+   "[",
+   "]"
+  ],
+  [
+   "{",
+   "}"
+  ],
+  [
+   "\"",
+   "\""
+  ],
+  [
+   "`",
+   "`"
+  ]
+ ],
+ "wordBlockOpeners": [
+  "Section",
+  "Translations",
+  "Volume",
+  "Group",
+  "Containers",
+  "container"
+ ]
+}
