@@ -1,0 +1,17 @@
+
+╭─ ✖ error[E0001] · Undefined variable
+│  undefined variable `msgg`
+│
+│  → arabic_line.rin:1:34
+│
+│  ▸ 1 ┃ let msg = "مرحبا بالعالم"; print msgg;
+│      ┃                                  ━━━━ not found in this scope
+│    2 ┃
+│
+│  ◆ reason         no variable named `msgg` exists in this scope
+│  ? did you mean   `msg`
+│  ◇ common causes  · The name is misspelled (letters swapped or missing).
+│                   · The variable is declared later in the file, or in another block/function that has ended.
+│                   · You forgot `let` — assigning to a new name does not declare it.
+╰─ E0001  ·  name
+
