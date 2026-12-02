@@ -144,7 +144,7 @@ int cmdSession(const std::string& path, int width, bool brief) {
         "# Live session running against the REAL Rin interpreter.\n"
         "# Commands: tap x y | longpress x y | dbltap x y | hover x y [0|1] | input name text |\n"
         "#           tick [n] | resize w h | scrollto name x y | edit [file] | print |\n"
-        "#           outline | audit | stats | select <selector> | png <path> | html <path> | quit\n");
+        "#           outline | audit | stats | vmstats | select <selector> | png <path> | html <path> | quit\n");
 
     std::string line;
     while (std::getline(std::cin, line)) {
@@ -211,6 +211,10 @@ int cmdSession(const std::string& path, int width, bool brief) {
             std::string name; double x = 0, y = 0; iss >> name >> x >> y;
             int done = rin_indsin_scroll_to(session, name.c_str(), x, y);
             printf("session:scrollto: %s\n", done ? "done" : "not-found"); fflush(stdout);
+        } else if (cmd == "vmstats") {
+            char* j = rin_indsin_session_vm_stats_json(session);
+            printJson(j, "session:vmstats");
+            rin_free_string(j);
         } else if (cmd == "outline" || cmd == "audit" || cmd == "stats") {
             char* j = (cmd == "outline") ? rin_indsin_session_outline(session)
                     : (cmd == "audit")   ? rin_indsin_session_audit_json(session)
@@ -247,7 +251,7 @@ void usage(const char* prog) {
         "Rin Live Preview — real engine CLI\n"
         "usage:\n"
         "  %s render  <file.rin> [rootWidth=390]\n"
-        "  %s session <file.rin> [rootWidth=390] [--brief]\n",
+        "  %s session <file.rin> [rootWidth=390] [--brief] [--vm|--interp]\n",
         prog, prog);
 }
 
@@ -261,10 +265,12 @@ int main(int argc, char** argv) {
     bool brief = false;
     for (int i = 3; i < argc; ++i) {
         if (std::string(argv[i]) == "--brief") brief = true;
+        else if (std::string(argv[i]) == "--vm") rin_indsin_set_engine_vm(1);      // بايتكود RinVM
+        else if (std::string(argv[i]) == "--interp") rin_indsin_set_engine_vm(0);  // المفسّر الشجري
         else width = std::atoi(argv[i]);
     }
 
-    if (mode == "render") return cmdRender(path, width);
+    if (mode == "render") return cmdRender(path, width);  // يحترم --vm أيضاً (يُضبط أعلاه قبل الإنشاء)
     if (mode == "session") return cmdSession(path, width, brief);
 
     usage(argv[0]);
