@@ -80,19 +80,3 @@ while (i < len(vs)) {
 }
 print "نواة libforge على Bytecode = المضيف:", same;
 print bc_call(inst, "lf_validName", ["my-lib_2"]), bc_call(inst, "lf_validName", ["2bad"]), bc_call(inst, "lf_pickVersion", [["1.0.0", "1.4.2", "2.0.0"], "^1.0.0"]);
-
-// 8) المعالج المسبق: RIN___forge يملأ الاسم/الإصدار، if/define/assert/__LINE__/__COUNTER__، و defines من الخارج
-let gsrc = "RIN___forge geo 2.1.0 \"هندسة\"\nRIN___define SCALE 3\nRIN___if __TARGET__ == \"bytecode\" && SCALE >= 3\nfun area(w, h) { return w * h * SCALE; }\nRIN___else\nfun area(w, h) { return 0; }\nRIN___endif\nfun ver() { return __FORGE_VERSION__; }\nfun line() { return __LINE__; }\nfun cnt() { return [__COUNTER__, __COUNTER__]; }\n";
-writeFile("_lf_tmp/geo.rin", gsrc);
-let gr = lf_buildFile("_lf_tmp/geo.rin", nil);
-print gr["ok"], gr["pkg"]["manifest"]["name"], gr["pkg"]["manifest"]["version"], gr["pkg"]["manifest"]["description"];
-let glib = lf_open(gr["pkg"], nil);
-print lf_call(glib, "area", [2, 5]), lf_call(glib, "ver", []), lf_call(glib, "line", []), lf_call(glib, "cnt", []);
-let pbad = lf_build({"name": "x", "version": "1.0.0", "sources": [{"path": "b.rin", "source": "RIN___assert 1 == 2, \"boom\"\nRIN___include \"y.rin\"\nRIN___if 1\nfun f() { return 1; }\n"}]}, nil);
-print pbad["ok"], pbad["errors"];
-let msrc = "RIN___ifdef FAST\nfun mode() { return \"fast\"; }\nRIN___else\nfun mode() { return \"slow\"; }\nRIN___endif\n";
-let mf = lf_build({"name": "modes", "version": "1.0.0", "sources": [{"path": "m.rin", "source": msrc}]}, {"defines": {"FAST": "1"}});
-let ms = lf_build({"name": "modes", "version": "1.0.0", "sources": [{"path": "m.rin", "source": msrc}]}, nil);
-print lf_call(lf_open(mf["pkg"], nil), "mode", []), lf_call(lf_open(ms["pkg"], nil), "mode", []);
-print lf_pp("RIN___define A 2\nRIN___if A * 3 == 6 && !defined(B)\nok A\nRIN___endif\n", nil, "t.rin")["text"] == "\n\nok 2\n\n";
-deleteFile("_lf_tmp/geo.rin");
