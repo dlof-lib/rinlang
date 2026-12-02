@@ -1,0 +1,27 @@
+5
+7
+خطأ 1: [E0004] parameter `v` of `set` declared as `T (= Number)` but got a value of type `string`
+خطأ 2: [E0004] parameter `v` of `set` declared as `T (= String)` but got a value of type `number`
+age 30
+true true
+خطأ 3: [E0004] parameter `b` of `same` declared as `T (= Number)` but got a value of type `string`
+4
+خطأ 4: [E0032] type `Tri` does not satisfy the bound `T is Shape` in `biggest` (`Tri` must be (or extend/implement) `Shape`)
+خطأ 5: [E0004] field `item` of `Slot` declared as `T (= String)` but got a value of type `number`
+خطأ 6: [E0004] field `count` of `Slot` declared as `Int` but got a value of type `string`
+3
+خطأ 7: [E0004] parameter `v` of `set` declared as `T (= String)` but got a value of type `number`
+📦 container = Shelf
+✅ .end/container (Shelf)
+خطأ 8: [E0004] parameter `v` of `put` declared as `T (= String)` but got a value of type `number`
+1 a
+خطأ 9: [E0004] parameter `xs` of `first` declared as `Array of T (= Array of Number)` but got a value of type `array` — element [1] is a `string` but `Number` was expected
+6
+خطأ 10: [E0004] parameter `xs` of `total` declared as `Array of Int` but got a value of type `array` — element [1] is a `number` but `Int` was expected
+1
+خطأ 11: [E0004] parameter `m` of `countKeys` declared as `Map of String to Int` but got a value of type `map` — value for key `a` is a `string` but `Int` was expected
+2
+خطأ 12: [E0004] parameter `g` of `grid` declared as `Array of Array of Int` but got a value of type `array` — element [1] is a `array` but `Array of Int` was expected
+2
+خطأ 13: [E0004] variable `bad` declared as `Array of String` but got a value of type `array` — element [1] is a `number` but `String` was expected
+true true
