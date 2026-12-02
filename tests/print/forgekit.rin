@@ -1,0 +1,78 @@
+// forgekit — نضج المكتبات: SemVer/توافق، فحص، توثيق، سجلّ على القرص، توقيع، تبعيات بـ alias، بناء تزايدي، CLI.
+// يكتب ملفات مؤقتة تحت _fk_tmp/.
+@import "lib/rinbc.og.rin";
+@import "lib/libforge.og.rin";
+@import "lib/forgekit.og.rin";
+
+fun src1() {
+    return "/// يجمع عددين.\n/// @param a العدد الأول\n/// @param b العدد الثاني\n/// @returns المجموع\n/// @example add(2, 3)\nfun add(a, b) { return a + b; }\n\n/// يقصّ x بين lo و hi.\nfun clamp(x, lo, hi) {\n    if (x < lo) { return lo; }\n    if (x > hi) { return hi; }\n    return x;\n}\n\nfun _unused(x) { return x; }\nfun noDoc(x) { return x; } // TODO: وثّق\nprint \"top\";\n";
+}
+fun mk(ver, body) { return lf_build({"name": "mathkit", "version": ver, "description": "رياضيات", "sources": [{"path": "m.rin", "source": body}]}, nil)["pkg"]; }
+
+// 1) SemVer وتوافق الواجهات
+print fk_bump("1.2.3", "major"), fk_bump("1.2.3", "minor"), fk_bump("1.2.3", "patch");
+let v1 = mk("1.0.0", src1());
+let v11 = mk("1.1.0", src1() + "fun mul(a, b) { return a * b; }\n");
+let v2bad = mk("1.2.0", "fun add(a, b, c) { return a + b + c; }\n");
+let v2ok = mk("2.0.0", "fun add(a, b, c) { return a + b + c; }\n");
+print fk_apiDiff(v1, v11)["level"], fk_apiDiff(v1, v11)["added"];
+let d = fk_apiDiff(v1, v2bad);
+print d["level"], d["removed"], d["changed"][0]["name"], d["changed"][0]["was"], d["changed"][0]["now"];
+print fk_checkRelease(v1, v11)["ok"], fk_checkRelease(v1, v2bad)["ok"], fk_checkRelease(v1, v2bad)["errors"], fk_checkRelease(v1, v2ok)["ok"];
+print fk_diffText(d);
+let z0 = lf_build({"name": "zero", "version": "0.3.0", "sources": [{"path": "z.rin", "source": "fun f(a) { return a; }"}]}, nil)["pkg"];
+let z1 = lf_build({"name": "zero", "version": "0.4.0", "sources": [{"path": "z.rin", "source": "fun f(a, b) { return a; }"}]}, nil)["pkg"];
+print fk_checkRelease(z0, z1)["ok"], fk_minNext("0.3.0", "major");
+
+// 2) فحص الجودة
+let issues = fk_lint([{"path": "m.rin", "source": src1()}], nil);
+print fk_lintText(issues);
+
+// 3) توثيق تلقائي
+print fk_docs(v1);
+
+// 4) سجلّ على القرص: نشر، ثبات الإصدار، فرض SemVer، توقيع، سحب
+let R = "_fk_tmp/registry";
+print fk_dirPublish(R, v1, {"signKey": "secret-key-1", "keyId": "ci"})["ok"];
+print fk_dirPublish(R, v1, nil)["unchanged"];
+print fk_dirPublish(R, mk("1.0.0", "fun add(a, b) { return a - b; }"), nil)["errors"];
+print fk_dirPublish(R, v2bad, nil)["errors"];
+print fk_dirPublish(R, v11, nil)["ok"], fk_dirPublish(R, v2ok, nil)["ok"];
+print fk_dirList(R);
+print fk_dirFetch(R, "mathkit", "^1.0.0", nil)["manifest"]["version"], fk_dirFetch(R, "mathkit", "*", nil)["manifest"]["version"];
+print fk_dirFetch(R, "mathkit", "1.0.0", {"verifyKey": "secret-key-1"})["manifest"]["version"];
+try { fk_dirFetch(R, "mathkit", "1.0.0", {"verifyKey": "wrong-key-123"}); } catch (e) { print lf__msg(e); }
+try { fk_dirFetch(R, "mathkit", "1.1.0", {"verifyKey": "secret-key-1"}); } catch (e) { print lf__msg(e); }
+fk_dirYank(R, "mathkit", "2.0.0", true);
+print fk_dirFetch(R, "mathkit", "*", nil)["manifest"]["version"], fk_dirList(R);
+writeFile(R + "/mathkit/1.1.0.rlib", readFile(R + "/mathkit/1.1.0.rlib") + " ");
+try { fk_dirFetch(R, "mathkit", "1.1.0", nil); } catch (e) { print lf__msg(e); }
+let sigv = fk_sign(v1, "secret-key-1", "ci");
+print fk_verifySig(v1, sigv, "secret-key-1"), fk_verifySig(v11, sigv, "secret-key-1");
+
+// 5) تبعيات بـ alias من السجلّ + قفل
+let reg = lf_registry();
+lf_install(reg, v1);
+let app = lf_build({"name": "app", "version": "1.0.0", "deps": [{"name": "mathkit", "range": "^1.0.0", "as": "mk"}],
+                    "sources": [{"path": "a.rin", "source": "fun add(a, b) { return a * b; }\nfun both(x) { return add(x, 2) + mk__add(x, 2); }\n"}]}, {"registry": reg});
+print app["ok"], lf_exportNames(app["pkg"]), lf_call(lf_open(app["pkg"], nil), "both", [5]);
+let lk = lf_lockOf(app["pkg"]);
+print lf_build({"name": "app", "version": "1.0.0", "deps": [{"name": "mathkit", "range": "*", "as": "mk"}], "sources": [{"path": "a.rin", "source": "fun f() { return mk__add(1, 1); }"}]}, {"registry": reg, "lock": lk})["ok"];
+print lf_build({"name": "app", "version": "1.0.0", "deps": [{"name": "mathkit", "range": "*", "as": "mk"}], "sources": [{"path": "a.rin", "source": "fun f() { return 1; }"}]}, {"registry": reg, "lock": {"mathkit": "00"}})["errors"];
+print lf_build({"name": "app", "version": "1.0.0", "deps": [{"name": "mathkit", "range": "*", "as": "bad__alias"}], "sources": [{"path": "a.rin", "source": "fun f() { return 1; }"}]}, {"registry": reg})["errors"];
+
+// 6) مشروع كامل + بناء تزايدي + CLI
+let r1 = fk_run(["new", "demo", "_fk_tmp/demo"]);
+print r1["code"], len(r1["lines"]);
+let b1 = fk_run(["build", "_fk_tmp/demo", "--docs", "--lint"]);
+print b1["code"], b1["lines"][len(b1["lines"]) - 2];
+let b2 = fk_run(["build", "_fk_tmp/demo"]);
+print b2["code"], b2["lines"];
+writeFile("_fk_tmp/demo/src/main.rin", readFile("_fk_tmp/demo/src/main.rin") + "\nfun triple(x) { return x * 3; }\n");
+let b3 = fk_run(["build", "_fk_tmp/demo"]);
+print b3["code"], b3["lines"][0];
+let p1 = fk_run(["publish", "_fk_tmp/demo", "--registry", "_fk_tmp/reg2", "--key", "k-12345678"]);
+print p1["code"], p1["lines"];
+print fk_run(["list", "--registry", "_fk_tmp/reg2"])["lines"];
+print fk_run(["verify", "_fk_tmp/demo/dist/demo-0.1.0.rlib"])["code"], fk_run(["nope"])["code"], fk_run(["diff", "_fk_tmp/demo/dist/demo-0.1.0.rlib", "_fk_tmp/demo/dist/demo-0.1.0.rlib"])["code"];
+print readFile("_fk_tmp/demo/dist/demo-0.1.0.md") != "";
