@@ -1,0 +1,20 @@
+╭─ ✖ error[E0012] · Missing token
+│  Expected ';' after variable declaration
+│
+│  → parser_missing_semicolon.rin:2:1
+│
+│    1 ┃ let x = 10
+│  ▸ 2 ┃ print x;
+│      ┃ ━━━━━ expected `;`, found `print`
+│    3 ┃
+│
+│  ◆ reason         the parser reached this point while still expecting the token above
+│  ◆ expected       `;`
+│  ◆ found          `print`
+│  ◇ common causes  · Forgot `;` at the end of the previous statement (the error points at the NEXT line).
+│                   · A bracket opened but not closed.
+│                   · Missing keyword such as `from` or `as` in an import.
+│  ✦ help           Add the symbol shown in `expected`, usually at the end of the previous line.
+╰─ E0012  ·  syntax
+
+━━ ✖ 1 error ━━
