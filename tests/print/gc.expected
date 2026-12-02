@@ -1,0 +1,53 @@
+📥 @import: تم استيراد "lib/gc.og.rin" (من القرص)
+live-before: 4
+live-after: 3
+d-alive: false
+cycle-freed: 1
+scoped-live: 3
+scoped-released: 1
+pinned-alive: true
+unpinned-alive: false
+weak-strong: true
+weak-dead: nil
+finalized: 1
+fin-data: F
+fin-child-alive: true
+fin-gone: false
+phase: mark
+inc-ic-alive: true
+inc-barriers: 1
+promoted-gen: 1
+remset: 1
+young-kept: true
+young-promoted: 1
+gen-full: 1
+rc-live: 3
+rc-flush-freed: 0
+rc-cycle-still: 3
+rc-cycle-freed: 1
+reloc-live: 3
+reloc-head: 2
+reloc-pinned-same: true
+chain-data: 963
+oom-nil: nil
+oom-count: 1
+bad-set: false
+bad-err: gc_set: مقبض غير صالح 99
+stress-marksweep: 0
+stress-incremental: 0
+stress-generational: 0
+stress-refcount: 0
+setmode-rc: true
+setmode-gen: true
+setmode-bad: false
+selftest-marksweep: 0 live=5 allocs=56 freed=51
+selftest-incremental: 0 live=5 allocs=56 freed=51
+selftest-generational: 0 live=5 allocs=56 freed=51
+selftest-refcount: 0 live=5 allocs=56 freed=51
+gc 2.1.0 — النمط: marksweep · الطور: idle
+حيّ: 4 كائنًا / 16 بايت (الذروة 40) · العتبة 1024
+تخصيصات: 13 · محرَّر: 9 (59 بايت)
+دورات: 8 (كاملة 8 · شابة 0 · خطوات 8)
+ترقية: 0 · حواجز: 0 · مجموعة الاستذكار: 0
+ضعيف مُصفَّر: 1 · مُنهَى: 1 · طابور الإنهاء: 0
+أطول توقّف: 17 وحدة · آخر توقّف: 15 · نفاد ذاكرة: 0 · أخطاء: 0
