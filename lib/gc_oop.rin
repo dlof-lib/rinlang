@@ -1,0 +1,116 @@
+// gc_oop — واجهة Rin كاملة (أصناف + دوال مجهولة) فوق lib/gc.og.rin
+// المضيف فقط (تستعمل ميزات خارج نواة rinbc)؛ الجامع نفسه يبقى في النواة ويعمل على الآلة أيضًا.
+@import "lib/gc.og.rin";
+
+class Obj {
+    let heap = nil;
+    let h = 0;
+    fun init(heap, h) { self.heap = heap; self.h = h; }
+    fun alive() { return gc_isAlive(self.heap.H, self.h); }
+    fun tag() { return gc_tag(self.heap.H, self.h); }
+    fun data() { return gc_data(self.heap.H, self.h); }
+    fun setData(d) { gc_setData(self.heap.H, self.h, d); return self; }
+    fun size() { return gc_size(self.heap.H, self.h); }
+    fun len() { return gc_len(self.heap.H, self.h); }
+    // الحقل i ← Obj أو nil
+    fun get(i) {
+        let v = gc_get(self.heap.H, self.h, i);
+        if (v == nil) { return nil; }
+        return Obj(self.heap, v);
+    }
+    // يُسند Obj أو nil (يمرّ عبر حاجز الكتابة)
+    fun set(i, other) {
+        let v = nil;
+        if (other != nil) { v = other.h; }
+        gc_set(self.heap.H, self.h, i, v);
+        return self;
+    }
+    fun pin() { gc_pin(self.heap.H, self.h); return self; }
+    fun unpin() { gc_unpin(self.heap.H, self.h); return self; }
+    fun onFinalize(f) { gc_setFinalizer(self.heap.H, self.h, f); return self; }
+    fun weak() { return Weak(self.heap, gc_weak(self.heap.H, self.h)); }
+    // المسار الذي يُبقي هذا الكائن حيًّا، وما يحرّره لو زال
+    fun path() { return gc_path(self.heap.H, self.h); }
+    fun retained() { return gc_retained(self.heap.H, self.h); }
+}
+
+class Weak {
+    let heap = nil;
+    let w = 0;
+    fun init(heap, w) { self.heap = heap; self.w = w; }
+    // Obj إن كان الهدف حيًّا وإلا nil
+    fun get() {
+        let v = gc_weakGet(self.heap.H, self.w);
+        if (v == nil) { return nil; }
+        return Obj(self.heap, v);
+    }
+}
+
+class Heap {
+    let H = nil;
+    fun init(opts) {
+        let o = opts;
+        if (o == nil) { o = {}; }
+        if (!has(o, "policy")) { o["policy"] = "auto"; }   // قياسي: اختيار النمط تلقائيًا
+        if (!has(o, "mode")) { o["mode"] = "generational"; }
+        self.H = gc_new(o);
+    }
+    fun alloc(tag, nrefs, size, data) {
+        let h = gc_alloc(self.H, tag, nrefs, size, data);
+        if (h == nil) { return nil; }
+        return Obj(self, h);
+    }
+    fun root(name, obj) { gc_root(self.H, name, obj.h); return obj; }
+    fun unroot(name) { gc_unroot(self.H, name); }
+    fun getRoot(name) {
+        let v = gc_getRoot(self.H, name);
+        if (v == nil) { return nil; }
+        return Obj(self, v);
+    }
+    // ينفّذ f(heap) داخل نطاق: كل ما يُخصَّص فيه يُجذَّر تلقائيًا ويُحرَّر عند الخروج؛
+    // إن أعادت f كائنًا (Obj) يُهرَّب إلى الخارج؛ الاستثناء يُغلق النطاق ثم يُعاد رميه.
+    fun scope(f) {
+        let was = self.H["autoRoot"];
+        self.H["autoRoot"] = true;
+        gc_enter(self.H);
+        let r = nil;
+        try { r = f(self); }
+        catch (e) {
+            gc_leave(self.H); self.H["autoRoot"] = was;
+            // إعادة الرمي بالحمولة الأصلية (لا بالكائن الملفوف) كي لا يُلَفّ الاستثناء مرتين
+            if (isMap(e) and has(e, "value")) { throw e["value"]; }
+            throw e["message"];
+        }
+        let out = r;
+        if (r != nil and r instanceof Obj) { gc_leaveWith(self.H, r.h); gc_pop(self.H); }
+        else { gc_leave(self.H); }
+        self.H["autoRoot"] = was;
+        return out;
+    }
+    fun collect() { gc_finish(self.H); gc_collect(self.H); return gc_count(self.H); }
+    fun idle() { return gc_idle(self.H, -1); }
+    fun mode() { return gc_mode(self.H); }
+    fun count() { return gc_count(self.H); }
+    fun bytes() { return gc_bytes(self.H); }
+    fun stats() { return gc_stats(self.H); }
+    fun report() { return gc_reportFull(self.H); }
+    fun verify() { return gc_verify(self.H); }
+    fun errors() { return gc_errors(self.H); }          // عدد الأخطاء المسجَّلة
+    fun lastError() { return gc_lastError(self.H); }
+    fun snapshot() { return gc_snapshot(self.H); }
+    fun diff(a, b) { return gc_snapshotDiff(a, b); }
+    fun topTags(n) { return gc_topTags(self.H, n); }
+    // الكائنات التي بُعثت للإنهاء؛ تُسلَّم مرة واحدة كـ Obj
+    fun finalized() {
+        let out = [];
+        for v in gc_takeFinalized(self.H) { push(out, Obj(self, v)); }
+        return out;
+    }
+    fun ephemeron(key, value) {
+        let e = gc_ephemeron(self.H, key.h, value.h);
+        if (e == nil) { return nil; }
+        return Obj(self, e);
+    }
+    // فحص تفاضلي ذاتي
+    static fun fuzz(mode, steps, seed) { return gc_fuzz(mode, steps, seed); }
+}
