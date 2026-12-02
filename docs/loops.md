@@ -276,3 +276,14 @@ for (let i = 0; i < n; i++) limit 1000 { ... }    // سقف أمان، و nobrea
 
 ## looptwist — مكتبة حلقات فوق RINTWIST
 مصادر جاهزة (`chunk/window/zip/range…`)، حلقات بسقف أمان، `retry/poll/budget`، تقدّم، واختصارات `LT.*`، بإعدادات من RINTWIST. التفاصيل: [looptwist.md](looptwist.md).
+
+## Loops v4 — `skip while` · `tail` · `cycle`
+```kotlin
+each x in [1, 2, 3, 4, 1, 2] skip while x < 3 { print x; }   // 3 4 1 2   (تجاوز البداية فقط، ثم يمرّ كل شيء)
+each x in nums tail 3 { print x; }                           // آخر 3 عناصر (أكبر من الطول ⇒ الكل)
+each x, i in ["a", "b"] cycle 2 { print i + x; }             // 0a 1b 2a 3b
+each x in xs where x % 2 == 0 tail 2 { ... }                 // تُجمَع مع بقية المعدِّلات
+```
+- `skip while C` مرحلة تيار مثل `skip N`/`take N`/`while C`: تُنفَّذ بترتيب كتابتها، وتعمل في `each` و`for x in` و`for (let x in)` والتجميع `[each ... yield ...]`.
+- `tail N` و`cycle N` تحويلا مصدر (كـ `reversed`/`unique`): `N` عدد صحيح غير سالب (رقم أو اسم أو `(تعبير)`)، وإلا خطأ واضح. `cycle` له سقف أمان 50 مليون عنصر.
+- كلها additive: `tail` و`cycle` و`skip` تبقى صالحة أسماء متغيّرات/دوال. الاختبار: `tests/loops/loops_v4.rin`.
