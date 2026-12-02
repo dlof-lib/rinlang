@@ -89,7 +89,8 @@ object ProjectManager {
     /**
      * خيارات مشروع نوع Free Project، تُختار في حوار "مشروع جديد" (قسم "خيارات المشروع الحر")
      * قبل الإنشاء: قالب البداية — "empty" (ملف فارغ تماماً)، "greeting" (تعليق ترحيبي، السلوك
-     * الافتراضي السابق)، أو "example" (أمثلة تعليمية بسيطة على متغيّرات/طباعة).
+     * الافتراضي السابق)، "example" (أمثلة تعليمية بسيطة على متغيّرات/طباعة)، أو "library" (مشروع مكتبة يُبنى
+     * إلى Bytecode بمحرّك libforge).
      */
     data class FreeOptions(
         val template: String = "greeting"
@@ -250,6 +251,29 @@ object ProjectManager {
 
         ProjectType.FREE -> when (freeOptions.template) {
             "empty" -> ""
+            "library" ->
+                "// مشروع مكتبة: $name — تُبنى إلى Bytecode (RLIB1) بمحرّك libforge.\n" +
+                    "// أضف المكتبات rinbc و libforge و forgekit من «المكتبات» أولاً.\n" +
+                    "@import \"lib/rinbc.og.rin\";\n" +
+                    "@import \"lib/libforge.og.rin\";\n" +
+                    "@import \"lib/forgekit.og.rin\";\n" +
+                    "\n" +
+                    "// مصدر المكتبة: نواة rinbc فقط (fun/let/if/while/for-in، مصفوفات وخرائط). ما يبدأ اسمه بـ _ خاص.\n" +
+                    "let src = \"fun add(a, b) { return a + b; }\\n\"\n" +
+                    "        + \"fun clamp(x, lo, hi) {\\n    if (x < lo) { return lo; }\\n    if (x > hi) { return hi; }\\n    return x;\\n}\\n\";\n" +
+                    "\n" +
+                    "let r = lf_build({\"name\": \"mylib\", \"version\": \"0.1.0\", \"description\": \"مكتبتي\",\n" +
+                    "                  \"sources\": [{\"path\": \"main.rin\", \"source\": src}]}, nil);\n" +
+                    "print lf_reportText(r);\n" +
+                    "if (r[\"ok\"]) {\n" +
+                    "    let lib = lf_open(r[\"pkg\"], nil);\n" +
+                    "    print \"add(2, 3) =\", lf_call(lib, \"add\", [2, 3]);\n" +
+                    "    let t = lf_test(r[\"pkg\"], [{\"fn\": \"clamp\", \"args\": [15, 0, 10], \"expect\": 10}], nil);\n" +
+                    "    print \"اختبارات:\", t[\"passed\"], \"/\", t[\"total\"];\n" +
+                    "    print fk_lintText(fk_lint([{\"path\": \"main.rin\", \"source\": src}], nil));\n" +
+                    "    writeFile(\"mylib.md\", fk_docs(r[\"pkg\"]));\n" +
+                    "    writeFile(\"mylib.rlib\", lf_pack(r[\"pkg\"]));\n" +
+                    "}\n"
             "example" ->
                 "// مشروع: $name\n" +
                     "// أمثلة تعليمية بسيطة — احذفها متى شئت.\n\n" +
