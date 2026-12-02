@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ألوان أنواع التلوين الجديدة التي يُنتجها محرّك RinSyn (48..56) — الوضع النهاري.
+     تتبدّل تلقائياً مع الوضع الليلي (values-night/colors_rinsyn_syntax.xml).
+     الأدوار معرَّفة في rinsyn/spec/rin.spec.json و HighlightKind في RinSyntax.kt. -->
+<resources>
+    <color name="syntax_escape">#B4510E</color>        <!-- رموز الهروب داخل النصوص \n \u{..} -->
+    <color name="syntax_interp">#00838F</color>        <!-- حدّا التضمين ${ } في القوالب -->
+    <color name="syntax_format_spec">#8D5524</color>   <!-- مواصفة التنسيق :>8.2f -->
+    <color name="syntax_embedded">#5D4037</color>      <!-- محتوى كتل piano المضمَّنة -->
+    <color name="syntax_rin_builtin">#6D4C9F</color>   <!-- دوال Rin المدمجة print/len/range… -->
+    <color name="syntax_doc_comment">#4B7F52</color>   <!-- تعليق توثيق -->
+    <color name="syntax_namespace">@color/syntax_class</color> <!-- Set/Env/Math… -->
+    <color name="syntax_variable_decl">#1F4E79</color> <!-- اسم المتغير عند التصريح -->
+    <color name="syntax_macro">#9C27B0</color>         <!-- توجيهات RIN___ و ## -->
+</resources>
