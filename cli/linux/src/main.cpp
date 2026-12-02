@@ -30,6 +30,7 @@
 #include "rin_interpreter.h"
 #include "rin_disconom.h"   // مترجم Disconom + disconom.lock (rin lib translate|fmt|lock)
 #include "rin_bcvm.h"
+#include "indsin/rin_indsin_c_api.h"
 #include "diagnostics/diagnostic_renderer.h"
 #include "diagnostics/source_manager.h"
 #include "pkg/cli_pkg.h"
@@ -1619,6 +1620,12 @@ int cmdRealVM(const std::vector<std::string>& args) {
     if (file.empty()) { std::cerr << "rin vm: يلزم ملف .rin  [--disasm] [--stats] [--no-run]\n"; return 2; }
     std::string source;
     if (!readFile(file, source)) { std::cerr << "rin vm: تعذّر فتح الملف '" << file << "'\n"; return 2; }
+    // ملف واجهة (وسوم أو @view) → مسار indsin نفسه لكن على آلة البايتكود: برنامج البداية ومعالجات الأحداث
+    // وقيم الخصائص تُنفَّذ كلها على RinVM (انظر rin_indsin_set_engine_vm).
+    if (!disasm && rin::terminal::isIndsinTagSource(source)) {
+        rin_indsin_set_engine_vm(1);
+        return rin::terminal::runIndsinCommand({file, "--plain"});
+    }
     rin::Interpreter interp;
     interp.setEngineVM(true);
     if (g_runtimeBudget > 0) interp.setExecutionBudget(g_runtimeBudget);
@@ -1630,6 +1637,7 @@ int cmdRealVM(const std::vector<std::string>& args) {
             rin::Parser parser(tokens, file);
             auto ast = parser.parse();
             std::cout << interp.vmDisassembleProgram(ast);
+        } catch (rin::RinError& e) { std::cerr << "rin vm: " << e.message << " (السطر " << e.line << ")\n"; return 1;
         } catch (std::exception& e) { std::cerr << "rin vm: " << e.what() << "\n"; return 1; }
         if (noRun) return 0;
     }
