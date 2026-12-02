@@ -74,10 +74,18 @@ struct UnaryExpr : Expr {
     UnaryExpr() { exprKind = ExprKind::Unary; }
 };
 
+// ---- Generics (docs/generics.md) ----
+// <T> أو <T: Bound> في ترويسة class/struct/interface/trait/fun. bound فارغ = بلا قيد.
+struct TypeParam {
+    std::string name;
+    std::string bound;
+};
+
 struct CallExpr : Expr {
     CallExpr() { exprKind = ExprKind::Call; }
     std::string callee;
     std::vector<ExprPtr> args;
+    std::vector<std::string> typeArgs; // Generics: Box<Int>(5) / identity<String>("x") — فارغة = استدلال
 
     // ---- RinFlow (see rin_interpreter.h: FlowGraph/FlowNode/PipelineTracer) ----
     // Set only by Parser::pipeline() when this CallExpr was produced by desugaring a `|>` stage
@@ -150,6 +158,7 @@ struct MethodCallExpr : Expr {
     ExprPtr object;
     std::string method;
     std::vector<ExprPtr> args;
+    std::vector<std::string> typeArgs; // Generics: obj.map<Int>(f)
     MethodCallExpr() { exprKind = ExprKind::MethodCall; }
 };
 
@@ -523,6 +532,9 @@ struct FunctionStmt : Stmt { FunctionStmt() { stmtKind = StmtKind::FunctionStmt;
     // نوع إرجاع معلَن. انظر checkDeclaredType في rin_interpreter.cpp.
     std::vector<std::string> paramTypes;
     std::string returnType;
+    // ---- Generics ----
+    std::vector<TypeParam> typeParams;  // fun f<T, U: Bound>(...)
+    bool usesGenerics = false;          // دالة عامة، أو دالة داخل صنف عام (تُعطَّل مساراتها السريعة)
     int minArgs = -1;          // قيم افتراضية للمعاملات: أقل عدد وسائط مقبول (-1 = كل المعاملات إلزامية). fun f(a, b = 2)
     // ---- OOP modifiers (Rin 1.0 — كلها اختيارية وافتراضيتها "لا شيء" فلا تغيّر أي كود قديم) ----
     // تُملأ فقط عند تحليل دالة داخل جسم class/struct/interface/trait. انظر Parser::classDeclaration.
@@ -554,12 +566,15 @@ struct ClassFieldDecl {
     std::string access;     // "" (= public) | "private" | "protected"
     bool isStatic = false;  // static let x = ...;  -> حقل مشترك على الصنف نفسه
     bool isFinal = false;   // final let x = ...;   -> للقراءة فقط خارج init
+    std::string typeName;   // let items: List<T> = [];  (اختياري؛ يُفحص عند كل إسناد للحقل)
 };
 // نوع التصريح: class/struct (الأساس القديم) + interface (عقد: توقيعات فقط) + trait (سمة: كود قابل لإعادة الاستخدام).
 enum class ClassKind { Class, Interface, Trait };
 struct ClassStmt : Stmt { ClassStmt() { stmtKind = StmtKind::ClassStmt; }
     std::string name;
     std::string superclass; // فارغ = بلا وراثة
+    std::vector<TypeParam> typeParams;          // Generics: class Box<T>
+    std::vector<std::string> superTypeArgs;     // Generics: class IntBox extends Box<Int>
     bool isStruct = false;
     std::vector<ClassFieldDecl> fields;
     std::vector<std::shared_ptr<FunctionStmt>> methods; // تتضمن 'init' إن عُرِّفت (المُنشئ/constructor)
