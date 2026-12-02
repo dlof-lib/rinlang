@@ -21,6 +21,9 @@
 # ============================================================================
 set -u
 
+# هذه الاختبارات تثبّت النمط الكلاسيكي حرفياً (الأدوات الآلية تعتمد عليه)؛ النمط الغنيّ له tests/diagnostics/rich/.
+export RIN_ERR_STYLE=classic
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GOLDEN_DIR="$SCRIPT_DIR/golden"
 
