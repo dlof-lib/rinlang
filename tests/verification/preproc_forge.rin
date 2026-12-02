@@ -1,0 +1,12 @@
+// RIN___forge / RIN___assert / __COUNTER__ / __TARGET__
+RIN___forge mathkit 1.4.2 "مكتبة رياضيات صغيرة"
+RIN___assert __TARGET__ == "host", "الهدف الافتراضي host"
+RIN___assert __FORGE_VERSION__ != ""
+print __FORGE_NAME__, __FORGE_VERSION__, __FORGE_DESC__;
+print __COUNTER__, __COUNTER__, __COUNTER__;
+RIN___if __TARGET__ == "bytecode"
+print "bc";
+RIN___else
+print "host";
+RIN___endif
+print __LINE__;
