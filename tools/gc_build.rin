@@ -1,0 +1,24 @@
+// يبني lib/gc.og.rin إلى حزمة Bytecode (dist/gc-<ver>.rlib) ويتحقق منها على الآلة قبل الكتابة.
+//   rin tools/gc_build.rin
+@import "lib/rinbc.og.rin";
+@import "lib/libforge.og.rin";
+
+let src = readFile("lib/gc.og.rin");
+let r = lf_build({"name": "gc", "version": "2.1.0",
+                  "description": "جامع نفايات: marksweep · incremental · generational · refcount (مكتوب بنواة Rin)",
+                  "license": "MIT", "sources": [{"path": "lib/gc.og.rin", "source": src}]}, {"optimize": true});
+print lf_reportText(r);
+if (!r["ok"]) { print "فشل البناء"; }
+else {
+    let lib = lf_open(r["pkg"], {"budget": 400000000, "maxDepth": 512});
+    let bad = 0;
+    for md in ["marksweep", "incremental", "generational", "refcount"] {
+        let t = lf_call(lib, "gc_selftest", [md, 60, 7]);
+        print "selftest(" + md + "): bad=" + str(t["bad"]) + " live=" + str(t["live"]) + " allocs=" + str(t["allocs"]);
+        bad = bad + t["bad"];
+    }
+    if (bad == 0) {
+        lf_savePackage(r["pkg"], "dist/gc-2.1.0.rlib");
+        print "كُتبت dist/gc-2.1.0.rlib";
+    } else { print "فشل الاختبار الذاتي — لم تُكتب الحزمة"; }
+}
