@@ -212,6 +212,7 @@ void printUsage() {
         "Rin Language CLI - v" << kVersion << "\n\n"
         "الاستخدام:\n"
         "  rin new <name> [--template console]   إنشاء مشروع Rin جديد\n"
+        "  rin explain [E0001] [--ar|--en]        شرح كود خطأ: أسبابه الشائعة وطريقة إصلاحه (بلا كود = فهرس الأكواد)\n"
         "  rin pkg <command> [...]                RinPM: مدير حزم Rin (rin pkg --help)\n"
         "  rin --allow-native file.rin            تفعيل جسر C++ (cpp.*) لهذا التشغيل\n"
         "  rin shebang add|check|seal|verify|remove|show|install   ترويسة #!/bin/rin وعقد التنفيذ #!rin\n"
@@ -2039,6 +2040,25 @@ static int realMain(int argc, char** argv) {
             std::string bytes;
             if (!readFile(rest[0], bytes)) { std::cerr << "rin image: تعذّر فتح '" << rest[0] << "'\n"; return 2; }
             return runImageBytes(bytes, std::vector<std::string>(rest.begin() + 1, rest.end()));
+        }
+
+        if (cmd == "explain") {   // rin explain [E0001] [--ar|--en]  — شرح كود خطأ: الأسباب الشائعة + الإصلاح + مثال
+            rin::diag::RenderStyle st = rin::diag::defaultStyle();
+            std::string codeArg;
+            for (const auto& a : rest) {
+                if (a == "--ar" || a == "--lang=ar") st.arabic = true;
+                else if (a == "--en" || a == "--lang=en") st.arabic = false;
+                else codeArg = a;
+            }
+            if (codeArg.empty()) { std::cout << rin::diag::renderExplainIndex(st); return 0; }
+            for (auto& ch : codeArg) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+            rin::diag::Code code;
+            if (!rin::diag::codeFromString(codeArg, code)) {
+                std::cerr << "rin explain: كود غير معروف '" << codeArg << "' (rin explain بلا وسائط يعرض كل الأكواد)\n";
+                return 2;
+            }
+            std::cout << rin::diag::renderExplain(code, st);
+            return 0;
         }
 
         if (cmd == "check" && !rest.empty()) {
