@@ -21,6 +21,8 @@
 #include <stdexcept>
 #include <unordered_set>
 
+#include <cstdlib>
+
 namespace indsin {
 
 // Converts an already-evaluated rin::Value -- the *actual* post-execution runtime value of a
@@ -29,6 +31,16 @@ namespace indsin {
 // identically-shaped rinValueToIndsin(): that header is a *higher* layer built on top of this one
 // (rin_indsin_c_api.cpp includes both), and pulling it in here just to reuse five lines would
 // invert that dependency for no benefit.
+
+// ---- محرّك التنفيذ لجلسات الواجهات: المفسّر الشجري (الافتراضي) أو آلة البايتكود RinVM ----
+// الإعداد على مستوى العملية؛ يحترم RIN_ENGINE=vm. كل Interpreter تنشئه طبقة indsin يمرّ عبر
+// applyDefaultEngine فتنفَّذ على الآلة: تشغيل البرنامج البارد، معالجات onTap/onLongPress/...، وتقييم قيم الخصائص.
+inline bool& defaultEngineVm() {
+    static bool v = [] { const char* e = std::getenv("RIN_ENGINE"); return e && std::string(e) == "vm"; }();
+    return v;
+}
+inline void applyDefaultEngine(rin::Interpreter& i) { if (defaultEngineVm()) i.setEngineVM(true); }
+
 inline Value runtimeValueToIndsin(const rin::Value& v) {
     switch (v.type) {
         case rin::Value::Type::NUMBER: return Value::num(v.number);
@@ -302,6 +314,7 @@ inline PipelineResult runColdPipelineWithRuntime(const std::string& source, rin:
 // that also use top-level if/while/for/functions now actually run them instead of being ignored.
 inline PipelineResult runColdPipeline(const std::string& source) {
     rin::Interpreter interp;
+    applyDefaultEngine(interp);
     return runColdPipelineWithRuntime(source, interp);
 }
 
@@ -447,6 +460,7 @@ inline PipelineResult runColdPipelineForContainerWithRuntime(const std::string& 
 // Backward-compatible source-only overload -- see runColdPipeline()'s equivalent comment above.
 inline PipelineResult runColdPipelineForContainer(const std::string& source, const std::string& containerName) {
     rin::Interpreter interp;
+    applyDefaultEngine(interp);
     return runColdPipelineForContainerWithRuntime(source, containerName, interp);
 }
 
