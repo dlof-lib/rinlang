@@ -5,6 +5,17 @@
 #include <fstream>
 #include <iomanip>
 #include <sstream>
+#if defined(__has_include)
+#  if __has_include("../bbr/rin_bbr.h")
+#    include "../bbr/rin_bbr.h"
+#    define RIN_HAVE_BBR 1
+#  endif
+#endif
+#ifndef RIN_HAVE_BBR
+#  define RIN_HAVE_BBR 0
+#endif
+#include <cstring>
+
 
 namespace rin::toolchain {
 namespace fs = std::filesystem;
@@ -221,12 +232,23 @@ bool readBytecodeStream(Chunk& c,std::istream& f){
     for(uint32_t i=0;i<ni;++i){uint32_t op=0,arg=0,line=0;if(!readU32(f,op)||!readU32(f,arg)||!readU32(f,line))return false;c.code.push_back({(Op)op,(int)arg,(int)line});}
     return true;
 }
-bool readBytecode(Chunk& c,const std::string& path){
-    std::ifstream f(path,std::ios::binary); if(!f)return false;
+bool readBytecodeFromMemory(Chunk& c,const std::string& bytes){
+#if RIN_HAVE_BBR
+    // BBR: ضغط شفّاف — يُفكّ هنا إن كانت البيانات حاوية BBR1 وإلا تُقرأ كما هي.
+    if(rin::bbr::isBBR(bytes)){
+        try{ std::string raw=rin::bbr::decompress(bytes); std::istringstream f(raw,std::ios::binary); return readBytecodeStream(c,f); }
+        catch(...){ return false; }
+    }
+#endif
+    std::istringstream f(bytes,std::ios::binary);
     return readBytecodeStream(c,f);
 }
-bool readBytecodeFromMemory(Chunk& c,const std::string& bytes){
-    std::istringstream f(bytes,std::ios::binary);
+bool readBytecode(Chunk& c,const std::string& path){
+    std::ifstream f(path,std::ios::binary); if(!f)return false;
+#if RIN_HAVE_BBR
+    char m[4]={0}; f.read(m,4); bool bbr=f.gcount()==4&&std::memcmp(m,rin::bbr::kMagic,4)==0; f.clear(); f.seekg(0);
+    if(bbr){ std::ostringstream ss; ss<<f.rdbuf(); return readBytecodeFromMemory(c,ss.str()); }
+#endif
     return readBytecodeStream(c,f);
 }
 
