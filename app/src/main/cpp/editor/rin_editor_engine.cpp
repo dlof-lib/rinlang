@@ -8,6 +8,7 @@
 #include "rin_passkit_highlight.h"
 #include "rin_indsin_highlight.h"
 #include "rin_editor_tools.h"
+#include "rinsyn/rinsyn.h"   // RinSyn — مسار rinsyn/include يُضاف من CMake/اختبارات المحرر
 #include <algorithm>
 #include <chrono>
 #include <unordered_map>
@@ -46,6 +47,8 @@ void EditorEngine::setLanguage(const std::string& extension) {
     for (auto& c : ext) c = (char)std::tolower((unsigned char)c);
     language_ = (ext == "passkit") ? EditorLanguage::Passkit : EditorLanguage::Rin;
     indsinExt_ = (ext == "indsin");
+    syn_.reset();   // يُعاد إنشاء مستند RinSyn باللغة الصحيحة عند أول تلوين
+    synText_.clear();
 }
 
 void EditorEngine::setText(const std::string& text) {
@@ -764,10 +767,81 @@ static void computeShebangHighlights(const std::vector<std::string>& lines, std:
     }
 }
 
+// ───────────────────────── RinSyn ─────────────────────────
+// مستند RinSyn تزايدي: نحسب أصغر مدى تغيّر بين النص الذي يمثّله ومحتوى lines_ الحالي (بادئة/لاحقة مشتركة
+// على حدود محارف UTF-8) ونمرّره لـ applyEdit فيُعاد مسح الأسطر المتأثرة فقط. هكذا تبقى كل عمليات التحرير في
+// المحرر (إدراج/حذف/تراجع/إعادة/أوامر الأسطر…) متزامنة تلقائياً دون ربط كل واحدة منها بالمستند يدوياً.
+rinsyn::Document& EditorEngine::syncRinSyn_() const {
+    const std::string text = getText();
+    if (!syn_) {
+        rinsyn::Options o;
+        o.language = indsinExt_ ? rinsyn::Language::Indsin : rinsyn::Language::Auto;
+        o.legacyKinds = false;   // الأنواع الكاملة 0..56 (Kotlin يلوّن 48..56 — انظر RinSyntax.kt)
+        syn_ = std::make_shared<rinsyn::Document>(o);
+        syn_->setText(text);
+        synText_ = text;
+        return *syn_;
+    }
+    if (text == synText_) return *syn_;
+
+    const std::string& a = synText_;
+    size_t pre = 0;
+    const size_t maxPre = std::min(a.size(), text.size());
+    while (pre < maxPre && a[pre] == text[pre]) ++pre;
+    auto isCont = [](unsigned char c) { return (c & 0xC0) == 0x80; };
+    // لا نقطع محرفاً متعدد البايتات: نرجع للخلف حتى حدّ محرف في النصّين.
+    while (pre > 0 && ((pre < a.size() && isCont((unsigned char)a[pre])) ||
+                        (pre < text.size() && isCont((unsigned char)text[pre])))) --pre;
+    size_t suf = 0;
+    const size_t maxSuf = std::min(a.size(), text.size()) - pre;
+    while (suf < maxSuf && a[a.size() - 1 - suf] == text[text.size() - 1 - suf]) ++suf;
+    while (suf > 0 && ((a.size() - suf < a.size() && isCont((unsigned char)a[a.size() - suf])) ||
+                        (text.size() - suf < text.size() && isCont((unsigned char)text[text.size() - suf])))) --suf;
+
+    auto lineCol = [&](size_t off, int& line, int& col) {
+        line = 0;
+        size_t lastNl = std::string::npos;
+        for (size_t i = 0; i < off; ++i) if (a[i] == '\n') { ++line; lastNl = i; }
+        col = (int)(off - (lastNl == std::string::npos ? 0 : lastNl + 1));
+    };
+    int sl, sc, el, ec;
+    lineCol(pre, sl, sc);
+    lineCol(a.size() - suf, el, ec);
+    syn_->applyEdit(sl, sc, el, ec, std::string_view(text).substr(pre, text.size() - suf - pre));
+    synText_ = text;
+    // حماية: لو اختلف عدد الأسطر لأي سبب غير متوقع نعيد البناء كاملاً بدل عرض تلوين منزاح.
+    if (syn_->lineCount() != (int)lines_.size()) { syn_->setText(text); }
+    return *syn_;
+}
+
 std::vector<HighlightSpan> EditorEngine::computeHighlights() const {
     if (language_ == EditorLanguage::Passkit) return computePasskitHighlights(lines_);
-    // indsin: ملفات .indsin دائماً، وملفات .rin التي كُتبت بصياغة الوسوم (<Column#id …>) — Lexer لغة Rin
-    // لا يفهمها فكان يُلوِّنها بلا تمييز. أي ملف .rin عادي يبقى على مسار Rin الأصلي بلا أي تغيير.
+#ifdef RINEDIT_LEGACY_HIGHLIGHT
+    return computeHighlightsLegacy();
+#else
+    // RinSyn: Rin + مستندات indsin (.indsin أو ملف .rin بصياغة الوسوم — يكتشفه RinSyn تلقائياً) في مسار واحد.
+    // لا يرمي أبداً: كود ناقص (نص غير مغلق، قوس مفقود…) يحتفظ بتلوينه بدل أن يفرغ كما كان يحدث مع rin::Lexer.
+    std::vector<HighlightSpan> out;
+    try {
+        rinsyn::Document& doc = syncRinSyn_();
+        const std::vector<rinsyn::Span>& sp = doc.spans();
+        out.reserve(sp.size());
+        for (const rinsyn::Span& s : sp) {
+            if (s.kind == rinsyn::Kind::Default || s.endCol <= s.startCol) continue;
+            if (s.line < 0 || s.line >= (int)lines_.size()) continue;
+            out.push_back({s.line, s.startCol, s.endCol, static_cast<HighlightKind>(static_cast<int>(s.kind))});
+        }
+    } catch (...) {
+        syn_.reset();                       // حالة غير متوقعة: نرجع للمسار القديم هذه المرة فقط
+        return computeHighlightsLegacy();
+    }
+    return out;
+#endif
+}
+
+// المسار القديم (rin::Lexer + مصنِّفات rin_editor_tools.h) — يبقى كاحتياط ولمقارنة الاختبارات.
+std::vector<HighlightSpan> EditorEngine::computeHighlightsLegacy() const {
+    if (language_ == EditorLanguage::Passkit) return computePasskitHighlights(lines_);
     if (indsinExt_ || looksLikeIndsinTags(lines_)) return computeIndsinHighlights(lines_);
     std::vector<HighlightSpan> out;
     std::string source = getText();
@@ -849,6 +923,14 @@ std::vector<std::string> EditorEngine::collectSuggestions(const std::string& pre
     // جزء من اللغة، فتُقترح للإكمال في ملفات Rin فقط.
     if (language_ == EditorLanguage::Rin) {
         for (const std::string& kw : tools::contextualCompletionWords()) {
+            if (!prefixLower.empty() && !startsWithPrefix(kw)) continue;
+            if (kw == prefix) continue;
+            if (std::find(keywordMatches.begin(), keywordMatches.end(), kw) == keywordMatches.end()) keywordMatches.push_back(kw);
+        }
+    }
+    // دوال Rin المدمجة وأسماء النطاقات (من spec/builtins.auto.json في RinSyn): مصدر واحد مع التلوين.
+    if (language_ == EditorLanguage::Rin) {
+        for (const std::string& kw : rinsyn::completionWords()) {
             if (!prefixLower.empty() && !startsWithPrefix(kw)) continue;
             if (kw == prefix) continue;
             if (std::find(keywordMatches.begin(), keywordMatches.end(), kw) == keywordMatches.end()) keywordMatches.push_back(kw);
@@ -1005,7 +1087,16 @@ std::vector<std::pair<int, int>> EditorEngine::computeFoldRanges() const {
     std::vector<std::pair<int, int>> out;
     if (language_ != EditorLanguage::Rin) return out;
     std::vector<rin::Token> toks;
-    if (!scanTokensSafe(getText(), toks)) return out;
+    if (!scanTokensSafe(getText(), toks)) {
+        // rin::Lexer رمى (نص غير مغلق أثناء الكتابة): نكمل بطيّ RinSyn بدل أن يختفي الطيّ كلياً.
+        try {
+            for (const rinsyn::Fold& f : syncRinSyn_().folds()) {
+                if (f.startLine >= 0 && f.endLine > f.startLine && f.endLine < (int)lines_.size())
+                    out.push_back({f.startLine, f.endLine});
+            }
+        } catch (...) {}
+        return out;
+    }
     for (const auto& r : tools::computeFoldRanges(toks)) {
         if (r.startLine >= 0 && r.endLine < (int)lines_.size()) out.push_back({r.startLine, r.endLine});
     }
@@ -1016,7 +1107,26 @@ std::vector<EditorEngine::OutlineItem> EditorEngine::computeOutline() const {
     std::vector<OutlineItem> out;
     if (language_ != EditorLanguage::Rin) return out;
     std::vector<rin::Token> toks;
-    if (!scanTokensSafe(getText(), toks)) return out;
+    if (!scanTokensSafe(getText(), toks)) {
+        // احتياط RinSyn: هيكل الملف يبقى ظاهراً حتى والنص غير صالح مؤقتاً. kind: 0 دالة، 1 صنف، 2 متغير، 3 تسمية.
+        try {
+            for (const rinsyn::Symbol& sy : syncRinSyn_().symbols()) {
+                if (sy.line < 0 || sy.line >= (int)lines_.size()) continue;
+                int k;
+                switch (sy.kind) {
+                    case rinsyn::SymKind::Function: case rinsyn::SymKind::Method: k = 0; break;
+                    case rinsyn::SymKind::Class: case rinsyn::SymKind::Struct:
+                    case rinsyn::SymKind::Enum: case rinsyn::SymKind::Interface: k = 1; break;
+                    case rinsyn::SymKind::Variable: case rinsyn::SymKind::Constant: k = 2; break;
+                    case rinsyn::SymKind::Label: k = 3; break;
+                    default: continue;
+                }
+                if (sy.depth > 0 && k == 2) continue;   // نفس سلوك المسار الأصلي: متغيرات المستوى العلوي فقط
+                out.push_back({sy.line, sy.col, k, sy.name});
+            }
+        } catch (...) {}
+        return out;
+    }
     for (const auto& s : tools::computeOutline(toks)) {
         if (s.line < 0 || s.line >= (int)lines_.size()) continue;
         out.push_back({s.line, s.col, (int)s.kind, s.name});
