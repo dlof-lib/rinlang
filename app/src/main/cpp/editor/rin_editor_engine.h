@@ -15,11 +15,14 @@
 #include <deque>
 #include <utility>
 #include <cstdint>
+#include <memory>
 #include "rin_intellisense.h"
 
 // تصريح أمامي فقط (بلا #include لملف diagnostic.h كامل) حتى يبقى هذا الرأس خفيفًا ومستقلاً عن
 // تفاصيل نظام Diagnostics؛ التعريف الكامل يُستخدَم فقط داخل rin_editor_engine.cpp.
 namespace rin::diag { struct Diagnostic; }
+// RinSyn (rinsyn/include/rinsyn/rinsyn.h): محرّك التلوين والرموز الرسمي — تصريح أمامي فقط.
+namespace rinsyn { class Document; }
 
 namespace rinedit {
 
@@ -85,6 +88,16 @@ enum class HighlightKind {
     IxState = 45,      // خلية warp في أي موضع
     IxBrace = 46,      // { } و << >> حدّا التعبير المضمَّن
     IxStruct = 47,     // @view .end/view ووسوم التوجيه Define/Slot/If/Fun/Rin …
+    // --- أنواع RinSyn الجديدة (48..56) — تطابق rinsyn::Kind (spec/rin.spec.json) وHighlightKind في RinSyntax.kt حرفياً ---
+    Escape = 48,       // رموز الهروب داخل النصوص: \n uXXXX xHH
+    Interp = 49,       // حدّا التضمين في القوالب: ${ و }
+    FormatSpec = 50,   // مواصفة التنسيق في القالب: ${a:>8.2f}
+    Embedded = 51,     // محتوى كتل piano وما شابه (لغة مضمَّنة)
+    Builtin = 52,      // دوال Rin المدمجة (print/len/range/…)
+    DocComment = 53,   // تعليق توثيق
+    Namespace = 54,    // أسماء الوحدات/النطاقات المدمجة (Set/Env/Math/…)
+    Variable = 55,     // اسم المتغير عند التصريح به
+    Macro = 56,        // توجيهات المعالج المسبق RIN___ ## واختصاراتها
 };
 
 // لغة التلوين/التشخيص للمستند الحالي. الافتراضي Rin (السلوك القديم لكل الامتدادات)؛ فقط
@@ -197,6 +210,8 @@ public:
     Position lineStartPosition(int oneBasedLine) const;
 
     // --- تلوين نحوي حقيقي (rin::Lexer) ---
+    // المسار الافتراضي: RinSyn (rinsyn/) — ماسح لا يرمي أبداً (يُلوِّن الكود الناقص أثناء الكتابة) وتزايدي.
+    // المسار القديم القائم على rin::Lexer مباشرة ما زال متاحاً بالتعريف RINEDIT_LEGACY_HIGHLIGHT عند الترجمة.
     std::vector<HighlightSpan> computeHighlights() const;
 
     // --- إكمال تلقائي (autocomplete) حقيقي ---
@@ -242,6 +257,13 @@ public:
 private:
     EditorLanguage language_ = EditorLanguage::Rin;
     bool indsinExt_ = false; // الملف بامتداد .indsin: يُلوَّن بمُلوِّن indsin (rin_indsin_highlight.h)
+
+    // --- RinSyn: مستند تزايدي يُزامَن مع lines_ عند الطلب (انظر syncRinSyn_ في .cpp) ---
+    mutable std::shared_ptr<rinsyn::Document> syn_;
+    mutable std::string synText_;     // النص الذي يمثّله syn_ حالياً
+    mutable bool synIndsin_ = false;  // اللغة التي أُنشئ بها syn_ (لإعادة الإنشاء عند تغيّر الامتداد)
+    rinsyn::Document& syncRinSyn_() const;
+    std::vector<HighlightSpan> computeHighlightsLegacy() const;
     std::vector<std::string> lines_;
     Position cursor_;
     Position selAnchor_;
