@@ -74,6 +74,10 @@ object AppSettings {
 
         const val PROJECT_SORT = "project_sort"
 
+        // ---- BBR: ضغط البايتكود تدريجياً في الخلفية (انظر RinBBR) ----
+        const val BBR_AUTO = "bbr_auto"
+        const val BBR_ONLY_CHARGING = "bbr_only_charging"
+
         // ---- طرفية لينكس (حزمة linux-terminal) ----
         const val LT_ENABLED = "lt_enabled"
         const val LT_CHIPS = "lt_chips"
@@ -120,6 +124,8 @@ object AppSettings {
         Key.SHOW_CONSOLE to true,
         Key.KEEP_SCREEN_ON to false,
         Key.HAPTIC to true,
+        Key.BBR_AUTO to true,
+        Key.BBR_ONLY_CHARGING to false,
         Key.LT_ENABLED to true,
         Key.LT_CHIPS to true,
         Key.LT_DEFAULT_NATIVE to false,
@@ -202,6 +208,8 @@ object AppSettings {
 
     // ---- الحفظ ----------------------------------------------------------------------------
 
+    fun isBbrAuto(context: Context) = getBoolean(context, Key.BBR_AUTO)
+    fun isBbrOnlyCharging(context: Context) = getBoolean(context, Key.BBR_ONLY_CHARGING)
     fun isSaveOnPause(context: Context) = getBoolean(context, Key.SAVE_ON_PAUSE)
     fun isConfirmExit(context: Context) = getBoolean(context, Key.CONFIRM_EXIT)
     fun isFormatOnSave(context: Context) = getBoolean(context, Key.FORMAT_ON_SAVE)
