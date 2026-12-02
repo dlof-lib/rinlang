@@ -2,6 +2,7 @@
 #include "rin_indsin_c_api.h"
 #include "rin_indsin_html.h"
 #include "rin_indsin_pipeline.h"
+#include "../rin_bcvm.h"   // rin::vm::Stats لإحصاءات الآلة
 #include "rin_indsin_needle.h"
 #include "rin_indsin_validate.h"
 #include "rin_indsin_effects.h"
@@ -29,6 +30,13 @@ char* dupToC(const std::string& s) {
 }
 
 // ---- Indsintime session state ----
+// مفسّر جديد لجلسة: يُطبَّق عليه محرّك التنفيذ المختار (شجري أو بايتكود) قبل أول تشغيل.
+static std::unique_ptr<rin::Interpreter> makeSessionInterpreter() {
+    auto p = std::make_unique<rin::Interpreter>();
+    indsin::applyDefaultEngine(*p);
+    return p;
+}
+
 struct IndsinSession {
     indsin::PipelineResult state;
     indsin::Indsin indsinEngine;
@@ -49,7 +57,7 @@ struct IndsinSession {
     // (needed on the "previous run failed, retry from a clean Interpreter" path in
     // rin_indsin_session_update_source) cannot compile against a plain value member -- reassigning
     // the pointee via std::make_unique sidesteps that entirely.
-    std::unique_ptr<rin::Interpreter> interp = std::make_unique<rin::Interpreter>();
+    std::unique_ptr<rin::Interpreter> interp = makeSessionInterpreter();
     bool interpSeeded = false;
     std::string containerName; // جلسة create_for_container: بيئة الحاوية تُقرأ منها متغيّرات Rin لقيم الخصائص
 
@@ -688,7 +696,7 @@ RIN_API char* rin_indsin_session_update_source(void* sessionPtr, const char* new
         // Never had a good Fabric to diff against -- just retry the cold pipeline outright, still
         // through the session's own persistent Interpreter (not a throwaway one) so state stays
         // consistent with whatever taps run next -- see rin_indsin_session_create's comment.
-        sess->interp = std::make_unique<rin::Interpreter>(); // previous run (if any) never completed successfully; start clean
+        sess->interp = makeSessionInterpreter(); // previous run (if any) never completed successfully; start clean
         sess->interpSeeded = false;
         sess->state = indsin::runColdPipelineWithRuntime(src, *sess->interp);
         if (sess->state.ok) {
@@ -712,6 +720,24 @@ RIN_API char* rin_indsin_session_update_source(void* sessionPtr, const char* new
         extra << ",\"error\":\"" << indsin::jsonEscape(err) << "\",\"line\":" << errLine << ",\"snag\":true";
     }
     return dupToC(fabricEnvelope(sess, extra.str()));
+}
+
+// ---- محرّك التنفيذ: بايتكود RinVM أو المفسّر الشجري ----
+RIN_API void rin_indsin_set_engine_vm(int on) { indsin::defaultEngineVm() = (on != 0); }
+
+RIN_API int rin_indsin_engine_is_vm(void) { return indsin::defaultEngineVm() ? 1 : 0; }
+
+// إحصاءات آلة البايتكود لهذه الجلسة: {"engine":"vm"|"interp","instructions":N,"calls":N,"nestedRuns":N,"compiled":N,"delegated":N}
+RIN_API char* rin_indsin_session_vm_stats_json(void* sessionPtr) {
+    auto* sess = static_cast<IndsinSession*>(sessionPtr);
+    if (!sess || !sess->interp) return dupToC("{\"engine\":\"none\"}");
+    const rin::vm::Stats* st = sess->interp->vmStats();
+    if (!st) return dupToC("{\"engine\":\"interp\",\"instructions\":0,\"calls\":0,\"nestedRuns\":0,\"compiled\":0,\"delegated\":0}");
+    std::ostringstream os;
+    os << "{\"engine\":\"vm\",\"instructions\":" << st->instructions << ",\"calls\":" << st->calls
+       << ",\"nestedRuns\":" << st->nestedRuns << ",\"compiled\":" << st->compiled
+       << ",\"delegated\":" << st->delegated << "}";
+    return dupToC(os.str());
 }
 
 RIN_API void rin_indsin_session_free(void* sessionPtr) {
