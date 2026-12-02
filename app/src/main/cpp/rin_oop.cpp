@@ -497,6 +497,35 @@ Value Interpreter::writeMember(const Value& obj, const std::string& name, const 
             }
         }
     }
+    if (fieldTypesExist_ && val.type != Value::Type::NIL) {   // Generics: نوع الحقل المعلَن (let items: List<T>)
+        std::string declCls = inst.className, ftype;
+        for (int g = 0; g < 32 && !declCls.empty(); ++g) {
+            auto cit = classes.find(declCls);
+            if (cit == classes.end()) break;
+            auto ft = cit->second.fieldTypes.find(name);
+            if (ft != cit->second.fieldTypes.end()) { ftype = ft->second; break; }
+            declCls = cit->second.superclass;
+        }
+        if (!ftype.empty()) {
+            GenericCtx fctx;
+            buildClassBindings(inst, declCls, fctx);
+            unifyType(ftype, val, fctx);
+            auto cit = classes.find(declCls);
+            if (declCls == genericRoot(inst.className) && cit != classes.end() && !cit->second.typeParams.empty()) {
+                auto& tps = cit->second.typeParams;      // أول قيمة تُخزَّن تثبّت T للكائن
+                if (inst.typeArgs.size() < tps.size()) inst.typeArgs.resize(tps.size());
+                for (size_t i = 0; i < tps.size(); ++i) {
+                    auto b = fctx.bind.find(tps[i].name);
+                    if (inst.typeArgs[i].empty() && b != fctx.bind.end()) inst.typeArgs[i] = b->second;
+                }
+            }
+            const GenericCtx* prevCtx = genCtx_;
+            genCtx_ = &fctx;
+            try { checkDeclaredType(val, ftype, "field `" + name + "` of `" + inst.className + "`", line); }
+            catch (...) { genCtx_ = prevCtx; throw; }
+            genCtx_ = prevCtx;
+        }
+    }
     Value stored = copyForBinding(val);
     Value oldVal = Value::nil();
     if (observersExist_) { auto oit = inst.fields.find(name); if (oit != inst.fields.end()) oldVal = oit->second; }
