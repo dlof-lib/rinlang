@@ -1,0 +1,20 @@
+
+╭─ ✖ error[E0007] · Invalid arguments
+│  invalid number of arguments for `add`
+│
+│  → wrong_arg_count.rin:4:1
+│
+│    3 ┃ }
+│  ▸ 4 ┃ add(1);
+│      ┃ ━━━ expected 2 argument(s), found 1 argument(s)
+│    5 ┃
+│
+│  ◆ reason         function `add` expects 2 parameter(s)
+│  ◆ expected       2 argument(s)
+│  ◆ found          1 argument(s)
+│  ◇ common causes  · Fewer or more arguments than the function's parameters.
+│                   · Arguments passed in the wrong order.
+│                   · The function signature changed but a caller was not updated.
+│  ✦ help           Match the call to the declared parameters (see `expected`/`found`).
+╰─ E0007  ·  type
+
