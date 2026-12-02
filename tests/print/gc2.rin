@@ -1,0 +1,90 @@
+// gc 2.0: نطاقات، ephemeron، تحليل الكومة، حاويات مُدارة، فحص عشوائي تفاضلي
+@import "lib/gc.og.rin";
+
+print "version: " + gc_version();
+
+for md in ["marksweep", "incremental", "generational", "refcount"] {
+    let H = gc_new({"mode": md, "auto": false});
+    // نطاق: ما يُخصَّص داخله يُجذَّر تلقائيًا ويُحرَّر عند الخروج؛ leaveWith يهرّب النتيجة
+    gc_enter(H);
+    let a = gc_alloc(H, "a", 1, 8, nil);
+    let b = gc_alloc(H, "b", 1, 8, nil);
+    gc_set(H, a, 0, b);
+    let kept = gc_leaveWith(H, a);
+    gc_alloc(H, "junk", 0, 8, nil);
+    gc_finish(H); gc_collect(H);
+    print md + " scope: kept=" + str(gc_isAlive(H, kept)) + " child=" + str(gc_isAlive(H, gc_get(H, kept, 0))) + " live=" + str(gc_count(H)) + " depth=" + str(gc_depth(H));
+    gc_pop(H); gc_finish(H); gc_collect(H);
+    print md + " after-pop live=" + str(gc_count(H)) + " verify=" + str(len(gc_verify(H)));
+}
+
+// ephemeron: القيمة تعيش بحياة المفتاح فقط (دورة key↔value لا تُبقي المفتاح)
+for md in ["marksweep", "incremental", "generational"] {
+    let H = gc_new({"mode": md, "auto": false});
+    let key = gc_alloc(H, "key", 1, 8, nil);
+    let val = gc_alloc(H, "val", 1, 8, nil);
+    gc_set(H, val, 0, key);
+    let e = gc_ephemeron(H, key, val);
+    gc_root(H, "e", e);
+    gc_root(H, "k", key);
+    gc_finish(H); gc_collect(H);
+    print md + " eph-keyalive: val=" + str(gc_isAlive(H, val)) + " key=" + str(gc_isAlive(H, key));
+    gc_unroot(H, "k");
+    gc_finish(H); gc_collect(H);
+    print md + " eph-keydead: val=" + str(gc_isAlive(H, val)) + " key=" + str(gc_isAlive(H, key)) + " live=" + str(gc_count(H));
+}
+
+// حاويات مُدارة: صندوق، مصفوفة، خريطة
+let H = gc_new({"mode": "marksweep", "auto": false});
+let arr = gca_new(H); gc_root(H, "arr", arr);
+for i in [1, 2, 3, 4] { gca_push(H, arr, gc_alloc(H, "el", 0, 4, i)); }
+gca_remove(H, arr, 1);
+print "array len=" + str(gca_len(H, arr)) + " data=" + str(gc_data(H, gca_get(H, arr, 1)));
+let m = gcm_new(H); gc_root(H, "m", m);
+gcm_set(H, m, "x", gc_alloc(H, "mv", 0, 4, 10));
+gcm_set(H, m, "y", gc_alloc(H, "mv", 0, 4, 20));
+gcm_del(H, m, "x");
+print "map len=" + str(gcm_len(H, m)) + " has-x=" + str(gcm_has(H, m, "x")) + " keys=" + str(gcm_keys(H, m));
+let bx = gc_box(H, 7); gc_root(H, "bx", bx); gc_setBox(H, bx, 9);
+print "box=" + str(gc_unbox(H, bx));
+gc_finish(H); gc_collect(H);
+print "containers verify=" + str(len(gc_verify(H))) + " live=" + str(gc_count(H));
+
+// تحليل الكومة: مسار الوصول والاحتفاظ
+let P = gc_new({"mode": "marksweep", "auto": false});
+let r0 = gc_alloc(P, "root", 1, 8, nil); gc_root(P, "r", r0);
+let c1 = gc_alloc(P, "mid", 1, 8, nil); gc_set(P, r0, 0, c1);
+let c2 = gc_alloc(P, "leaf", 0, 8, nil); gc_set(P, c1, 0, c2);
+print "path-len=" + str(len(gc_path(P, c2)));
+let s1 = gc_snapshot(P);
+gc_alloc(P, "extra", 0, 8, nil);
+let s2 = gc_snapshot(P);
+print "snapshot-diff=" + jsonEncode(gc_snapshotDiff(s1, s2));
+
+// فحص تفاضلي عشوائي على كل النمط
+for md in ["marksweep", "incremental", "generational", "refcount"] {
+    let f = gc_fuzz(md, 200, 11);
+    print "fuzz-" + md + ": bad=" + str(f["bad"]) + " checks>0=" + str(f["checks"] > 0);
+}
+
+// ── 2.1: سياسة تلقائية + وضع الإجهاد ──
+let A = gc_new({"mode": "marksweep", "policy": "auto", "threshold": 200, "autoRoot": false});
+let keep = gc_allocRooted(A, "keep", 1, 8, nil); gc_root(A, "keep", keep); gc_pop(A);
+let i = 0;
+while (i < 400) { gc_alloc(A, "tmp", 0, 8, i); i = i + 1; }   // نفايات فقط: موت عالٍ
+print "auto-garbage: mode=" + gc_mode(A) + " verify=" + str(len(gc_verify(A))) + " keep=" + str(gc_isAlive(A, keep));
+let B = gc_new({"mode": "marksweep", "policy": "auto", "threshold": 64, "auto": true});
+let chain = gc_allocRooted(B, "c", 1, 16, nil); gc_root(B, "chain", chain); gc_pop(B);
+let cur = chain; i = 0;
+while (i < 300) { let nx = gc_alloc(B, "c", 1, 16, i); gc_set(B, cur, 0, nx); cur = nx; i = i + 1; }  // بقاء عالٍ
+print "auto-retain: mode=" + gc_mode(B) + " live=" + str(gc_count(B)) + " verify=" + str(len(gc_verify(B)));
+let S = gc_new({"mode": "generational", "stress": true});
+let r1 = gc_allocRooted(S, "r", 1, 8, nil); gc_root(S, "r", r1); gc_pop(S);
+let prev = r1; i = 0;
+while (i < 40) { let q = gc_alloc(S, "q", 1, 8, i); gc_set(S, prev, 0, q); prev = q; i = i + 1; }
+print "stress: live=" + str(gc_count(S)) + " verify=" + str(len(gc_verify(S))) + " collections>=40=" + str(gc_stats(S)["collections"] >= 40);
+for md in ["marksweep", "incremental", "generational", "refcount"] {
+    let fs = gc_fuzzWith(md, 150, 5, {"stress": true});
+    let fa = gc_fuzzWith(md, 300, 5, {"policy": "auto"});
+    print "fuzz2-" + md + ": stress-bad=" + str(fs["bad"]) + " auto-bad=" + str(fa["bad"]);
+}
