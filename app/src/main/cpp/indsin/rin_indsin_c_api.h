@@ -160,6 +160,14 @@ RIN_API char* rin_indsin_session_media_progress(void* session, const char* cell,
                                                 double progress, const char* detail);
 
 // Releases a session created by rin_indsin_session_create.
+// ---- محرّك التنفيذ ----
+// on=1: كل جلسة/عرض جديد ينفَّذ على آلة البايتكود RinVM (برنامج البداية ومعالجات الأحداث وقيم الخصائص)؛ 0: المفسّر الشجري.
+// الافتراضي يتبع RIN_ENGINE=vm. يؤثر على الجلسات التي تُنشأ بعد النداء.
+RIN_API void rin_indsin_set_engine_vm(int on);
+RIN_API int  rin_indsin_engine_is_vm(void);
+// إحصاءات الآلة لجلسة (instructions/calls/...). free بـ rin_free_string.
+RIN_API char* rin_indsin_session_vm_stats_json(void* session);
+
 RIN_API void rin_indsin_session_free(void* session);
 
 // ---------------------------------------------------------------------
