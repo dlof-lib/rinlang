@@ -1,0 +1,33 @@
+// Loops v4: skip while · tail N · cycle N
+each x in [1, 2, 3, 4, 1, 2] skip while x < 3 { print x; }
+print "--";
+each x in [5, 6, 7] skip while x < 0 { print x; }
+print "--";
+each x in [1, 2] skip while x < 9 { print x; } nobreak { print "nobreak"; }
+print "--";
+each x in [1, 2, 3, 4, 5] tail 2 { print x; }
+each x in [1, 2] tail 10 { print x; }
+each x in [1, 2, 3] tail 0 { print x; } nobreak { print "empty"; }
+each ch in "abcde" tail 2 { print ch; }
+let n = 2;
+each x in [1, 2, 3] tail n { print x; }
+print "--";
+each x in [1, 2] cycle 3 { print x; }
+each x, k in [7, 8] cycle 2 { print k + ":" + x; }
+each x in [1, 2] cycle 0 { print x; } nobreak { print "none"; }
+print "--";
+print [each x in [1, 2, 3, 4] skip while x < 3 yield x * 10];
+for (let x in [1, 2, 3, 4, 5]) skip while x < 4 { print x; }
+for x in [9, 8, 7, 1] skip while x > 5 take 2 { print x; }
+each x in [1, 2, 3, 4, 5, 6] where x % 2 == 0 tail 2 { print x; }
+each x in [3, 1, 2] sorted tail 2 { print x; }
+each x in [1, 2, 3, 4] skip while x < 3 { print i; }
+each x in [1, 2] cycle 2 reversed { print x; }
+print "--";
+let bad = -1;
+try { each x in [1] tail bad { print x; } } catch (e) { print "tail error"; }
+try { each x in [1] cycle bad { print x; } } catch (e) { print "cycle error"; }
+try { each x in [1] cycle 100000000 { print x; } } catch (e) { print "cycle limit"; }
+// أسماء عادية ما زالت صالحة
+let tail = 5; print tail;
+fun cycle(a) { return a * 2; } print cycle(3);
