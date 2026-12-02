@@ -7,6 +7,11 @@ set(RIN_LINUX_TERMINAL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../cli/linux/sr
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# RinSyn — المحرّك الرسمي لتلوين الكود/الرموز/الطيّ (نواة C++17 بلا اعتماد، في rinsyn/ بجذر المستودع).
+# يُترجَم داخل rinengine نفسه: المحرر الأصلي (editor/rin_editor_engine.cpp) يستعمله للتلوين، وجسر JNI
+# (rinsyn/bindings/android/jni/rinsyn_jni.cpp) يعرّض الصنف Kotlin: com.dlof.rinlang.RinSyn.
+set(RINSYN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../rinsyn")
+
 # Desktop QR backend. Android uses the Kotlin/ZXing bridge instead.
 if(NOT ANDROID)
     find_library(RIN_QRENCODE_LIB NAMES qrencode)
@@ -19,6 +24,12 @@ add_library(
         # Native Rin Code Editor — C++17 engine + JNI bridge; uses the real Rin Lexer for highlighting.
         editor/rin_editor_engine.cpp
         editor/rin_editor_jni.cpp
+        # RinSyn: نواة التلوين (rinsyn/) + جسر JNI الخاص بها
+        ${RINSYN_DIR}/src/rinsyn.cpp
+        ${RINSYN_DIR}/src/rinsyn_lexer.cpp
+        ${RINSYN_DIR}/src/rinsyn_semantic.cpp
+        ${RINSYN_DIR}/src/rinsyn_words.cpp
+        ${RINSYN_DIR}/bindings/android/jni/rinsyn_jni.cpp
         rin_lexer.cpp
         rin_parser.cpp
         rin_make.cpp
@@ -66,9 +77,6 @@ add_library(
         clc/clc_rin_opt.cpp
         clc/clc_zip_import.cpp
         clc/sha256.cpp
-        # bbr/: BBR (Betaforce Bytecode Rin) — ضغط شفّاف للبايتكود/الصور (header-only + جسر JNI لـ RinBBR.kt).
-        # يعمل في الخلفية بالتدريج وبأولوية منخفضة؛ انظر docs/BBR.md.
-        bbr/rin_bbr_jni.cpp
         # المحرر الأصلي هنا C++17 ومربوط عبر JNI، ويستخدم rin::Lexer الحقيقي من نفس مصدر اللغة
         # لتلوين Rin وإكمالها، بحيث لا توجد نسخة ثانية من قواعد اللغة داخل واجهة Android.
         # طرفية Linux (rin terminal) مُضمَّنة في المحرّر: نفس Session المستعملة في `rin terminal` على لينكس
@@ -175,7 +183,7 @@ if(NOT ANDROID)
 endif()
 
 target_compile_definitions(rinengine PRIVATE RIN_TERMINAL_EMBED=1)
-target_include_directories(rinengine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${RIN_LINUX_TERMINAL_DIR})
+target_include_directories(rinengine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${RIN_LINUX_TERMINAL_DIR} ${RINSYN_DIR}/include)
 
 find_library(log-lib log)
 # libz.so + zlib.h جزء أصيل من NDK sysroot على كل ABI (لا حاجة لتحميل/توريد أي مصدر خارجي) —
