@@ -99,6 +99,21 @@ std::string codeString(Code c);
 // اسم الكود المختصر بالإنجليزية (UndefinedVariable ...)، يُستخدم في JSON/LSP كـ source/name.
 std::string codeName(Code c);
 Severity defaultSeverity(Code c); // W-codes -> Warning افتراضياً، E-codes -> Error
+// عنوان بشري قصير للكود ("Undefined variable"، "Type mismatch"...) يظهر في ترويسة الرسالة الغنيّة
+// بجانب الكود نفسه، فيفهم القارئ نوع الخطأ قبل أن يقرأ الرسالة. مشتقّ من codeName بفصل الكلمات.
+std::string codeTitle(Code c);
+// "E0021" -> Code (يعيد false إن لم يوجد). يُستخدم لتحويل رسائل الأخطاء القديمة "[E0021] ..." إلى Diagnostic.
+bool codeFromString(const std::string& s, Code& out);
+// الفئة العامة للكود: "syntax" / "name" / "type" / "runtime" / "module" / "data" / "live" / "lint".
+// تُستخدم لاختيار أيقونة/لون الترويسة وللتجميع في الملخّص.
+std::string codeCategory(Code c);
+
+// موقع ثانوي مرتبط بالتشخيص الرئيسي ("عُرِّف أول مرة هنا"، "فُتحت هذه الكتلة هنا"...). يُعرض كمقطع
+// مصدر مصغَّر تحت المقطع الرئيسي، فيرى المستخدم السبب والنتيجة معاً دون أن يفتّش في الملف.
+struct RelatedSpan {
+    SourceLocation location;
+    std::string message;
+};
 
 // ------------------------------------------------------------------------
 // Diagnostic: التمثيل الموحّد لأي خطأ/تحذير عبر كل مراحل Rin.
@@ -116,6 +131,8 @@ struct Diagnostic {
     std::vector<std::string> hints;       // أسطر help: (قد تحوي أمثلة كود على أسطر متعددة)
     std::vector<std::string> suggestions; // "did you mean `x`?" / "possible matches"
     std::vector<std::string> causedBy;    // سلسلة Caused by: (الأقدم أولاً أو الأحدث أولاً حسب الاستدعاء)
+    std::optional<std::string> label;     // نص قصير يُكتب بجانب السهم مباشرةً ("لم يُعرَّف هنا")؛ إن غاب يُشتقّ من expected/found
+    std::vector<RelatedSpan> related;     // مواقع ثانوية ("defined here") تُعرض كمقاطع مصغَّرة
 
     Diagnostic() : code(Code::E0031_GenericError) {}
     Diagnostic(Code c, std::string msg, SourceLocation loc)
@@ -129,9 +146,20 @@ struct Diagnostic {
     Diagnostic& withNote(std::string n) { notes.push_back(std::move(n)); return *this; }
     Diagnostic& withSuggestion(std::string s) { suggestions.push_back(std::move(s)); return *this; }
     Diagnostic& withCause(std::string c) { causedBy.push_back(std::move(c)); return *this; }
+    Diagnostic& withLabel(std::string l) { label = std::move(l); return *this; }
+    Diagnostic& withRelated(SourceLocation loc, std::string msg) {
+        related.push_back({std::move(loc), std::move(msg)}); return *this;
+    }
     Diagnostic& asWarning() { severity = Severity::Warning; return *this; }
 
     bool isError() const { return severity == Severity::Error; }
 };
+
+
+// يحوّل خطأً قديماً بلا Diagnostic (رسالة نصية + سطر، وقد تبدأ بـ "[E0021] ") إلى Diagnostic كامل حتى
+// يظهر بنفس البطاقة الغنيّة. البادئة "[Exxxx] " تُستخرج كوداً وتُحذف من الرسالة؛ وبدونها يُستعمل
+// [fallback]. الموقع: (file, line, 1) وتُحسَّن دقته وقت العرض.
+Diagnostic fromLegacy(const std::string& message, int line, const std::string& file,
+                      Code fallback = Code::E0035_RuntimeError);
 
 } // namespace rin::diag
