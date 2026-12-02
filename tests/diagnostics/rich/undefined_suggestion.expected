@@ -1,0 +1,18 @@
+
+╭─ ✖ error[E0001] · Undefined variable
+│  undefined variable `cuont`
+│
+│  → undefined_suggestion.rin:2:7
+│
+│    1 ┃ let count = 10;
+│  ▸ 2 ┃ print cuont + 1;
+│      ┃       ━━━━━ not found in this scope
+│    3 ┃
+│
+│  ◆ reason         no variable named `cuont` exists in this scope
+│  ? did you mean   `count`
+│  ◇ common causes  · The name is misspelled (letters swapped or missing).
+│                   · The variable is declared later in the file, or in another block/function that has ended.
+│                   · You forgot `let` — assigning to a new name does not declare it.
+╰─ E0001  ·  name
+
