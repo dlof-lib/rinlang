@@ -376,6 +376,31 @@ void Interpreter::registerNativesExtra5() {
         return A5(std::move(out));
     };
 
+    // #tail(items, n) — آخر n عنصر (n أكبر من الطول ⇒ الكل)
+    natives["#tail"] = [](Args& a, int line) -> Value {
+        argc5("#tail", a, 2, 2, line);
+        auto items = loopItems("tail", a[0], line);
+        if (a[1].type != Value::Type::NUMBER || a[1].number < 0 || a[1].number != std::floor(a[1].number))
+            throw diagErr(diag::Code::E0035_RuntimeError, line, "`tail` needs a non-negative integer");
+        size_t n = (size_t)a[1].number;
+        if (n >= items.size()) return A5(std::move(items));
+        return A5(std::vector<Value>(items.end() - (std::ptrdiff_t)n, items.end()));
+    };
+    // #cycle(items, n) — المصدر مكرَّرًا n مرة (سقف أمان 50 مليون عنصر)
+    natives["#cycle"] = [](Args& a, int line) -> Value {
+        argc5("#cycle", a, 2, 2, line);
+        auto items = loopItems("cycle", a[0], line);
+        if (a[1].type != Value::Type::NUMBER || a[1].number < 0 || a[1].number != std::floor(a[1].number))
+            throw diagErr(diag::Code::E0035_RuntimeError, line, "`cycle` needs a non-negative integer");
+        double total = a[1].number * (double)items.size();
+        if (total > 50000000.0)
+            throw diagErr(diag::Code::E0035_RuntimeError, line, "`cycle` would create more than 50,000,000 items");
+        std::vector<Value> out;
+        out.reserve((size_t)total);
+        for (size_t r = 0; r < (size_t)a[1].number; ++r) out.insert(out.end(), items.begin(), items.end());
+        return A5(std::move(out));
+    };
+
     natives["#swap"] = [](Args& a, int line) -> Value {
         argc5("#swap", a, 2, 3, line);
         if (a.size() == 2) return A5({a[1], a[0]}); // #swap(a, b) -> [b, a]  (لتبديل متغيّرين فعلاً: `#swap a, b;`)
