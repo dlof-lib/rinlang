@@ -59,6 +59,7 @@
     <string name="wiz_free_empty">فارغ</string>
     <string name="wiz_free_greeting">ترحيبي</string>
     <string name="wiz_free_example">أمثلة</string>
+    <string name="wiz_free_library">مكتبة (Bytecode)</string>
     <string name="wiz_libs_search">ابحث في المكتبات</string>
     <string name="wiz_libs_web_note">مشاريع الويب لا تستخدم مكتبات Rin.</string>
     <string name="wiz_libs_recommended">موصى بها</string>
