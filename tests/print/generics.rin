@@ -1,0 +1,118 @@
+// الأنواع العامة Generics بلا <> : معاملات النوع تُعلَنها @container بنفس اسم الصنف/الدالة (docs/generics.md)
+
+// ---- 1) صنف عام: الحاوية Box تعلن T ----
+@container=Box
+    types T;
+.end/container
+
+class Box {
+    let value = nil;
+    fun init(v: T) { self.value = v; }
+    fun get(): T { return self.value; }
+    fun set(v: T) { self.value = v; }
+}
+let b = Box(5);                 // استدلال: T = Number
+print(b.get());
+b.set(7);
+print(b.get());
+try { b.set("x"); } catch (e) { print("خطأ 1:", e.message); }
+let sb = Box("hello");
+try { sb.set(42); } catch (e) { print("خطأ 2:", e.message); }
+
+// ---- 2) وسيطا نوع ----
+@container=Pair
+    types K, V;
+.end/container
+
+class Pair {
+    let first = nil;
+    let second = nil;
+    fun init(a: K, b: V) { self.first = a; self.second = b; }
+}
+let p = Pair("age", 30);
+print(p.first, p.second);
+
+// ---- 3) دالة عامة ----
+@container=same
+    types T;
+.end/container
+
+fun same(a: T, b: T): Bool { return a == b; }
+print(same(1, 1), same("a", "a"));
+try { same(1, "a"); } catch (e) { print("خطأ 3:", e.message); }
+
+// ---- 4) قيد: types T is Shape ----
+interface Shape { fun area(); }
+class Sq implements Shape { let s = 2; fun area() { return self.s * self.s; } }
+class Tri { let s = 3; }
+
+@container=biggest
+    types T is Shape;
+.end/container
+
+fun biggest(a: T, b: T): T { if (a.area() >= b.area()) { return a; } return b; }
+print(biggest(Sq(), Sq()).area());
+try { biggest(Tri(), Tri()); } catch (e) { print("خطأ 4:", e.message); }
+
+// ---- 5) نوع الحقل المعلَن يُفحص عند الإسناد ----
+@container=Slot
+    types T;
+.end/container
+
+class Slot {
+    let item: T = nil;
+    let count: Int = 0;
+    fun put(x) { self.item = x; }
+    fun setCount(n) { self.count = n; }
+}
+let s = Slot();
+s.put("a");
+try { s.put(1); } catch (e) { print("خطأ 5:", e.message); }
+try { s.setCount("x"); } catch (e) { print("خطأ 6:", e.message); }
+s.setCount(3);
+print(s.count);
+
+// ---- 6) وراثة من صنف عام ----
+class NamedBox extends Box {}
+let nb = NamedBox("n");
+try { nb.set(1); } catch (e) { print("خطأ 7:", e.message); }
+
+// ---- 7) الصنف جزء من الحاوية: كل class داخلها يرث types ----
+@container=Shelf
+    types T;
+    class Crate {
+        let item = nil;
+        fun init(v: T) { self.item = v; }
+        fun put(v: T) { self.item = v; }
+    }
+.end/container
+let cr = Crate("a");
+try { cr.put(1); } catch (e) { print("خطأ 8:", e.message); }
+
+// ---- 8) أنواع مركّبة بكلمات: Array of T / Map of K to V ----
+@container=first
+    types T;
+.end/container
+fun first(xs: Array of T): T { return xs[0]; }
+print(first([1, 2, 3]), first(["a", "b"]));
+try { first([1, "b"]); } catch (e) { print("خطأ 9:", e.message); }
+
+fun total(xs: Array of Int): Int { let s = 0; for (let x in xs) { s = s + x; } return s; }
+print(total([1, 2, 3]));
+try { total([1, 2.5]); } catch (e) { print("خطأ 10:", e.message); }
+
+fun countKeys(m: Map of String to Int): Int { return len(m); }
+print(countKeys({"a": 1}));
+try { countKeys({"a": "x"}); } catch (e) { print("خطأ 11:", e.message); }
+
+fun grid(g: Array of Array of Int): Int { return len(g); }
+print(grid([[1], [2, 3]]));
+try { grid([[1], ["z"]]); } catch (e) { print("خطأ 12:", e.message); }
+
+let names: Array of String = ["x", "y"];
+print(len(names));
+try { let bad: Array of String = ["x", 1]; } catch (e) { print("خطأ 13:", e.message); }
+
+// ---- 9) المقارنات العادية لا تتأثر ----
+let lo = 1; let hi = 5;
+print(lo < hi, hi > (lo));
