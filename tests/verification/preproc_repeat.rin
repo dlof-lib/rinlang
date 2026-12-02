@@ -1,0 +1,12 @@
+// RIN___repeat: توليد متكرّر (نطاق · قائمة · __INDEX__ · __CAT) مع حفظ أرقام الأسطر
+RIN___repeat i in 1..3
+    fun __CAT(sq, i)(x) { return x * i; }   // تعليق يُحذف من الجسم
+RIN___endrepeat
+RIN___repeat n in alpha, beta, gamma
+    print __STR(n), __INDEX__;
+RIN___endrep
+RIN___define COUNT 12
+RIN___repeat k in 10..COUNT
+    print k;
+RIN___endrepeat
+print __LINE__;
