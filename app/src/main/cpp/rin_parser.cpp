@@ -3204,7 +3204,7 @@ void Parser::rewriteParenForIn() {
     }
     if (rp + 1 >= tokens.size() || tokens[rp].type != TokenType::RPAREN || tokens[rp + 1].type != TokenType::IDENT) return;
     static const std::set<std::string> mods = {"where", "skip", "take", "until", "reversed", "sorted", "unique", "flat", "chain",
-                                               "by", "window", "every", "zip", "pairs", "from", "cross", "limit"};
+                                               "by", "window", "every", "zip", "pairs", "from", "cross", "limit", "tail", "cycle"};
     if (!mods.count(tokens[rp + 1].lexeme)) return;
     const TokenType nx = rp + 2 < tokens.size() ? tokens[rp + 2].type : TokenType::END_OF_FILE;
     if (nx == TokenType::EQUAL || nx == TokenType::DOT) return;           // عبارة جسم باسم كهذا، لا مُعدِّل
@@ -7450,6 +7450,13 @@ Parser::EachHdr Parser::parseEachHdr() {
         } else if (!isWhileKw && w == "chain" && !checkNext(TokenType::LPAREN) && !checkNext(TokenType::EQUAL)) {
             Token t = advance();
             h.iter = lCall("concat", {h.iter, expression()}, t.line);
+        } else if (!isWhileKw && w == "skip" && checkNext(TokenType::WHILE)) { // skip while C — يتجاوز العناصر الأولى ما دام C صحيحًا (dropwhile)
+            Token t = advance();
+            advance(); // 'while'
+            h.stages.push_back({6, expression(), t.line});
+        } else if (!isWhileKw && (w == "tail" || w == "cycle") && nextIsCountArg()) { // tail N: آخر N عنصر · cycle N: المصدر مكرَّرًا N مرة
+            Token t = advance();
+            h.iter = lCall(w == "tail" ? "#tail" : "#cycle", {h.iter, countArg(w)}, t.line);
         } else if (!isWhileKw && (w == "skip" || w == "take") && nextIsCountArg()) {
             Token t = advance();
             h.stages.push_back({w == "skip" ? 1 : 2, countArg(w), t.line});
@@ -7517,6 +7524,12 @@ StmtPtr Parser::buildEach(EachHdr& h, StmtPtr body, int line, ExprPtr lim) {
             pre.push_back(lLet(cntVar[i], std::make_shared<MapExpr>(), h.stages[i].line ? h.stages[i].line : line));
             continue;
         }
+        if (h.stages[i].kind == 6) { // skip while: علم «ما زلنا في مرحلة التجاوز»
+            const std::string id = std::to_string(loopSeq++);
+            cntVar[i] = "#sw" + id;
+            pre.push_back(lLet(cntVar[i], lBool(true, h.stages[i].line ? h.stages[i].line : line), h.stages[i].line ? h.stages[i].line : line));
+            continue;
+        }
         if (h.stages[i].kind != 1 && h.stages[i].kind != 2) continue;
         const std::string id = std::to_string(loopSeq++);
         nVar[i] = "#sn" + id; cntVar[i] = "#sc" + id;
@@ -7545,6 +7558,12 @@ StmtPtr Parser::buildEach(EachHdr& h, StmtPtr body, int line, ExprPtr lim) {
             inner = lBlock({lLet(nVar[i], key, ln),
                             lIf(lCall("has", {lVar(cntVar[i], ln), lVar(nVar[i], ln)}, ln), lBlock({lContinue(ln)}, ln), nullptr, ln),
                             lExpr(mark, ln), inner}, ln);
+            break; }
+        case 6: { // if (#sw and C) { } else { #sw = false; inner }
+            auto both = std::make_shared<LogicalExpr>();
+            both->left = lVar(cntVar[i], ln); both->op = TokenType::AND; both->right = sg.e; both->line = ln;
+            inner = lIf(both, lBlock({}, ln),
+                        lBlock({lExpr(lAssign(cntVar[i], lBool(false, ln), ln), ln), inner}, ln), ln);
             break; }
         case 3: inner = lBlock({lIf(sg.e, lBlock({lBreak(ln)}, ln), nullptr, ln), inner}, ln); break;
         default: inner = lBlock({lIf(lUnaryNot(sg.e, ln), lBlock({lBreak(ln)}, ln), nullptr, ln), inner}, ln); break;
