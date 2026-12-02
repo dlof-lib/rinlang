@@ -88,4 +88,9 @@
     <string name="language_picker_empty">Ningún idioma coincide con tu búsqueda</string>
     <string name="language_picker_count_format">%1$d países</string>
     <string name="language_search_clear">Borrar búsqueda</string>
+    <string name="settings_bbr_section_title">Ahorro de espacio (BBR)</string>
+    <string name="settings_bbr_auto">Comprimir bytecode en segundo plano</string>
+    <string name="settings_bbr_auto_hint">Comprime poco a poco los archivos .rbc/.rvm que no usas, con baja prioridad. Rin sigue pudiendo leerlos.</string>
+    <string name="settings_bbr_only_charging">Solo al cargar</string>
+    <string name="settings_bbr_only_charging_hint">Pausa la compresión cuando el dispositivo no está cargando.</string>
 </resources>
