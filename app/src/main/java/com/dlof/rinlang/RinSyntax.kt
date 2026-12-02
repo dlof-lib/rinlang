@@ -57,6 +57,16 @@ object HighlightKind {
     const val IX_STATE = 45      // خلية warp في أي موضع تُقرأ فيه
     const val IX_BRACE = 46      // { } و << >>
     const val IX_STRUCT = 47     // @view .end/view ووسوم التوجيه Define/Slot/If/Fun/Rin
+    // --- أنواع RinSyn (48..56) — تطابق rinedit::HighlightKind و rinsyn::Kind حرفياً (rinsyn/spec/rin.spec.json) ---
+    const val ESCAPE = 48        // رموز الهروب داخل النصوص: \n uXXXX
+    const val INTERP = 49        // حدّا التضمين في القوالب: ${ و }
+    const val FORMAT_SPEC = 50   // مواصفة تنسيق القالب: ${a:>8.2f}
+    const val EMBEDDED = 51      // محتوى كتل piano ولغات مضمَّنة
+    const val BUILTIN = 52       // دوال Rin المدمجة
+    const val DOC_COMMENT = 53   // تعليق توثيق
+    const val NAMESPACE = 54     // أسماء الوحدات/النطاقات المدمجة
+    const val VARIABLE = 55      // اسم المتغير عند التصريح به
+    const val MACRO = 56         // توجيهات المعالج المسبق RIN___ و ##
 }
 
 enum class SyntaxLanguage {
