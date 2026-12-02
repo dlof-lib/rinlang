@@ -187,6 +187,10 @@ class SettingsActivity : RinBaseActivity() {
             Row.Toggle(key.CLEAR_CONSOLE_ON_RUN, R.string.settings_clear_console_on_run, R.string.settings_clear_console_on_run_hint),
             Row.Toggle(key.AUTO_OPEN_OUTPUT, R.string.settings_auto_open_output, R.string.settings_auto_open_output_hint),
 
+            Row.Section(R.string.settings_bbr_section_title),
+            Row.Toggle(key.BBR_AUTO, R.string.settings_bbr_auto, R.string.settings_bbr_auto_hint),
+            Row.Toggle(key.BBR_ONLY_CHARGING, R.string.settings_bbr_only_charging, R.string.settings_bbr_only_charging_hint),
+
             Row.Section(R.string.settings_interface_section_title),
             Row.Choice(
                 R.string.settings_theme_section_title, null,
