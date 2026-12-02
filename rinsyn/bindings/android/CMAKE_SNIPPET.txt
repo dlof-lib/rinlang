@@ -1,0 +1,10 @@
+# أضِف إلى app/src/main/cpp/CMakeLists.txt داخل add_library(rinengine SHARED …):
+#     ${RINSYN_DIR}/src/rinsyn.cpp
+#     ${RINSYN_DIR}/src/rinsyn_lexer.cpp
+#     ${RINSYN_DIR}/src/rinsyn_semantic.cpp
+#     ${RINSYN_DIR}/src/rinsyn_words.cpp
+#     ${RINSYN_DIR}/bindings/android/jni/rinsyn_jni.cpp
+# وقبلها:
+set(RINSYN_DIR ${CMAKE_CURRENT_SOURCE_DIR}/rinsyn)         # انسخ مجلد rinsyn إلى app/src/main/cpp/rinsyn
+target_include_directories(rinengine PRIVATE ${RINSYN_DIR}/include ${RINSYN_DIR}/src ${RINSYN_DIR}/src/vendor)
+# C++17 مطلوب (مفعّل أصلاً في المشروع). لا تبعيات خارجية.
