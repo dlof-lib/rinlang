@@ -138,4 +138,90 @@ Severity defaultSeverity(Code c) {
     return codeString(c)[0] == 'W' ? Severity::Warning : Severity::Error;
 }
 
+// ---- عنوان بشري + فئة لكل كود ---------------------------------------------------------------------
+std::string codeTitle(Code c) {
+    // استثناءات حيث الفصل الآلي لحدود الكلمات لا يعطي صياغة سليمة.
+    switch (c) {
+        case Code::E0036_IOFailure:             return "I/O failure";
+        case Code::E0042_InvalidSql:            return "Invalid SQL";
+        case Code::E0039_InternalCompilerError: return "Internal compiler error";
+        case Code::E0010_ParserError:           return "Syntax error";
+        case Code::E0011_UnexpectedToken:       return "Unexpected token";
+        case Code::E0012_MissingToken:          return "Missing token";
+        default: break;
+    }
+    const std::string name = codeName(c);
+    std::string out;
+    for (size_t i = 0; i < name.size(); ++i) {
+        char ch = name[i];
+        if (i > 0 && ch >= 'A' && ch <= 'Z') out += ' ';
+        // الكلمة الأولى بحرف كبير، والبقية صغيرة ("Undefined variable").
+        out += (i > 0 && ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch - 'A' + 'a') : ch;
+    }
+    return out;
+}
+
+std::string codeCategory(Code c) {
+    switch (c) {
+        case Code::E0010_ParserError: case Code::E0011_UnexpectedToken:
+        case Code::E0012_MissingToken: case Code::E0013_InvalidExpression:
+            return "syntax";
+        case Code::E0001_UndefinedVariable: case Code::E0002_DuplicateVariable:
+        case Code::E0003_InvalidAssignment: case Code::E0006_UnknownFunction:
+        case Code::E0015_UnknownContainer: case Code::E0016_InvalidProperty:
+        case Code::E0017_UndefinedProperty:
+            return "name";
+        case Code::E0004_InvalidType: case Code::E0005_TypeMismatch:
+        case Code::E0007_InvalidArguments: case Code::E0008_InvalidReturn:
+        case Code::E0009_MissingReturn: case Code::E0032_InvalidGenericArgument:
+            return "type";
+        case Code::E0014_InvalidContainer: case Code::E0018_InvalidSchema:
+        case Code::E0019_SchemaViolation: case Code::E0020_InvalidDocument:
+        case Code::E0021_InvalidIndex: case Code::E0022_InvalidRelation:
+        case Code::E0023_TransactionError: case Code::E0024_MigrationError:
+        case Code::E0025_CacheError: case Code::E0042_InvalidSql:
+            return "data";
+        case Code::E0028_ImportError: case Code::E0029_ModuleNotFound:
+        case Code::E0030_CircularDependency: case Code::E0038_PackageError:
+        case Code::E0041_MissingDependency:
+            return "module";
+        case Code::E0043_FrozenVariable: case Code::E0044_RangeViolation:
+        case Code::E0045_DerivedReadOnly: case Code::E0046_LiveMisuse:
+        case Code::E0047_BellLoop: case Code::E0048_LetElseFallthrough:
+        case Code::E0049_AcceptRejected: case Code::E0050_BaseMisuse:
+        case Code::E0051_ContractViolated:
+            return "live";
+        default: break;
+    }
+    return codeString(c)[0] == 'W' ? "lint" : "runtime";
+}
+
+bool codeFromString(const std::string& s, Code& out) {
+    if (s.size() != 5 || (s[0] != 'E' && s[0] != 'W')) return false;
+    // التعداد متتابع: E0001... ثم W0001...؛ نمسح كله مرة واحدة (59 عنصراً) — نادر الاستدعاء.
+    for (int i = static_cast<int>(Code::E0001_UndefinedVariable); i <= static_cast<int>(Code::W0008_SuspiciousComparison); ++i) {
+        Code c = static_cast<Code>(i);
+        if (codeString(c) == s) { out = c; return true; }
+    }
+    return false;
+}
+
+Diagnostic fromLegacy(const std::string& message, int line, const std::string& file, Code fallback) {
+    Code code = fallback;
+    std::string msg = message;
+    if (msg.size() > 8 && msg[0] == '[') {
+        size_t close = msg.find(']');
+        if (close == 6) {
+            Code parsed;
+            if (codeFromString(msg.substr(1, 5), parsed)) {
+                code = parsed;
+                size_t start = close + 1;
+                while (start < msg.size() && msg[start] == ' ') ++start;
+                msg = msg.substr(start);
+            }
+        }
+    }
+    return Diagnostic(code, msg, SourceLocation::point(file, line, 1));
+}
+
 } // namespace rin::diag
