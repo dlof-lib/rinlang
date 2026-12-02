@@ -1,0 +1,128 @@
+/* rinsyn.css — ثيم افتراضي لمخرجات toHtml (داكن افتراضياً، فاتح عند prefers-color-scheme: light أو [data-theme=light]) */
+.rinsyn{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;line-height:1.5;padding:12px 14px;border-radius:8px;overflow:auto;background:#1e1e1e;color:#d4d4d4;direction:ltr;text-align:left}
+.rinsyn .rs-keyword{color:#c586c0}
+.rinsyn .rs-string{color:#ce9178}
+.rinsyn .rs-number{color:#b5cea8}
+.rinsyn .rs-operator{color:#d4d4d4}
+.rinsyn .rs-at{color:#4ec9b0}
+.rinsyn .rs-error{color:#f44747}
+.rinsyn .rs-call{color:#dcdcaa}
+.rinsyn .rs-comment{color:#6a9955}
+.rinsyn .rs-type{color:#4ec9b0}
+.rinsyn .rs-preprocessor{color:#9cdcfe}
+.rinsyn .rs-constant{color:#569cd6}
+.rinsyn .rs-function-def{color:#dcdcaa}
+.rinsyn .rs-control{color:#c586c0}
+.rinsyn .rs-modifier{color:#569cd6}
+.rinsyn .rs-label{color:#c8c8c8}
+.rinsyn .rs-class{color:#4ec9b0}
+.rinsyn .rs-property{color:#9cdcfe}
+.rinsyn .rs-template{color:#dcdcaa}
+.rinsyn .rs-template-kw{color:#c586c0}
+.rinsyn .rs-parameter{color:#9cdcfe}
+.rinsyn .rs-compare{color:#569cd6}
+.rinsyn .rs-flow{color:#c586c0}
+.rinsyn .rs-bracket0{color:#ffd700}
+.rinsyn .rs-bracket1{color:#da70d6}
+.rinsyn .rs-bracket2{color:#179fff}
+.rinsyn .rs-escape{color:#d7ba7d}
+.rinsyn .rs-interp{color:#569cd6}
+.rinsyn .rs-format-spec{color:#b5cea8}
+.rinsyn .rs-embedded{color:#9cdcfe}
+.rinsyn .rs-builtin{color:#4fc1ff}
+.rinsyn .rs-doc-comment{color:#608b4e}
+.rinsyn .rs-namespace{color:#4ec9b0}
+.rinsyn .rs-variable{color:#9cdcfe}
+.rinsyn .rs-macro{color:#bd63c5}
+.rinsyn .rs-ix-tag{color:#569cd6}
+.rinsyn .rs-ix-tag-custom{color:#4ec9b0}
+.rinsyn .rs-ix-attr{color:#9cdcfe}
+.rinsyn .rs-ix-id{color:#dcdcaa}
+.rinsyn .rs-ix-event{color:#c586c0}
+.rinsyn .rs-ix-color{color:#ce9178}
+.rinsyn .rs-ix-length{color:#b5cea8}
+.rinsyn .rs-comment,.rinsyn .rs-doc-comment{font-style:italic}.rinsyn .rs-error{text-decoration:underline wavy}
+@media (prefers-color-scheme: light){:root:not([data-theme=dark]) .rinsyn{background:#fff;color:#000}
+:root:not([data-theme=dark]) .rinsyn .rs-keyword{color:#af00db}
+:root:not([data-theme=dark]) .rinsyn .rs-string{color:#a31515}
+:root:not([data-theme=dark]) .rinsyn .rs-number{color:#098658}
+:root:not([data-theme=dark]) .rinsyn .rs-operator{color:#000000}
+:root:not([data-theme=dark]) .rinsyn .rs-at{color:#267f99}
+:root:not([data-theme=dark]) .rinsyn .rs-error{color:#e51400}
+:root:not([data-theme=dark]) .rinsyn .rs-call{color:#795e26}
+:root:not([data-theme=dark]) .rinsyn .rs-comment{color:#008000}
+:root:not([data-theme=dark]) .rinsyn .rs-type{color:#267f99}
+:root:not([data-theme=dark]) .rinsyn .rs-preprocessor{color:#0070c1}
+:root:not([data-theme=dark]) .rinsyn .rs-constant{color:#0000ff}
+:root:not([data-theme=dark]) .rinsyn .rs-function-def{color:#795e26}
+:root:not([data-theme=dark]) .rinsyn .rs-control{color:#af00db}
+:root:not([data-theme=dark]) .rinsyn .rs-modifier{color:#0000ff}
+:root:not([data-theme=dark]) .rinsyn .rs-label{color:#444}
+:root:not([data-theme=dark]) .rinsyn .rs-class{color:#267f99}
+:root:not([data-theme=dark]) .rinsyn .rs-property{color:#001080}
+:root:not([data-theme=dark]) .rinsyn .rs-template{color:#795e26}
+:root:not([data-theme=dark]) .rinsyn .rs-template-kw{color:#af00db}
+:root:not([data-theme=dark]) .rinsyn .rs-parameter{color:#001080}
+:root:not([data-theme=dark]) .rinsyn .rs-compare{color:#0000ff}
+:root:not([data-theme=dark]) .rinsyn .rs-flow{color:#af00db}
+:root:not([data-theme=dark]) .rinsyn .rs-bracket0{color:#b8860b}
+:root:not([data-theme=dark]) .rinsyn .rs-bracket1{color:#a020a0}
+:root:not([data-theme=dark]) .rinsyn .rs-bracket2{color:#0070c1}
+:root:not([data-theme=dark]) .rinsyn .rs-escape{color:#ee0000}
+:root:not([data-theme=dark]) .rinsyn .rs-interp{color:#0000ff}
+:root:not([data-theme=dark]) .rinsyn .rs-format-spec{color:#098658}
+:root:not([data-theme=dark]) .rinsyn .rs-embedded{color:#0070c1}
+:root:not([data-theme=dark]) .rinsyn .rs-builtin{color:#267f99}
+:root:not([data-theme=dark]) .rinsyn .rs-doc-comment{color:#008000}
+:root:not([data-theme=dark]) .rinsyn .rs-namespace{color:#267f99}
+:root:not([data-theme=dark]) .rinsyn .rs-variable{color:#001080}
+:root:not([data-theme=dark]) .rinsyn .rs-macro{color:#7b3b8b}
+:root:not([data-theme=dark]) .rinsyn .rs-ix-tag{color:#800000}
+:root:not([data-theme=dark]) .rinsyn .rs-ix-tag-custom{color:#267f99}
+:root:not([data-theme=dark]) .rinsyn .rs-ix-attr{color:#e50000}
+:root:not([data-theme=dark]) .rinsyn .rs-ix-id{color:#795e26}
+:root:not([data-theme=dark]) .rinsyn .rs-ix-event{color:#af00db}
+:root:not([data-theme=dark]) .rinsyn .rs-ix-color{color:#a31515}
+:root:not([data-theme=dark]) .rinsyn .rs-ix-length{color:#098658}}
+:root[data-theme=light] .rinsyn{background:#fff;color:#000}
+:root[data-theme=light] .rinsyn .rs-keyword{color:#af00db}
+:root[data-theme=light] .rinsyn .rs-string{color:#a31515}
+:root[data-theme=light] .rinsyn .rs-number{color:#098658}
+:root[data-theme=light] .rinsyn .rs-operator{color:#000000}
+:root[data-theme=light] .rinsyn .rs-at{color:#267f99}
+:root[data-theme=light] .rinsyn .rs-error{color:#e51400}
+:root[data-theme=light] .rinsyn .rs-call{color:#795e26}
+:root[data-theme=light] .rinsyn .rs-comment{color:#008000}
+:root[data-theme=light] .rinsyn .rs-type{color:#267f99}
+:root[data-theme=light] .rinsyn .rs-preprocessor{color:#0070c1}
+:root[data-theme=light] .rinsyn .rs-constant{color:#0000ff}
+:root[data-theme=light] .rinsyn .rs-function-def{color:#795e26}
+:root[data-theme=light] .rinsyn .rs-control{color:#af00db}
+:root[data-theme=light] .rinsyn .rs-modifier{color:#0000ff}
+:root[data-theme=light] .rinsyn .rs-label{color:#444}
+:root[data-theme=light] .rinsyn .rs-class{color:#267f99}
+:root[data-theme=light] .rinsyn .rs-property{color:#001080}
+:root[data-theme=light] .rinsyn .rs-template{color:#795e26}
+:root[data-theme=light] .rinsyn .rs-template-kw{color:#af00db}
+:root[data-theme=light] .rinsyn .rs-parameter{color:#001080}
+:root[data-theme=light] .rinsyn .rs-compare{color:#0000ff}
+:root[data-theme=light] .rinsyn .rs-flow{color:#af00db}
+:root[data-theme=light] .rinsyn .rs-bracket0{color:#b8860b}
+:root[data-theme=light] .rinsyn .rs-bracket1{color:#a020a0}
+:root[data-theme=light] .rinsyn .rs-bracket2{color:#0070c1}
+:root[data-theme=light] .rinsyn .rs-escape{color:#ee0000}
+:root[data-theme=light] .rinsyn .rs-interp{color:#0000ff}
+:root[data-theme=light] .rinsyn .rs-format-spec{color:#098658}
+:root[data-theme=light] .rinsyn .rs-embedded{color:#0070c1}
+:root[data-theme=light] .rinsyn .rs-builtin{color:#267f99}
+:root[data-theme=light] .rinsyn .rs-doc-comment{color:#008000}
+:root[data-theme=light] .rinsyn .rs-namespace{color:#267f99}
+:root[data-theme=light] .rinsyn .rs-variable{color:#001080}
+:root[data-theme=light] .rinsyn .rs-macro{color:#7b3b8b}
+:root[data-theme=light] .rinsyn .rs-ix-tag{color:#800000}
+:root[data-theme=light] .rinsyn .rs-ix-tag-custom{color:#267f99}
+:root[data-theme=light] .rinsyn .rs-ix-attr{color:#e50000}
+:root[data-theme=light] .rinsyn .rs-ix-id{color:#795e26}
+:root[data-theme=light] .rinsyn .rs-ix-event{color:#af00db}
+:root[data-theme=light] .rinsyn .rs-ix-color{color:#a31515}
+:root[data-theme=light] .rinsyn .rs-ix-length{color:#098658}
