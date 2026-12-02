@@ -367,7 +367,8 @@ class NewProjectActivity : RinBaseActivity() {
                 page.addView(chipRow(listOf(
                     getString(R.string.wiz_free_empty) to "empty",
                     getString(R.string.wiz_free_greeting) to "greeting",
-                    getString(R.string.wiz_free_example) to "example"
+                    getString(R.string.wiz_free_example) to "example",
+                    getString(R.string.wiz_free_library) to "library"
                 ), freeTemplate) { freeTemplate = it ?: "greeting"; render() })
             }
             else -> {}
