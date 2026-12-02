@@ -1,0 +1,18 @@
+1
+
+╭─ ✖ error[E0035] · Runtime error
+│  unhandled exception: boom
+│
+│  → uncaught_throw.rin:2:1
+│
+│    1 ┃ print 1;
+│  ▸ 2 ┃ throw "boom";
+│      ┃ ━━━━━━━━━━━━━ thrown here
+│    3 ┃
+│
+│  ◇ common causes  · A native function rejected its input.
+│                   · An uncaught `throw`.
+│                   · An unexpected state (see reason).
+│  ✦ help           wrap the call in try { ... } catch (e) { ... } to handle it
+╰─ E0035  ·  runtime
+
