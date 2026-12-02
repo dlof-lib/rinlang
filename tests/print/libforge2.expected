@@ -1,0 +1,7 @@
+📥 @import: تم استيراد "lib/rinbc.og.rin" (من القرص)
+📥 @import: تم استيراد "lib/libforge.og.rin" (من القرص)
+diff12={"added":["c"],"removed":[],"changed":[]} bump=minor
+diff13={"added":["c"],"removed":["b","s"],"changed":[{"name":"a","from":1,"to":2}]} bump=major
+same bump=patch
+bench result=45/4950 scales=true deterministic=true
+wrap7=28 wrap8=36
