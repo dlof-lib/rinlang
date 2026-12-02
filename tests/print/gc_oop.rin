@@ -1,0 +1,47 @@
+@import "lib/gc_oop.rin";
+
+let heap = Heap({"threshold": 200});
+print "mode0=" + heap.mode();
+
+// نطاق + تهريب النتيجة
+let node = heap.scope(fun(hp) {
+    let a = hp.alloc("node", 2, 16, "a");
+    let b = hp.alloc("node", 2, 16, "b");
+    a.set(0, b);
+    hp.alloc("junk", 0, 16, nil);
+    return a;
+});
+heap.root("main", node);
+heap.collect();
+print "kept: " + node.data() + "->" + node.get(0).data() + " live=" + str(heap.count());
+
+// استثناء داخل نطاق: يُغلق النطاق ويُعاد الرمي
+let caught = "";
+try { heap.scope(fun(hp) { hp.alloc("x", 0, 8, nil); throw "boom"; }); }
+catch (e) { caught = str(e["message"]); }
+print "caught=" + caught + " verify=" + str(len(heap.verify()));
+
+// ضعيف + مُنهٍ
+let tmp = heap.scope(fun(hp) { let t = hp.alloc("tmp", 0, 8, "t"); t.onFinalize(true); return t; });
+let w = tmp.weak();
+print "weak-before=" + str(w.get() != nil);
+tmp = nil;
+heap.collect();
+print "weak-after=" + str(w.get() == nil) + " finalized=" + str(len(heap.finalized()));
+
+// ephemeron
+let k = heap.alloc("k", 0, 8, nil); heap.root("k", k);
+let v = heap.alloc("v", 1, 8, nil);
+v.set(0, k);
+let e = heap.ephemeron(k, v); heap.root("e", e);
+heap.collect();
+print "eph-alive=" + str(v.alive());
+heap.unroot("k");
+heap.collect();
+print "eph-dead=" + str(!v.alive());
+
+// حمل كبير: النمط يُختار تلقائيًا ولا يفسد الكومة
+let i = 0;
+while (i < 600) { heap.alloc("t", 0, 8, i); i = i + 1; }
+print "after-load verify=" + str(len(heap.verify())) + " errors=" + str(heap.errors());
+print "fuzz bad=" + str(Heap.fuzz("generational", 200, 3)["bad"]);
