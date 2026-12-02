@@ -172,6 +172,7 @@ struct SetData {
 struct InstanceData {
     std::string className;
     bool isStruct = false;
+    std::vector<std::string> typeArgs; // Generics: وسائط النوع الفعلية لهذا الكائن (Box<Int> -> {"Int"}); فارغة/عنصر فارغ = غير مقيَّد
     std::unordered_map<std::string, Value> fields;
     std::vector<std::string> fieldOrder; // ترتيب أول ظهور لكل حقل (لأجل toDisplayString مرتّبة)
     bool frozen = false; // Rin 1.0: oop.freeze(obj) — يمنع أي كتابة لاحقة على الحقول
@@ -200,6 +201,9 @@ std::string display(const SetData& s);                       // "Set{1, 2, 3}"
 struct ClassDef {
     std::string name;
     std::string superclass; // فارغ = بلا وراثة
+    std::vector<TypeParam> typeParams;       // Generics
+    std::unordered_map<std::string, std::string> fieldTypes; // أنواع الحقول المعلنة (let x: T)
+    std::vector<std::string> superTypeArgs;  // Generics: extends Base<Int>
     bool isStruct = false;
     std::vector<std::pair<std::string, ExprPtr>> fieldDefs; // (اسم الحقل، عبارة القيمة الافتراضية أو nullptr)
     std::unordered_map<std::string, std::shared_ptr<FunctionStmt>> methods; // تتضمن "init" إن عُرِّفت
@@ -1825,6 +1829,27 @@ private:
     // findMethod)، يُرمى خطأ واضح فوراً بدل الاستمرار بقيمة خاطئة النوع بصمت. انظر التنفيذ في
     // rin_interpreter.cpp لقائمة الأنواع البدائية المدعومة بالضبط.
     void checkDeclaredType(const Value& v, const std::string& typeName, const std::string& context, int line) const;
+
+    // ---- Generics (docs/generics.md): type-erasure + فحص وقت التشغيل مع استدلال ----
+    // GenericCtx = ربط متغيّرات النوع (T -> "Int") للنداء الجاري. "" = لم يُربط بعد (يتصرّف كـ Any).
+    struct GenericCtx {
+        std::unordered_map<std::string, std::string> bind;
+        std::unordered_set<std::string> vars;
+    };
+    mutable const GenericCtx* genCtx_ = nullptr;                 // سياق النداء الجاري (يضبطه callFunction)
+    mutable std::unordered_set<std::string> typeVarNames_;       // كل أسماء متغيّرات النوع المُعلنة (تُقبل أسماءً صالحة)
+    bool fieldTypesExist_ = false;                               // يوجد حقل مُعلَن النوع => writeMember يفحصه
+    std::vector<std::string> pendingTypeArgs_;                   // وسائط نوع صريحة للنداء التالي (Box<Int>(..))
+    static void splitType(const std::string& t, std::string& head, std::vector<std::string>& args, bool& nullable);
+    std::string inferTypeName(const Value& v) const;
+    bool typeOk(const Value& v, const std::string& type, const GenericCtx* ctx, int depth, std::string* why) const;
+    void validateTypeNames(const std::string& type, const GenericCtx* ctx, int line) const;
+    bool typeSatisfies(const std::string& actual, const std::string& required, int depth = 0) const;
+    std::string genericRoot(const std::string& cls) const;   // أقرب صنف عام (هو أو سلفه) — إليه تُنسب instance.typeArgs
+    bool classChainHas(const std::string& cls, const std::string& target, int depth = 0) const;
+    void unifyType(const std::string& type, const Value& v, GenericCtx& ctx, int depth = 0) const;
+    void buildClassBindings(const InstanceData& inst, const std::string& owner, GenericCtx& ctx) const;
+    std::string resolveTypeVars(const std::string& type, const GenericCtx* ctx, int depth = 0) const;
 
     // ---- RMF (Rin Math Fabric) Phase 1 §33/§41 — Operator Overloading ----
     // الأساس اللي كل نوع رياضي إضافي (Vector/Matrix/Complex/Fraction/Unit...) يُبنى فوقه: أي صنف
