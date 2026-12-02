@@ -995,6 +995,14 @@ class MainActivity : RinBaseActivity() {
         super.onStop()
         // لا معنى لمؤقتات الساعة/التأثيرات والمحرر خارج الشاشة؛ الجلسة نفسها تبقى حيّة.
         livePanel.release()
+        // BBR: والتطبيق خارج الشاشة نضغط البايتكود غير المستخدم تدريجياً وبأولوية دنيا (يحترم البطارية والحرارة).
+        RinBBR.scheduleGentle(this)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // عاد المستخدم: أوقف أي ضغط جارٍ فوراً كي لا يزاحم الواجهة.
+        RinBBR.pause()
     }
 
     override fun onPause() {
