@@ -17,6 +17,7 @@
 #include "rin_lexer.h"
 #include "rin_parser.h"
 #include "rin_interpreter.h"
+#include "rin_studio_core.h" // المعالج المسبق RinPP: جذر المشروع لـ RIN___include
 #include "rin_artifact.h"
 #include "rin_http.h"
 #include "rin_media.h" // rin::media::setBridge (make.video/audio/image/ocr على أندرويد)
@@ -38,15 +39,17 @@ Java_com_dlof_rinlang_RinEngine_runSourceNative(JNIEnv* env, jobject /* this */,
 
     std::string result;
     try {
+        rin_studio::beginRun(baseDir); // المعالج المسبق: RIN___include يُحلّ من جذر المشروع
         rin::Lexer lexer(source);
         auto tokens = lexer.scanTokens();
         rin::Parser parser(tokens);
         auto statements = parser.parse();
+        const std::string cnotes = rin_studio::containerNotices(statements); // معالج الحاويات (استشاري)
         rin::Interpreter interpreter;
         if (!baseDir.empty()) {
             interpreter.setBasePath(baseDir);
         }
-        result = interpreter.run(statements);
+        result = cnotes + interpreter.run(statements);
         if (result.empty()) {
             result = "(no output)";
         }
@@ -127,10 +130,13 @@ StructuredRunOutcome runStructuredCore(const std::string& source, const std::str
                                         rin::Interpreter::InputProvider inputProvider = nullptr) {
     StructuredRunOutcome r;
     try {
+        rin_studio::beginRun(baseDir); // المعالج المسبق: RIN___include يُحلّ من جذر المشروع
         rin::Lexer lexer(source);
         auto tokens = lexer.scanTokens();
         rin::Parser parser(tokens);
         auto statements = parser.parse();
+        const std::string cnotes = rin_studio::containerNotices(statements); // معالج الحاويات (استشاري)
+        if (!cnotes.empty() && sink) sink(cnotes);
         rin::Interpreter interpreter;
         if (!baseDir.empty()) {
             interpreter.setBasePath(baseDir);
@@ -141,7 +147,7 @@ StructuredRunOutcome runStructuredCore(const std::string& source, const std::str
         if (inputProvider) {
             interpreter.setInputProvider(std::move(inputProvider));
         }
-        r.output = interpreter.run(statements);
+        r.output = cnotes + interpreter.run(statements);
         if (interpreter.hadError()) {
             r.status = "ERROR";
             if (interpreter.lastDiagnostic()) {
