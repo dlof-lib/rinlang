@@ -1,0 +1,8 @@
+tap 60 100
+longpress 60 100
+hover 60 100 1
+hover 60 100 0
+tick 3
+resize 300 600
+outline
+quit
