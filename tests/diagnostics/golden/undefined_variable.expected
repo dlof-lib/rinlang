@@ -6,13 +6,8 @@ error[E0001]: undefined variable `y`
    | ^
 
 reason:
-  no variable named `y` exists in this scope
-
-possible matches:
-  `E`
-  `x`
-  `PI`
+  no variable named `y` exists in this scope; the implicit loop previous value `y` exists only inside a loop body that reads it
 
 help:
-  did you mean `E`?
+  `y` is the previous item inside `each`; outside a loop declare it: `let y = ...;`
 
