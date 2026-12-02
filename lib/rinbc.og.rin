@@ -1,0 +1,1134 @@
+// rinbc — مترجم Bytecode + مدقّق + آلة تنفيذ لنواة Rin، مكتوبة كلها بلغة Rin.
+// التوثيق: docs/libforge.md · الاختبار: tests/print/rinbc.rin
+//
+//   @import "lib/rinbc.og.rin";
+//   let m = bc_compile("fun fib(n) { if (n < 2) { return n; } return fib(n-1) + fib(n-2); }", nil);
+//   let inst = bc_load(m);
+//   print bc_call(inst, "fib", [10]);          // 55
+//   let bytes = bc_encode(m);                   // "RBL1\n<sha256>\n{json}" — قابل للحفظ والنقل
+//   print bc_disasm(bc_decode(bytes));
+//
+// النواة المدعومة (ما عداها يُعلَّم «unsupported» بتشخيص صريح، ولا يسقط البناء كله):
+//   دوال `fun` عليا · `let` عليا (متغيّرات عامة) · let/تعيين/`a[i]=`/`+= -= *= /=` · if/else if/else ·
+//   while · `for x in مصفوفة` · break/continue/return · أرقام/نصوص/true/false/nil · مصفوفات وخرائط حرفية ·
+//   + - * / % == != < <= > >= and or ! والسالب · استدعاء دوال المكتبة والدوال المدمجة المسموحة.
+// الدلالات (الصدق/الكذب، + على النصوص، الأخطاء) هي دلالات Rin نفسها لأن الآلة تنفّذ العوامل بعوامل المضيف.
+// غير المدعوم: الإغلاقات والدوال المتداخلة، `a.b`، try/catch، الحاويات، الأصناف، استدعاء متغيّر.
+
+// ───────────────────────── المعجم (Lexer) ─────────────────────────
+fun bc__fail(tok, msg) { throw {"bcerr": true, "message": msg, "line": tok["ln"]}; }
+fun bc__failLn(ln, msg) { throw {"bcerr": true, "message": msg, "line": ln}; }
+
+fun bc__isKw(s) {
+    return s == "fun" or s == "let" or s == "if" or s == "else" or s == "while" or s == "for" or s == "in"
+        or s == "return" or s == "break" or s == "continue" or s == "and" or s == "or"
+        or s == "true" or s == "false" or s == "nil";
+}
+
+// يُرجع مصفوفة رموز {t: num|str|id|kw|op|eof, v, ln}. يرمي bcerr عند نص غير مغلق.
+fun bc__lex(src) {
+    let toks = [];
+    let lines = split(src, "\n");
+    let ids = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_";
+    let digs = "0123456789";
+    let inBlock = false;
+    let li = 0;
+    while (li < len(lines)) {
+        let line = lines[li];
+        let ln = li + 1;
+        let n = len(line);
+        let i = 0;
+        while (i < n) {
+            let c = substr(line, i, 1);
+            let c2 = substr(line, i, 2);
+            if (inBlock) {
+                if (c2 == "*/") { inBlock = false; i = i + 2; } else { i = i + 1; }
+            } else if (c == " " or c == "\t" or c == "\r") {
+                i = i + 1;
+            } else if (c2 == "//") {
+                i = n;
+            } else if (c2 == "/*") {
+                inBlock = true; i = i + 2;
+            } else if (c == "\"") {
+                let out = "";
+                let j = i + 1;
+                let closed = false;
+                while (j < n and !closed) {
+                    let tail = substr(line, j);
+                    let kq = indexOf(tail, "\"");
+                    let kb = indexOf(tail, "\\");
+                    if (kq == -1) { bc__failLn(ln, "نص غير مغلق"); }
+                    if (kb != -1 and kb < kq) {
+                        out = out + substr(tail, 0, kb);
+                        let e = substr(tail, kb + 1, 1);
+                        if (e == "n") { out = out + "\n"; }
+                        else if (e == "t") { out = out + "\t"; }
+                        else if (e == "r") { out = out + "\r"; }
+                        else if (e == "\\") { out = out + "\\"; }
+                        else if (e == "\"") { out = out + "\""; }
+                        else { bc__failLn(ln, "تسلسل هروب غير مدعوم: \\" + e); }
+                        j = j + kb + 2;
+                    } else {
+                        out = out + substr(tail, 0, kq);
+                        j = j + kq + 1;
+                        closed = true;
+                    }
+                }
+                if (!closed) { bc__failLn(ln, "نص غير مغلق"); }
+                push(toks, {"t": "str", "v": out, "ln": ln});
+                i = j;
+            } else if (indexOf(digs, c) != -1) {
+                let j = i + 1;
+                while (j < n and indexOf(digs, substr(line, j, 1)) != -1) { j = j + 1; }
+                if (substr(line, j, 1) == "." and indexOf(digs, substr(line, j + 1, 1)) != -1 and substr(line, j + 1, 1) != "") {
+                    j = j + 1;
+                    while (j < n and indexOf(digs, substr(line, j, 1)) != -1) { j = j + 1; }
+                }
+                // لاحقة حرفية (5s, 2h, 1e3…) ليست نواة: نرفضها بوضوح
+                if (j < n and indexOf(ids, substr(line, j, 1)) != -1) { bc__failLn(ln, "حرفية رقمية بلاحقة غير مدعومة"); }
+                push(toks, {"t": "num", "v": toNumber(substr(line, i, j - i)), "ln": ln});
+                i = j;
+            } else if (indexOf(ids, c) != -1) {
+                let j = i + 1;
+                while (j < n and (indexOf(ids, substr(line, j, 1)) != -1 or indexOf(digs, substr(line, j, 1)) != -1)) { j = j + 1; }
+                let w = substr(line, i, j - i);
+                if (bc__isKw(w)) { push(toks, {"t": "kw", "v": w, "ln": ln}); }
+                else { push(toks, {"t": "id", "v": w, "ln": ln}); }
+                i = j;
+            } else if (c2 == "==" or c2 == "!=" or c2 == "<=" or c2 == ">=" or c2 == "+=" or c2 == "-=" or c2 == "*=" or c2 == "/=") {
+                push(toks, {"t": "op", "v": c2, "ln": ln});
+                i = i + 2;
+            } else {
+                push(toks, {"t": "op", "v": c, "ln": ln});
+                i = i + 1;
+            }
+        }
+        li = li + 1;
+    }
+    push(toks, {"t": "eof", "v": "", "ln": len(lines)});
+    return toks;
+}
+
+// ───────────────────────── المحلّل (Parser) ─────────────────────────
+fun bc__pk(p) { return p["t"][p["i"]]; }
+fun bc__nx(p) { let tk = p["t"][p["i"]]; if (tk["t"] != "eof") { p["i"] = p["i"] + 1; } return tk; }
+fun bc__is(p, ty, v) { let tk = bc__pk(p); return tk["t"] == ty and tk["v"] == v; }
+fun bc__eat(p, ty, v) { if (bc__is(p, ty, v)) { bc__nx(p); return true; } return false; }
+fun bc__need(p, ty, v) { if (!bc__eat(p, ty, v)) { bc__fail(bc__pk(p), "متوقَّع «" + v + "»"); } }
+
+fun bc__prec(tk) {
+    if (tk["t"] == "kw") {
+        if (tk["v"] == "or") { return 1; }
+        if (tk["v"] == "and") { return 2; }
+        return 0;
+    }
+    if (tk["t"] != "op") { return 0; }
+    let v = tk["v"];
+    if (v == "==" or v == "!=") { return 3; }
+    if (v == "<" or v == "<=" or v == ">" or v == ">=") { return 4; }
+    if (v == "+" or v == "-") { return 5; }
+    if (v == "*" or v == "/" or v == "%") { return 6; }
+    return 0;
+}
+
+fun bc__primary(p) {
+    let tk = bc__nx(p);
+    let ty = tk["t"];
+    if (ty == "num") { return {"k": "num", "v": tk["v"], "ln": tk["ln"]}; }
+    if (ty == "str") { return {"k": "str", "v": tk["v"], "ln": tk["ln"]}; }
+    if (ty == "id") { return {"k": "id", "v": tk["v"], "ln": tk["ln"]}; }
+    if (ty == "kw") {
+        if (tk["v"] == "true") { return {"k": "true", "ln": tk["ln"]}; }
+        if (tk["v"] == "false") { return {"k": "false", "ln": tk["ln"]}; }
+        if (tk["v"] == "nil") { return {"k": "nil", "ln": tk["ln"]}; }
+        if (tk["v"] == "fun") { bc__fail(tk, "الدوال المجهولة/الإغلاقات غير مدعومة في Bytecode"); }
+        bc__fail(tk, "كلمة غير متوقّعة في تعبير: " + tk["v"]);
+    }
+    if (ty == "op") {
+        let v = tk["v"];
+        if (v == "(") { let e = bc__expr(p, 0); bc__need(p, "op", ")"); return e; }
+        if (v == "[") {
+            let items = [];
+            while (!bc__is(p, "op", "]")) {
+                push(items, bc__expr(p, 0));
+                if (!bc__eat(p, "op", ",")) { break; }
+            }
+            bc__need(p, "op", "]");
+            return {"k": "arr", "items": items, "ln": tk["ln"]};
+        }
+        if (v == "{") {
+            let ks = [];
+            let vs = [];
+            while (!bc__is(p, "op", "}")) {
+                let kt = bc__nx(p);
+                if (kt["t"] != "str" and kt["t"] != "id") { bc__fail(kt, "مفتاح خريطة غير مدعوم"); }
+                bc__need(p, "op", ":");
+                push(ks, kt["v"]);
+                push(vs, bc__expr(p, 0));
+                if (!bc__eat(p, "op", ",")) { break; }
+            }
+            bc__need(p, "op", "}");
+            return {"k": "map", "keys": ks, "vals": vs, "ln": tk["ln"]};
+        }
+        if (v == "-") { return {"k": "neg", "e": bc__expr(p, 7), "ln": tk["ln"]}; }
+        if (v == "!") { return {"k": "not", "e": bc__expr(p, 7), "ln": tk["ln"]}; }
+    }
+    bc__fail(tk, "تعبير غير مدعوم عند «" + str(tk["v"]) + "»");
+}
+
+fun bc__expr(p, minPrec) {
+    let left = bc__primary(p);
+    // لاحقات: استدعاء f(...) وفهرسة a[i]
+    let go = true;
+    while (go) {
+        let tk = bc__pk(p);
+        if (tk["t"] == "op" and tk["v"] == "(") {
+            if (left["k"] != "id") { bc__fail(tk, "استدعاء غير مباشر (متغيّر/تعبير) غير مدعوم"); }
+            bc__nx(p);
+            let args = [];
+            while (!bc__is(p, "op", ")")) {
+                push(args, bc__expr(p, 0));
+                if (!bc__eat(p, "op", ",")) { break; }
+            }
+            bc__need(p, "op", ")");
+            left = {"k": "call", "name": left["v"], "args": args, "ln": tk["ln"]};
+        } else if (tk["t"] == "op" and tk["v"] == "[") {
+            bc__nx(p);
+            let ix = bc__expr(p, 0);
+            bc__need(p, "op", "]");
+            left = {"k": "index", "o": left, "i": ix, "ln": tk["ln"]};
+        } else if (tk["t"] == "op" and tk["v"] == ".") {
+            bc__fail(tk, "الوصول بالنقطة a.b غير مدعوم؛ استعمل a[\"b\"]");
+        } else {
+            go = false;
+        }
+    }
+    let more = true;
+    while (more) {
+        let op = bc__pk(p);
+        let pr = bc__prec(op);
+        if (pr == 0 or pr <= minPrec) {
+            more = false;
+        } else {
+            bc__nx(p);
+            let right = bc__expr(p, pr);
+            left = {"k": "bin", "op": op["v"], "l": left, "r": right, "ln": op["ln"]};
+        }
+    }
+    return left;
+}
+
+fun bc__block(p) {
+    bc__need(p, "op", "{");
+    let out = [];
+    while (!bc__is(p, "op", "}")) {
+        if (bc__pk(p)["t"] == "eof") { bc__fail(bc__pk(p), "كتلة غير مغلقة"); }
+        push(out, bc__stmt(p));
+    }
+    bc__need(p, "op", "}");
+    return out;
+}
+
+fun bc__ifStmt(p) {
+    let tk = bc__nx(p);
+    let cond = bc__expr(p, 0);
+    let th = bc__block(p);
+    let el = nil;
+    if (bc__eat(p, "kw", "else")) {
+        if (bc__is(p, "kw", "if")) { el = [bc__ifStmt(p)]; } else { el = bc__block(p); }
+    }
+    return {"k": "if", "c": cond, "t": th, "e": el, "ln": tk["ln"]};
+}
+
+fun bc__stmt(p) {
+    let tk = bc__pk(p);
+    if (tk["t"] == "kw") {
+        let w = tk["v"];
+        if (w == "let") {
+            bc__nx(p);
+            let nm = bc__nx(p);
+            if (nm["t"] != "id") { bc__fail(nm, "اسم متغيّر متوقَّع"); }
+            let init = nil;
+            if (bc__eat(p, "op", "=")) { init = bc__expr(p, 0); }
+            bc__need(p, "op", ";");
+            return {"k": "let", "name": nm["v"], "e": init, "ln": tk["ln"]};
+        }
+        if (w == "if") { return bc__ifStmt(p); }
+        if (w == "while") {
+            bc__nx(p);
+            let cond = bc__expr(p, 0);
+            return {"k": "while", "c": cond, "b": bc__block(p), "ln": tk["ln"]};
+        }
+        if (w == "for") {
+            bc__nx(p);
+            let vn = bc__nx(p);
+            if (vn["t"] != "id") { bc__fail(vn, "for: اسم متغيّر متوقَّع"); }
+            bc__need(p, "kw", "in");
+            let src = bc__expr(p, 0);
+            return {"k": "for", "name": vn["v"], "src": src, "b": bc__block(p), "ln": tk["ln"]};
+        }
+        if (w == "return") {
+            bc__nx(p);
+            let e = nil;
+            if (!bc__is(p, "op", ";")) { e = bc__expr(p, 0); }
+            bc__need(p, "op", ";");
+            return {"k": "return", "e": e, "ln": tk["ln"]};
+        }
+        if (w == "break" or w == "continue") {
+            bc__nx(p);
+            bc__need(p, "op", ";");
+            return {"k": w, "ln": tk["ln"]};
+        }
+    }
+    let e = bc__expr(p, 0);
+    let nx = bc__pk(p);
+    if (nx["t"] == "op" and (nx["v"] == "=" or nx["v"] == "+=" or nx["v"] == "-=" or nx["v"] == "*=" or nx["v"] == "/=")) {
+        if (e["k"] != "id" and e["k"] != "index") { bc__fail(nx, "هدف تعيين غير مدعوم"); }
+        bc__nx(p);
+        let rhs = bc__expr(p, 0);
+        bc__need(p, "op", ";");
+        return {"k": "assign", "op": nx["v"], "target": e, "e": rhs, "ln": nx["ln"]};
+    }
+    bc__need(p, "op", ";");
+    return {"k": "expr", "e": e, "ln": tk["ln"]};
+}
+
+// ───────────────────────── تقطيع الوحدة (دوال/متغيّرات عليا) ─────────────────────────
+// يعيد {items:[{kind:"fun"|"let", name, params, toks, ln}], skipped:[{line, what}]}
+fun bc__scan(toks, path) {
+    let items = [];
+    let skipped = [];
+    let i = 0;
+    let n = len(toks);
+    while (i < n and toks[i]["t"] != "eof") {
+        let tk = toks[i];
+        if (tk["t"] == "kw" and tk["v"] == "fun" and i + 2 < n and toks[i + 1]["t"] == "id" and toks[i + 2]["v"] == "(") {
+            let nm = toks[i + 1]["v"];
+            let params = [];
+            let j = i + 3;
+            let ok = true;
+            while (j < n and toks[j]["v"] != ")" and toks[j]["t"] != "eof") {
+                if (toks[j]["t"] == "id") { push(params, toks[j]["v"]); }
+                else if (toks[j]["v"] != ",") { ok = false; }
+                j = j + 1;
+            }
+            j = j + 1;
+            // مواصفات نوع/قيم افتراضية داخل المعاملات غير مدعومة
+            if (j < n and toks[j]["v"] == "{") {
+                let depth = 0;
+                let k = j;
+                let done = false;
+                while (k < n and !done) {
+                    if (toks[k]["t"] == "op" and toks[k]["v"] == "{") { depth = depth + 1; }
+                    if (toks[k]["t"] == "op" and toks[k]["v"] == "}") { depth = depth - 1; if (depth == 0) { done = true; } }
+                    if (!done) { k = k + 1; }
+                }
+                let body = slice(toks, j, k + 1);
+                push(body, {"t": "eof", "v": "", "ln": toks[k]["ln"]});
+                push(items, {"kind": "fun", "name": nm, "params": params, "toks": body, "ln": tk["ln"], "module": path, "badParams": !ok});
+                i = k + 1;
+            } else {
+                push(skipped, {"line": tk["ln"], "what": "fun " + nm + " بلا كتلة"});
+                i = j;
+            }
+        } else if (tk["t"] == "kw" and tk["v"] == "let") {
+            let k = i;
+            let depth = 0;
+            let done = false;
+            while (k < n and !done and toks[k]["t"] != "eof") {
+                let v = toks[k]["v"];
+                if (toks[k]["t"] == "op") {
+                    if (v == "(" or v == "[" or v == "{") { depth = depth + 1; }
+                    if (v == ")" or v == "]" or v == "}") { depth = depth - 1; }
+                    if (v == ";" and depth <= 0) { done = true; }
+                }
+                if (!done) { k = k + 1; }
+            }
+            let body = slice(toks, i, k + 1);
+            push(body, {"t": "eof", "v": "", "ln": toks[k]["ln"]});
+            push(items, {"kind": "let", "toks": body, "ln": tk["ln"], "module": path});
+            i = k + 1;
+        } else {
+            // عبارة عليا أخرى (print/@import/حاوية…): نتخطّاها حتى ; على عمق 0 أو نهاية كتلة
+            let k = i;
+            let depth = 0;
+            let done = false;
+            while (k < n and !done and toks[k]["t"] != "eof") {
+                let v = toks[k]["v"];
+                if (toks[k]["t"] == "op") {
+                    if (v == "(" or v == "[" or v == "{") { depth = depth + 1; }
+                    if (v == ")" or v == "]" or v == "}") { depth = depth - 1; if (depth == 0 and v == "}") { done = true; } }
+                    if (v == ";" and depth <= 0) { done = true; }
+                }
+                k = k + 1;
+            }
+            push(skipped, {"line": tk["ln"], "what": "عبارة عليا غير مترجمة: " + str(tk["v"])});
+            i = k;
+        }
+    }
+    return {"items": items, "skipped": skipped};
+}
+
+// ───────────────────────── المترجم (Compiler) ─────────────────────────
+// ترقيم التعليمات: كل تعليمة خانتان [op, arg]
+fun bc__opNames() {
+    return ["CONST", "NIL", "TRUE", "FALSE", "POP", "LOAD", "STORE", "GLOAD", "GSTORE", "ADD", "SUB", "MUL", "DIV", "MOD",
+            "NEG", "NOT", "EQ", "NE", "LT", "LE", "GT", "GE", "JMP", "JF", "JF_KEEP", "JT_KEEP", "CALL", "CALLB", "RET",
+            "ARR", "MAP", "INDEX", "SETINDEX"];
+}
+
+// الدوال المدمجة المسموحة (الاسم ← مغلّف يستقبل مصفوفة الوسائط). أي دالة خارجها ليست «نواة».
+fun bc__builtins() {
+    let b = {};
+    b["len"] = fun(a) { return len(a[0]); };
+    b["push"] = fun(a) { return push(a[0], a[1]); };
+    b["pop"] = fun(a) { return pop(a[0]); };
+    b["str"] = fun(a) { return str(a[0]); };
+    b["toNumber"] = fun(a) { return toNumber(a[0]); };
+    b["number"] = fun(a) { return number(a[0]); };
+    b["floor"] = fun(a) { return floor(a[0]); };
+    b["ceil"] = fun(a) { return ceil(a[0]); };
+    b["round"] = fun(a) { return round(a[0]); };
+    b["abs"] = fun(a) { return abs(a[0]); };
+    b["min"] = fun(a) { return min(a[0], a[1]); };
+    b["max"] = fun(a) { return max(a[0], a[1]); };
+    b["sqrt"] = fun(a) { return sqrt(a[0]); };
+    b["pow"] = fun(a) { return pow(a[0], a[1]); };
+    b["sum"] = fun(a) { return sum(a[0]); };
+    b["keys"] = fun(a) { return keys(a[0]); };
+    b["values"] = fun(a) { return values(a[0]); };
+    b["has"] = fun(a) { return has(a[0], a[1]); };
+    b["remove"] = fun(a) { return remove(a[0], a[1]); };
+    b["type"] = fun(a) { return type(a[0]); };
+    b["substr"] = fun(a) { if (len(a) > 2) { return substr(a[0], a[1], a[2]); } return substr(a[0], a[1]); };
+    b["indexOf"] = fun(a) { return indexOf(a[0], a[1]); };
+    b["lastIndexOf"] = fun(a) { return lastIndexOf(a[0], a[1]); };
+    b["split"] = fun(a) { return split(a[0], a[1]); };
+    b["join"] = fun(a) { return join(a[0], a[1]); };
+    b["upper"] = fun(a) { return upper(a[0]); };
+    b["lower"] = fun(a) { return lower(a[0]); };
+    b["trim"] = fun(a) { return trim(a[0]); };
+    b["replace"] = fun(a) { return replace(a[0], a[1], a[2]); };
+    b["contains"] = fun(a) { return contains(a[0], a[1]); };
+    b["slice"] = fun(a) { if (len(a) > 2) { return slice(a[0], a[1], a[2]); } return slice(a[0], a[1]); };
+    b["sort"] = fun(a) { return sort(a[0]); };
+    b["reverse"] = fun(a) { return reverse(a[0]); };
+    b["concat"] = fun(a) { return concat(a[0], a[1]); };
+    b["repeat"] = fun(a) { return repeat(a[0], a[1]); };
+    b["jsonEncode"] = fun(a) { return jsonEncode(a[0]); };
+    b["jsonDecode"] = fun(a) { return jsonDecode(a[0]); };
+    b["isArray"] = fun(a) { return isArray(a[0]); };
+    b["isString"] = fun(a) { return isString(a[0]); };
+    b["isMap"] = fun(a) { return isMap(a[0]); };
+    b["isNumber"] = fun(a) { return isNumber(a[0]); };
+    b["isBool"] = fun(a) { return isBool(a[0]); };
+    b["charAt"] = fun(a) { return charAt(a[0], a[1]); };
+    b["trimStart"] = fun(a) { return trimStart(a[0]); };
+    return b;
+}
+
+fun bc__const(c, v) {
+    let key = type(v) + ":" + jsonEncode(v);
+    if (has(c["constMap"], key)) { return c["constMap"][key]; }
+    let ix = len(c["consts"]);
+    push(c["consts"], v);
+    c["constMap"][key] = ix;
+    return ix;
+}
+
+fun bc__emit(fc, op, arg) {
+    let at = len(fc["code"]);
+    push(fc["code"], op);
+    push(fc["code"], arg);
+    return at;
+}
+fun bc__here(fc) { return len(fc["code"]); }
+fun bc__patch(fc, at, target) { fc["code"][at + 1] = target; }
+
+fun bc__declare(fc, name) {
+    let slot = fc["locals"];
+    fc["locals"] = fc["locals"] + 1;
+    fc["scopes"][len(fc["scopes"]) - 1][name] = slot;
+    return slot;
+}
+fun bc__hidden(fc) { let slot = fc["locals"]; fc["locals"] = fc["locals"] + 1; return slot; }
+fun bc__lookup(fc, name) {
+    let i = len(fc["scopes"]) - 1;
+    while (i >= 0) {
+        if (has(fc["scopes"][i], name)) { return fc["scopes"][i][name]; }
+        i = i - 1;
+    }
+    return -1;
+}
+
+fun bc__builtinIdx(c, name) {
+    if (has(c["builtinIdx"], name)) { return c["builtinIdx"][name]; }
+    let ix = len(c["builtinNames"]);
+    push(c["builtinNames"], name);
+    c["builtinIdx"][name] = ix;
+    return ix;
+}
+
+fun bc__binOp(op) {
+    if (op == "+") { return 9; }
+    if (op == "-") { return 10; }
+    if (op == "*") { return 11; }
+    if (op == "/") { return 12; }
+    if (op == "%") { return 13; }
+    if (op == "==") { return 16; }
+    if (op == "!=") { return 17; }
+    if (op == "<") { return 18; }
+    if (op == "<=") { return 19; }
+    if (op == ">") { return 20; }
+    if (op == ">=") { return 21; }
+    return -1;
+}
+
+fun bc__cexpr(c, fc, e) {
+    let k = e["k"];
+    if (k == "num" or k == "str") { bc__emit(fc, 0, bc__const(c, e["v"])); }
+    else if (k == "true") { bc__emit(fc, 2, 0); }
+    else if (k == "false") { bc__emit(fc, 3, 0); }
+    else if (k == "nil") { bc__emit(fc, 1, 0); }
+    else if (k == "id") {
+        let slot = bc__lookup(fc, e["v"]);
+        if (slot != -1) { bc__emit(fc, 5, slot); }
+        else if (has(c["globalIdx"], e["v"])) {
+            if (has(c["badGlobals"], e["v"])) { bc__failLn(e["ln"], "يقرأ المتغيّر العام غير المدعوم «" + e["v"] + "»"); }
+            bc__emit(fc, 7, c["globalIdx"][e["v"]]);
+        }
+        else { bc__failLn(e["ln"], "معرّف غير معروف «" + e["v"] + "» (الإغلاقات/المتغيّرات الخارجية غير مدعومة)"); }
+    }
+    else if (k == "neg") {
+        if (c["optimize"] and e["e"]["k"] == "num") { bc__emit(fc, 0, bc__const(c, 0 - e["e"]["v"])); }
+        else { bc__cexpr(c, fc, e["e"]); bc__emit(fc, 14, 0); }
+    }
+    else if (k == "not") { bc__cexpr(c, fc, e["e"]); bc__emit(fc, 15, 0); }
+    else if (k == "bin") {
+        let op = e["op"];
+        if (op == "and" or op == "or") {
+            bc__cexpr(c, fc, e["l"]);
+            let jmp = 0;
+            if (op == "and") { jmp = bc__emit(fc, 24, 0); } else { jmp = bc__emit(fc, 25, 0); }
+            bc__cexpr(c, fc, e["r"]);
+            bc__patch(fc, jmp, bc__here(fc));
+        } else if (c["optimize"] and e["l"]["k"] == "num" and e["r"]["k"] == "num"
+                   and (op == "+" or op == "-" or op == "*" or ((op == "/" or op == "%") and e["r"]["v"] != 0))) {
+            let a = e["l"]["v"];
+            let b = e["r"]["v"];
+            let r = 0;
+            if (op == "+") { r = a + b; } else if (op == "-") { r = a - b; } else if (op == "*") { r = a * b; }
+            else if (op == "/") { r = a / b; } else { r = a % b; }
+            bc__emit(fc, 0, bc__const(c, r));
+        } else {
+            bc__cexpr(c, fc, e["l"]);
+            bc__cexpr(c, fc, e["r"]);
+            bc__emit(fc, bc__binOp(op), 0);
+        }
+    }
+    else if (k == "index") { bc__cexpr(c, fc, e["o"]); bc__cexpr(c, fc, e["i"]); bc__emit(fc, 31, 0); }
+    else if (k == "arr") {
+        let i = 0;
+        while (i < len(e["items"])) { bc__cexpr(c, fc, e["items"][i]); i = i + 1; }
+        bc__emit(fc, 29, len(e["items"]));
+    }
+    else if (k == "map") {
+        let i = 0;
+        while (i < len(e["keys"])) {
+            bc__emit(fc, 0, bc__const(c, e["keys"][i]));
+            bc__cexpr(c, fc, e["vals"][i]);
+            i = i + 1;
+        }
+        bc__emit(fc, 30, len(e["keys"]));
+    }
+    else if (k == "call") {
+        let nm = e["name"];
+        let argc = len(e["args"]);
+        if (has(c["fnIndex"], nm)) {
+            if (c["arity"][nm] != argc) { bc__failLn(e["ln"], "عدد وسائط خاطئ لـ " + nm + ": متوقَّع " + str(c["arity"][nm]) + " وجاء " + str(argc)); }
+            let i = 0;
+            while (i < argc) { bc__cexpr(c, fc, e["args"][i]); i = i + 1; }
+            bc__emit(fc, 26, c["fnIndex"][nm]);
+        } else if (has(c["bad"], nm)) {
+            bc__failLn(e["ln"], "يستدعي الدالة غير المدعومة «" + nm + "»");
+        } else if (has(c["builtinTable"], nm)) {
+            if (argc > 9) { bc__failLn(e["ln"], "وسائط كثيرة"); }
+            let i = 0;
+            while (i < argc) { bc__cexpr(c, fc, e["args"][i]); i = i + 1; }
+            bc__emit(fc, 27, bc__builtinIdx(c, nm) * 10 + argc);
+        } else {
+            bc__failLn(e["ln"], "دالة غير معروفة أو خارج النواة: «" + nm + "»");
+        }
+    }
+    else { bc__failLn(e["ln"], "عقدة غير مدعومة: " + k); }
+}
+
+fun bc__cblock(c, fc, stmts) {
+    push(fc["scopes"], {});
+    let i = 0;
+    while (i < len(stmts)) { bc__cstmt(c, fc, stmts[i]); i = i + 1; }
+    pop(fc["scopes"]);
+}
+
+fun bc__cstmt(c, fc, s) {
+    let k = s["k"];
+    if (k == "let") {
+        if (s["e"] == nil) { bc__emit(fc, 1, 0); } else { bc__cexpr(c, fc, s["e"]); }
+        let slot = bc__declare(fc, s["name"]);
+        bc__emit(fc, 6, slot);
+    }
+    else if (k == "assign") {
+        let t = s["target"];
+        if (t["k"] == "id") {
+            let slot = bc__lookup(fc, t["v"]);
+            let isGlobal = false;
+            if (slot == -1) {
+                if (has(c["globalIdx"], t["v"])) { isGlobal = true; }
+                else { bc__failLn(s["ln"], "تعيين لمعرّف غير معروف «" + t["v"] + "»"); }
+            }
+            if (s["op"] != "=") {
+                if (isGlobal) { bc__emit(fc, 7, c["globalIdx"][t["v"]]); } else { bc__emit(fc, 5, slot); }
+                bc__cexpr(c, fc, s["e"]);
+                bc__emit(fc, bc__binOp(substr(s["op"], 0, 1)), 0);
+            } else {
+                bc__cexpr(c, fc, s["e"]);
+            }
+            if (isGlobal) { bc__emit(fc, 8, c["globalIdx"][t["v"]]); } else { bc__emit(fc, 6, slot); }
+        } else {
+            bc__cexpr(c, fc, t["o"]);
+            bc__cexpr(c, fc, t["i"]);
+            if (s["op"] != "=") {
+                bc__cexpr(c, fc, t);
+                bc__cexpr(c, fc, s["e"]);
+                bc__emit(fc, bc__binOp(substr(s["op"], 0, 1)), 0);
+            } else {
+                bc__cexpr(c, fc, s["e"]);
+            }
+            bc__emit(fc, 32, 0);
+        }
+    }
+    else if (k == "expr") { bc__cexpr(c, fc, s["e"]); bc__emit(fc, 4, 0); }
+    else if (k == "return") {
+        if (s["e"] == nil) { bc__emit(fc, 1, 0); } else { bc__cexpr(c, fc, s["e"]); }
+        bc__emit(fc, 28, 0);
+    }
+    else if (k == "if") {
+        bc__cexpr(c, fc, s["c"]);
+        let jf = bc__emit(fc, 23, 0);
+        bc__cblock(c, fc, s["t"]);
+        if (s["e"] == nil) {
+            bc__patch(fc, jf, bc__here(fc));
+        } else {
+            let jend = bc__emit(fc, 22, 0);
+            bc__patch(fc, jf, bc__here(fc));
+            bc__cblock(c, fc, s["e"]);
+            bc__patch(fc, jend, bc__here(fc));
+        }
+    }
+    else if (k == "while") {
+        let top = bc__here(fc);
+        bc__cexpr(c, fc, s["c"]);
+        let jf = bc__emit(fc, 23, 0);
+        push(fc["loops"], {"breaks": [], "conts": [], "contTarget": top});
+        bc__cblock(c, fc, s["b"]);
+        bc__emit(fc, 22, top);
+        let lp = pop(fc["loops"]);
+        let endPos = bc__here(fc);
+        bc__patch(fc, jf, endPos);
+        let i = 0;
+        while (i < len(lp["breaks"])) { bc__patch(fc, lp["breaks"][i], endPos); i = i + 1; }
+    }
+    else if (k == "for") {
+        let arrSlot = bc__hidden(fc);
+        let idxSlot = bc__hidden(fc);
+        bc__cexpr(c, fc, s["src"]);
+        bc__emit(fc, 6, arrSlot);
+        bc__emit(fc, 0, bc__const(c, 0));
+        bc__emit(fc, 6, idxSlot);
+        let top = bc__here(fc);
+        bc__emit(fc, 5, idxSlot);
+        bc__emit(fc, 5, arrSlot);
+        bc__emit(fc, 27, bc__builtinIdx(c, "len") * 10 + 1);
+        bc__emit(fc, 18, 0);
+        let jf = bc__emit(fc, 23, 0);
+        push(fc["scopes"], {});
+        let vs = bc__declare(fc, s["name"]);
+        bc__emit(fc, 5, arrSlot);
+        bc__emit(fc, 5, idxSlot);
+        bc__emit(fc, 31, 0);
+        bc__emit(fc, 6, vs);
+        push(fc["loops"], {"breaks": [], "conts": [], "contTarget": -1});
+        bc__cblock(c, fc, s["b"]);
+        let lp = pop(fc["loops"]);
+        pop(fc["scopes"]);
+        let contPos = bc__here(fc);
+        bc__emit(fc, 5, idxSlot);
+        bc__emit(fc, 0, bc__const(c, 1));
+        bc__emit(fc, 9, 0);
+        bc__emit(fc, 6, idxSlot);
+        bc__emit(fc, 22, top);
+        let endPos = bc__here(fc);
+        bc__patch(fc, jf, endPos);
+        let i = 0;
+        while (i < len(lp["breaks"])) { bc__patch(fc, lp["breaks"][i], endPos); i = i + 1; }
+        i = 0;
+        while (i < len(lp["conts"])) { bc__patch(fc, lp["conts"][i], contPos); i = i + 1; }
+    }
+    else if (k == "break") {
+        if (len(fc["loops"]) == 0) { bc__failLn(s["ln"], "break خارج حلقة"); }
+        let lp = fc["loops"][len(fc["loops"]) - 1];
+        push(lp["breaks"], bc__emit(fc, 22, 0));
+    }
+    else if (k == "continue") {
+        if (len(fc["loops"]) == 0) { bc__failLn(s["ln"], "continue خارج حلقة"); }
+        let lp = fc["loops"][len(fc["loops"]) - 1];
+        if (lp["contTarget"] != -1) { bc__emit(fc, 22, lp["contTarget"]); }
+        else { push(lp["conts"], bc__emit(fc, 22, 0)); }
+    }
+    else { bc__failLn(s["ln"], "عبارة غير مدعومة: " + k); }
+}
+
+fun bc__newFn(name, params, path) {
+    let sc = {};
+    let i = 0;
+    while (i < len(params)) { sc[params[i]] = i; i = i + 1; }
+    return {"name": name, "module": path, "arity": len(params), "locals": len(params), "code": [], "scopes": [sc], "loops": []};
+}
+
+// يترجم عنصر دالة → كائن دالة جاهز (يرمي bcerr)
+fun bc__compileFn(c, item) {
+    if (item["badParams"]) { bc__failLn(item["ln"], "معاملات بأنواع/قيم افتراضية غير مدعومة"); }
+    let p = {"t": item["toks"], "i": 0};
+    let body = bc__block(p);
+    let fc = bc__newFn(item["name"], item["params"], item["module"]);
+    let i = 0;
+    while (i < len(body)) { bc__cstmt(c, fc, body[i]); i = i + 1; }
+    bc__emit(fc, 1, 0);
+    bc__emit(fc, 28, 0);
+    return {"name": fc["name"], "module": fc["module"], "arity": fc["arity"], "locals": fc["locals"], "code": fc["code"]};
+}
+
+// تمريرة ترجمة كاملة بمجموعة «سيّئة» معلومة؛ تعيد {mod, newBad:{name: reason}, newBadGlobals}
+fun bc__pass(unit, bad, badGlobals, optimize) {
+    let funItems = [];
+    let c = {"consts": [], "constMap": {}, "fnIndex": {}, "arity": {}, "globalIdx": {}, "badGlobals": badGlobals, "bad": bad,
+             "builtinNames": [], "builtinIdx": {}, "builtinTable": bc__builtins(), "optimize": optimize};
+    let i = 0;
+    while (i < len(unit["funs"])) {
+        let it = unit["funs"][i];
+        if (!has(bad, it["name"])) {
+            c["fnIndex"][it["name"]] = len(funItems);
+            c["arity"][it["name"]] = len(it["params"]);
+            push(funItems, it);
+        }
+        i = i + 1;
+    }
+    // الدوال المعطوبة تُسجَّل بحدّ أدنى للـ arity حتى لا يُخطَّأ تشخيصها
+    let gnames = [];
+    i = 0;
+    while (i < len(unit["lets"])) {
+        let nm = unit["lets"][i]["name"];
+        c["globalIdx"][nm] = len(gnames);
+        push(gnames, nm);
+        i = i + 1;
+    }
+    let newBad = {};
+    let newBadGlobals = {};
+    let fns = [];
+    i = 0;
+    while (i < len(funItems)) {
+        try { push(fns, bc__compileFn(c, funItems[i])); }
+        catch (e) {
+            let v = e;
+            if (type(e) == "map" and has(e, "value") and type(e["value"]) == "map") { v = e["value"]; }
+            let reason = "خطأ داخلي في المترجم";
+            let ln = funItems[i]["ln"];
+            if (type(v) == "map" and has(v, "bcerr")) { reason = v["message"]; ln = v["line"]; }
+            else if (type(e) == "map" and has(e, "message")) { reason = e["message"]; }
+            newBad[funItems[i]["name"]] = {"module": funItems[i]["module"], "line": ln, "reason": reason};
+            push(fns, nil);
+        }
+        i = i + 1;
+    }
+    // دالة التهيئة: تُنفِّذ let العليا بالترتيب
+    let initFn = nil;
+    if (len(unit["lets"]) > 0 and len(newBad) == 0) {
+        let fc = bc__newFn("__init", [], "");
+        let j = 0;
+        while (j < len(unit["lets"])) {
+            let li = unit["lets"][j];
+            try {
+                if (li["init"] == nil) { bc__emit(fc, 1, 0); } else { bc__cexpr(c, fc, li["init"]); }
+                bc__emit(fc, 8, c["globalIdx"][li["name"]]);
+            } catch (e2) {
+                let v2 = e2;
+                if (type(e2) == "map" and has(e2, "value") and type(e2["value"]) == "map") { v2 = e2["value"]; }
+                let why = "خطأ داخلي";
+                if (type(v2) == "map" and has(v2, "bcerr")) { why = v2["message"]; }
+                newBadGlobals[li["name"]] = {"module": li["module"], "line": li["ln"], "reason": why};
+            }
+            j = j + 1;
+        }
+        if (len(newBadGlobals) == 0) {
+            bc__emit(fc, 1, 0);
+            bc__emit(fc, 28, 0);
+            initFn = {"name": "__init", "module": "", "arity": 0, "locals": fc["locals"], "code": fc["code"]};
+        }
+    }
+    return {"c": c, "fns": fns, "gnames": gnames, "initFn": initFn, "newBad": newBad, "newBadGlobals": newBadGlobals};
+}
+
+// ترجمة وحدة من عدة ملفات مصدرية: sources = [{path, source}]. opts: {optimize: bool, name: "..."}
+// تُجري تمريرات حتى يستقر مجموعة «غير المدعوم» (انتشار الاستدعاءات).
+fun bc_compileUnit(name, sources, opts) {
+    let optimize = false;
+    if (opts != nil and has(opts, "optimize") and opts["optimize"]) { optimize = true; }
+    let diags = [];
+    let unit = {"funs": [], "lets": []};
+    let seenFn = {};
+    let si = 0;
+    while (si < len(sources)) {
+        let path = sources[si]["path"];
+        let toks = nil;
+        try { toks = bc__lex(sources[si]["source"]); }
+        catch (le) {
+            let lv = le;
+            if (type(le) == "map" and has(le, "value") and type(le["value"]) == "map") { lv = le["value"]; }
+            let msg = "فشل التحليل المعجمي";
+            let lline = 0;
+            if (type(lv) == "map" and has(lv, "bcerr")) { msg = lv["message"]; lline = lv["line"]; }
+            push(diags, path + ":" + str(lline) + ": " + msg + " — الملف كله خارج Bytecode");
+        }
+        if (toks != nil) {
+            let sc = bc__scan(toks, path);
+            let k = 0;
+            while (k < len(sc["skipped"])) { push(diags, path + ":" + str(sc["skipped"][k]["line"]) + ": " + sc["skipped"][k]["what"]); k = k + 1; }
+            k = 0;
+            while (k < len(sc["items"])) {
+                let it = sc["items"][k];
+                if (it["kind"] == "fun") {
+                    if (has(seenFn, it["name"])) { push(diags, path + ":" + str(it["ln"]) + ": دالة مكرّرة «" + it["name"] + "» — الأولى فقط تُترجَم"); }
+                    else { seenFn[it["name"]] = true; push(unit["funs"], it); }
+                } else {
+                    // let عليا: نحلّل الاسم والتعبير الآن
+                    let lp = {"t": it["toks"], "i": 0};
+                    try {
+                        let st = bc__stmt(lp);
+                        push(unit["lets"], {"name": st["name"], "init": st["e"], "ln": it["ln"], "module": path});
+                    } catch (pe) {
+                        let pv = pe;
+                        if (type(pe) == "map" and has(pe, "value") and type(pe["value"]) == "map") { pv = pe["value"]; }
+                        let why = "let عليا غير مدعومة";
+                        if (type(pv) == "map" and has(pv, "bcerr")) { why = pv["message"]; }
+                        push(diags, path + ":" + str(it["ln"]) + ": " + why);
+                    }
+                }
+                k = k + 1;
+            }
+        }
+        si = si + 1;
+    }
+
+    let bad = {};
+    let badGlobals = {};
+    let result = nil;
+    let guard = 0;
+    let stable = false;
+    while (!stable and guard < len(unit["funs"]) + len(unit["lets"]) + 3) {
+        result = bc__pass(unit, bad, badGlobals, optimize);
+        stable = len(result["newBad"]) == 0 and len(result["newBadGlobals"]) == 0;
+        if (!stable) {
+            let bk = keys(result["newBad"]);
+            let q = 0;
+            while (q < len(bk)) { bad[bk[q]] = result["newBad"][bk[q]]; q = q + 1; }
+            let gk = keys(result["newBadGlobals"]);
+            q = 0;
+            while (q < len(gk)) { badGlobals[gk[q]] = result["newBadGlobals"][gk[q]]; q = q + 1; }
+        }
+        guard = guard + 1;
+    }
+    let c = result["c"];
+    let functions = [];
+    let exports = [];
+    let i = 0;
+    while (i < len(result["fns"])) {
+        if (result["fns"][i] != nil) {
+            push(functions, result["fns"][i]);
+            if (substr(result["fns"][i]["name"], 0, 1) != "_") { push(exports, result["fns"][i]["name"]); }
+        }
+        i = i + 1;
+    }
+    let initIdx = -1;
+    if (result["initFn"] != nil) { initIdx = len(functions); push(functions, result["initFn"]); }
+    let unsupported = [];
+    let uk = keys(bad);
+    i = 0;
+    while (i < len(uk)) {
+        push(unsupported, {"name": uk[i], "module": bad[uk[i]]["module"], "line": bad[uk[i]]["line"], "reason": bad[uk[i]]["reason"]});
+        i = i + 1;
+    }
+    let gk2 = keys(badGlobals);
+    i = 0;
+    while (i < len(gk2)) {
+        push(unsupported, {"name": gk2[i], "module": badGlobals[gk2[i]]["module"], "line": badGlobals[gk2[i]]["line"], "reason": "متغيّر عام: " + badGlobals[gk2[i]]["reason"]});
+        i = i + 1;
+    }
+    return {"format": "RBL1", "name": name, "consts": c["consts"], "globals": result["gnames"], "builtins": c["builtinNames"],
+            "functions": functions, "init": initIdx, "exports": exports, "unsupported": unsupported, "diagnostics": diags};
+}
+
+fun bc_compile(src, opts) { return bc_compileUnit("main", [{"path": "main.rin", "source": src}], opts); }
+
+// ───────────────────────── المدقّق (Verifier) — لحزم غير موثوقة ─────────────────────────
+// يعيد مصفوفة أخطاء (فارغة = سليم). لا يشغّل شيئًا.
+fun bc_verify(mod) {
+    let errs = [];
+    if (type(mod) != "map" or !has(mod, "format") or mod["format"] != "RBL1") { return ["صيغة غير معروفة (متوقَّع RBL1)"]; }
+    let need = ["consts", "globals", "builtins", "functions", "init", "exports"];
+    let i = 0;
+    while (i < len(need)) { if (!has(mod, need[i])) { push(errs, "حقل مفقود: " + need[i]); } i = i + 1; }
+    if (len(errs) > 0) { return errs; }
+    let table = bc__builtins();
+    i = 0;
+    while (i < len(mod["builtins"])) {
+        if (!has(table, mod["builtins"][i])) { push(errs, "دالة مدمجة غير مسموحة: " + str(mod["builtins"][i])); }
+        i = i + 1;
+    }
+    let nconst = len(mod["consts"]);
+    let nglob = len(mod["globals"]);
+    let nbi = len(mod["builtins"]);
+    let nfn = len(mod["functions"]);
+    let fi = 0;
+    while (fi < nfn) {
+        let f = mod["functions"][fi];
+        let code = f["code"];
+        let tag = "دالة " + str(f["name"]) + ": ";
+        if (len(code) % 2 != 0) { push(errs, tag + "طول الشيفرة فردي"); }
+        else {
+            let ip = 0;
+            while (ip < len(code)) {
+                let op = code[ip];
+                let a = code[ip + 1];
+                if (type(op) != "number" or op < 0 or op > 32) { push(errs, tag + "تعليمة غير معروفة عند " + str(ip)); }
+                else if (op == 0 and (a < 0 or a >= nconst)) { push(errs, tag + "ثابت خارج النطاق عند " + str(ip)); }
+                else if ((op == 5 or op == 6) and (a < 0 or a >= f["locals"])) { push(errs, tag + "خانة محلية خارج النطاق عند " + str(ip)); }
+                else if ((op == 7 or op == 8) and (a < 0 or a >= nglob)) { push(errs, tag + "متغيّر عام خارج النطاق عند " + str(ip)); }
+                else if ((op == 22 or op == 23 or op == 24 or op == 25) and (a < 0 or a > len(code) or a % 2 != 0)) { push(errs, tag + "قفزة خارج النطاق عند " + str(ip)); }
+                else if (op == 26 and (a < 0 or a >= nfn)) { push(errs, tag + "استدعاء دالة غير موجودة عند " + str(ip)); }
+                else if (op == 27 and (floor(a / 10) < 0 or floor(a / 10) >= nbi)) { push(errs, tag + "دالة مدمجة خارج النطاق عند " + str(ip)); }
+                ip = ip + 2;
+            }
+            if (len(code) == 0 or code[len(code) - 2] != 28) { push(errs, tag + "لا تنتهي بـ RET"); }
+        }
+        fi = fi + 1;
+    }
+    if (mod["init"] != -1 and (mod["init"] < 0 or mod["init"] >= nfn)) { push(errs, "دالة التهيئة خارج النطاق"); }
+    return errs;
+}
+
+// ───────────────────────── التسلسل ─────────────────────────
+// "RBL1\n<sha256 للجسم>\n<json>" — حتمي: نفس المصدر ⇒ نفس البايتات
+fun bc_encode(mod) {
+    let body = jsonEncode(mod);
+    return "RBL1\n" + sec.sha256(body) + "\n" + body;
+}
+
+fun bc_decode(s) {
+    let parts = split(s, "\n");
+    if (len(parts) < 3 or parts[0] != "RBL1") { throw {"message": "rinbc: ليس ملف RBL1"}; }
+    let body = join(slice(parts, 2), "\n");
+    if (sec.sha256(body) != parts[1]) { throw {"message": "rinbc: بصمة الجسم لا تطابق (ملف تالف أو معدَّل)"}; }
+    let mod = jsonDecode(body);
+    let errs = bc_verify(mod);
+    if (len(errs) > 0) { throw {"message": "rinbc: bytecode غير صالح: " + errs[0]}; }
+    return mod;
+}
+
+// ───────────────────────── المفكّك ─────────────────────────
+fun bc_disasm(mod) {
+    let names = bc__opNames();
+    let lines = [];
+    let fi = 0;
+    while (fi < len(mod["functions"])) {
+        let f = mod["functions"][fi];
+        push(lines, "fn #" + str(fi) + " " + f["name"] + "/" + str(f["arity"]) + " locals=" + str(f["locals"]));
+        let ip = 0;
+        while (ip < len(f["code"])) {
+            let op = f["code"][ip];
+            let a = f["code"][ip + 1];
+            let l = "  " + padStart(str(ip), 4, "0") + "  " + names[op];
+            if (op == 0) { l = l + " " + jsonEncode(mod["consts"][a]); }
+            else if (op == 27) { l = l + " " + mod["builtins"][floor(a / 10)] + "/" + str(a % 10); }
+            else if (op == 26) { l = l + " " + mod["functions"][a]["name"]; }
+            else if (op == 7 or op == 8) { l = l + " " + mod["globals"][a]; }
+            else if (op == 5 or op == 6 or op == 22 or op == 23 or op == 24 or op == 25 or op == 29 or op == 30) { l = l + " " + str(a); }
+            push(lines, l);
+            ip = ip + 2;
+        }
+        fi = fi + 1;
+    }
+    return join(lines, "\n");
+}
+
+// ───────────────────────── الآلة (VM) ─────────────────────────
+// opts: {budget: عدد التعليمات الأقصى للنداء الواحد (افتراضي 5,000,000), maxDepth: عمق الاستدعاء (256)}
+fun bc_load(mod, opts) {
+    let errs = bc_verify(mod);
+    if (len(errs) > 0) { throw {"message": "rinbc: bytecode غير صالح: " + errs[0]}; }
+    let table = bc__builtins();
+    let bt = [];
+    let i = 0;
+    while (i < len(mod["builtins"])) { push(bt, table[mod["builtins"][i]]); i = i + 1; }
+    let gl = [];
+    i = 0;
+    while (i < len(mod["globals"])) { push(gl, nil); i = i + 1; }
+    let byName = {};
+    i = 0;
+    while (i < len(mod["functions"])) { byName[mod["functions"][i]["name"]] = i; i = i + 1; }
+    let budget = 5000000;
+    let depth = 256;
+    if (opts != nil and has(opts, "budget")) { budget = opts["budget"]; }
+    if (opts != nil and has(opts, "maxDepth")) { depth = opts["maxDepth"]; }
+    let inst = {"mod": mod, "globals": gl, "bt": bt, "byName": byName, "budget": budget, "maxDepth": depth, "steps": 0};
+    if (mod["init"] != -1) { bc__exec(inst, mod["init"], []); }
+    return inst;
+}
+
+fun bc__exec(inst, fidx, args) {
+    let fns = inst["mod"]["functions"];
+    let consts = inst["mod"]["consts"];
+    let gl = inst["globals"];
+    let bt = inst["bt"];
+    let budget = inst["budget"];
+    let maxDepth = inst["maxDepth"];
+    let stack = [];
+    let frames = [];
+    let f = fns[fidx];
+    let code = f["code"];
+    let ip = 0;
+    let base = 0;
+    let i = 0;
+    while (i < len(args)) { push(stack, args[i]); i = i + 1; }
+    while (len(stack) < f["locals"]) { push(stack, nil); }
+    let steps = 0;
+    while (true) {
+        steps = steps + 1;
+        if (steps > budget) { inst["steps"] = inst["steps"] + steps; throw {"message": "rinbc: تجاوز حدّ التعليمات (" + str(budget) + ")"}; }
+        let op = code[ip];
+        let a = code[ip + 1];
+        ip = ip + 2;
+        if (op == 5) { push(stack, stack[base + a]); }
+        else if (op == 0) { push(stack, consts[a]); }
+        else if (op == 6) { let v6 = pop(stack); stack[base + a] = v6; }
+        else if (op == 9) { let b9 = pop(stack); let a9 = pop(stack); push(stack, a9 + b9); }
+        else if (op == 10) { let b10 = pop(stack); let a10 = pop(stack); push(stack, a10 - b10); }
+        else if (op == 11) { let b11 = pop(stack); let a11 = pop(stack); push(stack, a11 * b11); }
+        else if (op == 12) { let b12 = pop(stack); let a12 = pop(stack); push(stack, a12 / b12); }
+        else if (op == 13) { let b13 = pop(stack); let a13 = pop(stack); push(stack, a13 % b13); }
+        else if (op == 18) { let b18 = pop(stack); let a18 = pop(stack); push(stack, a18 < b18); }
+        else if (op == 19) { let b19 = pop(stack); let a19 = pop(stack); push(stack, a19 <= b19); }
+        else if (op == 20) { let b20 = pop(stack); let a20 = pop(stack); push(stack, a20 > b20); }
+        else if (op == 21) { let b21 = pop(stack); let a21 = pop(stack); push(stack, a21 >= b21); }
+        else if (op == 16) { let b16 = pop(stack); let a16 = pop(stack); push(stack, a16 == b16); }
+        else if (op == 17) { let b17 = pop(stack); let a17 = pop(stack); push(stack, a17 != b17); }
+        else if (op == 22) { ip = a; }
+        else if (op == 23) { let c23 = pop(stack); if (!c23) { ip = a; } }
+        else if (op == 26) {
+            if (len(frames) >= maxDepth) { inst["steps"] = inst["steps"] + steps; throw {"message": "rinbc: تجاوز عمق الاستدعاء (" + str(maxDepth) + ")"}; }
+            push(frames, {"code": code, "ip": ip, "base": base});
+            f = fns[a];
+            code = f["code"];
+            ip = 0;
+            base = len(stack) - f["arity"];
+            while (len(stack) < base + f["locals"]) { push(stack, nil); }
+        }
+        else if (op == 27) {
+            let argc = a % 10;
+            let bi = (a - argc) / 10;
+            let av = [];
+            let q = 0;
+            while (q < argc) { push(av, nil); q = q + 1; }
+            q = argc - 1;
+            while (q >= 0) { av[q] = pop(stack); q = q - 1; }
+            let h = bt[bi];
+            push(stack, h(av));
+        }
+        else if (op == 28) {
+            let rv = pop(stack);
+            while (len(stack) > base) { pop(stack); }
+            if (len(frames) == 0) { inst["steps"] = inst["steps"] + steps; return rv; }
+            let fr = pop(frames);
+            code = fr["code"];
+            ip = fr["ip"];
+            base = fr["base"];
+            push(stack, rv);
+        }
+        else if (op == 4) { pop(stack); }
+        else if (op == 1) { push(stack, nil); }
+        else if (op == 2) { push(stack, true); }
+        else if (op == 3) { push(stack, false); }
+        else if (op == 7) { push(stack, gl[a]); }
+        else if (op == 8) { let v8 = pop(stack); gl[a] = v8; }
+        else if (op == 14) { let v14 = pop(stack); push(stack, 0 - v14); }
+        else if (op == 15) { let v15 = pop(stack); push(stack, !v15); }
+        else if (op == 24) { let t24 = stack[len(stack) - 1]; if (!t24) { ip = a; } else { pop(stack); } }
+        else if (op == 25) { let t25 = stack[len(stack) - 1]; if (t25) { ip = a; } else { pop(stack); } }
+        else if (op == 29) {
+            let arr = [];
+            let st = len(stack) - a;
+            let z = 0;
+            while (z < a) { push(arr, stack[st + z]); z = z + 1; }
+            z = 0;
+            while (z < a) { pop(stack); z = z + 1; }
+            push(stack, arr);
+        }
+        else if (op == 30) {
+            let mp = {};
+            let st2 = len(stack) - a * 2;
+            let z2 = 0;
+            while (z2 < a) { mp[stack[st2 + z2 * 2]] = stack[st2 + z2 * 2 + 1]; z2 = z2 + 1; }
+            z2 = 0;
+            while (z2 < a * 2) { pop(stack); z2 = z2 + 1; }
+            push(stack, mp);
+        }
+        else if (op == 31) { let ix = pop(stack); let ob = pop(stack); push(stack, ob[ix]); }
+        else if (op == 32) { let vv = pop(stack); let ii = pop(stack); let oo = pop(stack); oo[ii] = vv; }
+        else { throw {"message": "rinbc: تعليمة غير معروفة " + str(op)}; }
+    }
+}
+
+// نداء دالة بالاسم؛ يتحقق من وجودها وعدد وسائطها
+fun bc_call(inst, name, args) {
+    if (!has(inst["byName"], name) or name == "__init") { throw {"message": "rinbc: لا دالة بهذا الاسم في الـ bytecode: " + name}; }
+    let ix = inst["byName"][name];
+    let f = inst["mod"]["functions"][ix];
+    if (len(args) != f["arity"]) { throw {"message": "rinbc: " + name + " تتوقّع " + str(f["arity"]) + " وسيطًا وجاءها " + str(len(args))}; }
+    return bc__exec(inst, ix, args);
+}
+
+fun bc__wrap(inst, name, arity) {
+    if (arity == 0) { return fun() { return bc_call(inst, name, []); }; }
+    if (arity == 1) { return fun(a) { return bc_call(inst, name, [a]); }; }
+    if (arity == 2) { return fun(a, b) { return bc_call(inst, name, [a, b]); }; }
+    if (arity == 3) { return fun(a, b, c) { return bc_call(inst, name, [a, b, c]); }; }
+    if (arity == 4) { return fun(a, b, c, d) { return bc_call(inst, name, [a, b, c, d]); }; }
+    if (arity == 5) { return fun(a, b, c, d, e) { return bc_call(inst, name, [a, b, c, d, e]); }; }
+    if (arity == 6) { return fun(a, b, c, d, e, f) { return bc_call(inst, name, [a, b, c, d, e, f]); }; }
+    return nil;
+}
+
+// خريطة اسم ← دالة Rin عادية تنفّذ على الآلة (للدوال العامة حتى 6 معاملات)
+fun bc_exports(inst) {
+    let out = {};
+    let ex = inst["mod"]["exports"];
+    let i = 0;
+    while (i < len(ex)) {
+        let f = inst["mod"]["functions"][inst["byName"][ex[i]]];
+        let w = bc__wrap(inst, ex[i], f["arity"]);
+        if (w != nil) { out[ex[i]] = w; }
+        i = i + 1;
+    }
+    return out;
+}
+
+fun bc_run(src, name, args) { return bc_call(bc_load(bc_compile(src, nil), nil), name, args); }
