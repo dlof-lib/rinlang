@@ -33,3 +33,11 @@ indsin2web:
 
 test-indsin2web:
 	@bash tests/indsin2web/run.sh
+
+# rinBBR — طبقة ضغط البايتكود الشفّافة (bin/rinBBR). انظر docs/BBR.md
+.PHONY: rinbbr test-rinbbr
+rinbbr:
+	@bash scripts/build_rinbbr.sh
+
+test-rinbbr: rinbbr
+	@bash tests/bbr/run.sh
