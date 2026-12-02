@@ -295,7 +295,7 @@ oop.bindContainer(m, "name", "Store", "title", {transform: fun(v) { return "Hi "
   لكن مخالفات الوراثة من `final class` تُكتشف عند التعريف.
 - `rin build` (المترجم الأصلي `rinc`) لا يدعم OOP أصلاً — كما قبل؛ استخدم `rin run`.
 - وراثة واحدة فقط (`extends`)، والتعدد عبر `implements`/`uses`.
-- لا generics، ولا `protected` خاصة بالحزمة (package)، ولا `static get/set`، ولا `static` داخل `trait`.
+- لا `protected` خاصة بالحزمة (package)، ولا `static get/set`، ولا `static` داخل `trait`. (الأنواع العامة Generics مدعومة: انظر [generics.md](generics.md).)
 - `struct` تبقى بدلالة القيمة؛ `oop.freeze` على نسخة struct يجمّد تلك النسخة فقط.
 - الربط بالحاويات يلتقط الكتابات التي تمر بمسارات الإسناد (`x = v` داخل الحاوية، `setState`، `setField`)؛ أما الكتابات الخام مثل `container.restore` فتحتاج `oop.syncLinks()`.
 - الربط بـ Indsin يتم على مستوى **خلايا Warp** (لا على سمات العناصر مباشرة): العنصر يقرأ الخلية بـ `{cell}` والكائن مربوط بالخلية.
