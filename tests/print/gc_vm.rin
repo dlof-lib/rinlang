@@ -1,0 +1,59 @@
+// gc على آلة Bytecode: بناء حزمة RLIB1 صارمة، تنفيذ الاختبار الذاتي على الآلة، ومطابقته بالمضيف
+@import "lib/rinbc.og.rin";
+@import "lib/libforge.og.rin";
+@import "lib/gc.og.rin";
+
+let src = readFile("lib/gc.og.rin");
+let r = lf_build({"name": "gc", "version": "2.1.0", "description": "جامع نفايات: marksweep/incremental/generational/refcount",
+                  "license": "MIT", "sources": [{"path": "lib/gc.og.rin", "source": src}]}, nil);
+print "build-ok: " + str(r["ok"]) + " errors=" + str(len(r["errors"])) + " unsupported=" + str(len(r["unsupported"]));
+let exp = lf_exportNames(r["pkg"]);
+print "exports: " + str(len(exp) > 60);
+
+let packed = lf_pack(r["pkg"]);
+print "repack-stable: " + str(lf_pack(lf_unpack(packed)) == packed);
+print "tamper-detected: " + str(tryTamper(packed));
+
+fun tryTamper(p) {
+    try { lf_unpack(replace(p, "gc_alloc", "gc_alloX")); return false; } catch (e) { return true; }
+}
+
+let lib = lf_open(r["pkg"], {"budget": 400000000, "maxDepth": 512});
+print "version-vm: " + lf_call(lib, "gc_version", []);
+
+// عبء ذاتي: نفس النتيجة على الآلة وعلى المضيف
+for md in ["marksweep", "incremental", "generational", "refcount"] {
+    let vm = lf_call(lib, "gc_selftest", [md, 40, 42]);
+    let host = gc_selftest(md, 40, 42);
+    let same = jsonEncode(vm) == jsonEncode(host);
+    print "vm-selftest-" + md + ": bad=" + str(vm["bad"]) + " live=" + str(vm["live"]) + " allocs=" + str(vm["allocs"]) + " freed=" + str(vm["freed"]) + " same-as-host=" + str(same);
+}
+
+// سيناريو يدوي على الآلة: دورة + جذر + جمع
+let H = lf_call(lib, "gc_new", [{"mode": "marksweep", "auto": false}]);
+let a = lf_call(lib, "gc_alloc", [H, "n", 1, 8, nil]);
+let b = lf_call(lib, "gc_alloc", [H, "n", 1, 8, nil]);
+lf_call(lib, "gc_set", [H, a, 0, b]);
+lf_call(lib, "gc_set", [H, b, 0, a]);
+lf_call(lib, "gc_root", [H, "r", a]);
+print "vm-live: " + str(lf_call(lib, "gc_collect", [H]));
+lf_call(lib, "gc_unroot", [H, "r"]);
+print "vm-cycle-freed: " + str(lf_call(lib, "gc_collect", [H]));
+print "vm-verify: " + str(len(lf_call(lib, "gc_verify", [H])));
+
+// اختبارات libforge على الحزمة
+let t = lf_test(r["pkg"], [{"fn": "gc_version", "args": [], "expect": "2.1.0"},
+                           {"fn": "gc_fwd", "args": [[nil, 7, 9], 2], "expect": 9},
+                           {"fn": "gc__obj", "args": [nil, 1], "throws": true},
+                           {"fn": "gc_fwd", "args": [[nil, 7], 5], "expect": nil}], nil);
+print "lf_test: total=" + str(t["total"]) + " passed=" + str(t["passed"]) + " failed=" + str(t["failed"]);
+
+// الخيارات الجديدة (سياسة تلقائية + إجهاد) على الآلة تطابق المضيف
+for md in ["marksweep", "generational"] {
+    let xo = {"policy": "auto"};
+    let vm2 = lf_call(lib, "gc_fuzzWith", [md, 200, 3, xo]);
+    let h2 = gc_fuzzWith(md, 200, 3, xo);
+    let vm3 = lf_call(lib, "gc_fuzzWith", [md, 100, 3, {"stress": true}]);
+    let h3 = gc_fuzzWith(md, 100, 3, {"stress": true});
+    print "vm-opts-" + md + ": auto-same=" + str(jsonEncode(vm2) == jsonEncode(h2)) + " stress-same=" + str(jsonEncode(vm3) == jsonEncode(h3)) + " bad=" + str(vm2["bad"] + vm3["bad"]);
+}
