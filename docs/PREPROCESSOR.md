@@ -132,3 +132,21 @@ RIN___unalias d
 
 ## الاختبار
 `tests/verification/preproc_*.rin` (مع `.expected`) · مجلد `preproc_inc/` للتضمين.
+
+## تطوير المكتبات: `RIN___repeat` · `RIN___forge` · `RIN___assert` · `__COUNTER__` · `__TARGET__`
+```rin
+RIN___repeat i in 1..3                         // نطاق صحيح (حدّاه يقبلان ماكروات) — حتى 4096 عنصرًا
+    fun __CAT(sq, i)(x) { return x * i; }      // → sq1 sq2 sq3
+RIN___endrepeat
+RIN___repeat n in alpha, beta, gamma           // أو قائمة (تقبل [a, b] ونصوصًا بفواصل داخلها)
+    print __STR(n), __INDEX__;                 // __INDEX__ = رقم التكرار من 0
+RIN___endrep
+
+RIN___forge mathkit 1.4.2 "وصف المكتبة"        // name x.y.z [وصف] ← __FORGE_NAME__ __FORGE_VERSION__ __FORGE_DESC__
+RIN___assert __TARGET__ == "host", "رسالة"     // خطأ معالجة إن كان التعبير باطلًا
+print __COUNTER__, __COUNTER__;                // 0 1 — عدّاد يزيد عند كل توسيع
+```
+* `RIN___repeat V in LIST … RIN___endrepeat` (اختصاران `rep` `endrep`): الجسم خام بلا توجيهات داخله، تُحذف تعليقات `//` منه، ويُكرَّر بعد استبدال المعرِّف `V` و`__INDEX__` (خارج النصوص وما بعد `.`/`#`) ثم يُوسَّع، ويُسطَّح في سطر التوجيه (أرقام الأسطر محفوظة).
+* `RIN___forge`: يتحقق من الاسم (`a-z0-9_-` يبدأ بحرف) والإصدار (`x.y.z`)، ويُرجِع `Result::forge` للأدوات؛ يستعمله `libforge` (`docs/libforge.md`).
+* `__TARGET__` = `"host"` افتراضيًا ويُغيَّر بـ `-D __TARGET__='"bytecode"'`؛ `libforge` يضبطه `"bytecode"` عند ترجمة المكتبات.
+* الأخطاء: نطاق فارغ/كبير/غير صحيح، `endrepeat` بلا `repeat`، `repeat` بلا `endrepeat`، توجيه داخل الجسم، اسم/إصدار forge غير صالح، `assert` باطل.
