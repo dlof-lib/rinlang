@@ -23,7 +23,14 @@ data class RinDiagnostic(
     val notes: List<String>,
     val hints: List<String>,
     val suggestions: List<String>,
-    val causedBy: List<String>
+    val causedBy: List<String>,
+    val title: String = "",     // عنوان بشري للنوع ("Undefined variable") — يولّده المحرّك؛ فارغ مع المحرّكات القديمة
+    val category: String = "",  // "syntax" | "name" | "type" | "runtime" | "module" | "data" | "live" | "lint"
+    val label: String? = null,  // نص قصير يُرسَم بجانب السهم
+    val causes: List<String> = emptyList(),    // الأسباب الشائعة للكود (إنجليزي) من قاعدة معرفة المحرّك
+    val causesAr: List<String> = emptyList(),  // نفسها بالعربية
+    val fixes: List<String> = emptyList(),     // طرق الإصلاح (إنجليزي)
+    val fixesAr: List<String> = emptyList()    // نفسها بالعربية
 ) {
     companion object {
         fun parse(obj: JSONObject): RinDiagnostic = RinDiagnostic(
@@ -42,7 +49,14 @@ data class RinDiagnostic(
             notes = obj.optJSONArray("notes")?.let { arr -> (0 until arr.length()).map { arr.getString(it) } } ?: emptyList(),
             hints = obj.optJSONArray("help")?.let { arr -> (0 until arr.length()).map { arr.getString(it) } } ?: emptyList(),
             suggestions = obj.optJSONArray("suggestions")?.let { arr -> (0 until arr.length()).map { arr.getString(it) } } ?: emptyList(),
-            causedBy = obj.optJSONArray("causedBy")?.let { arr -> (0 until arr.length()).map { arr.getString(it) } } ?: emptyList()
+            causedBy = obj.optJSONArray("causedBy")?.let { arr -> (0 until arr.length()).map { arr.getString(it) } } ?: emptyList(),
+            title = obj.optString("title", ""),
+            category = obj.optString("category", ""),
+            label = if (obj.has("label")) obj.optString("label") else null,
+            causes = obj.optJSONArray("causes")?.let { arr -> (0 until arr.length()).map { arr.getString(it) } } ?: emptyList(),
+            causesAr = obj.optJSONArray("causesAr")?.let { arr -> (0 until arr.length()).map { arr.getString(it) } } ?: emptyList(),
+            fixes = obj.optJSONArray("fixes")?.let { arr -> (0 until arr.length()).map { arr.getString(it) } } ?: emptyList(),
+            fixesAr = obj.optJSONArray("fixesAr")?.let { arr -> (0 until arr.length()).map { arr.getString(it) } } ?: emptyList()
         )
     }
 }
