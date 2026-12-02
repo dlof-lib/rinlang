@@ -1,0 +1,5 @@
+<warp name={""} />
+<Column#root padding=16 gap=10>
+  <Input#field placeholder="type" bind={name} />
+  <Text#echo text={"Hi " + name} size=14 />
+</Column>
