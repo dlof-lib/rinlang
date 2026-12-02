@@ -94,7 +94,7 @@
    "patterns": [
     {
      "name": "meta.preprocessor.rin",
-     "match": "^\\s*RIN___(?:endcontainer|container|include|unalias|warning|define|ifndef|pragma|alias|endct|endif|error|ifdef|undef|elif|else|make|once|warn|with|def|err|ifd|ifn|inc|ct|ei|el|fi|if|mk|un|wi)\\b"
+     "match": "^\\s*RIN___(?:endcontainer|container|endrepeat|include|unalias|warning|assert|define|endrep|ifndef|pragma|repeat|alias|endct|endif|error|forge|ifdef|undef|elif|else|make|once|warn|with|def|err|ifd|ifn|inc|rep|ct|ei|el|fi|if|mk|un|wi)\\b"
     },
     {
      "name": "meta.preprocessor.rin",
@@ -102,7 +102,7 @@
     },
     {
      "name": "entity.name.function.preprocessor.rin",
-     "match": "\\b(?:__CONTAINER_DEPTH__|__CONTAINER_KIND__|__CONTAINER__|__VA_ARGS__|__RIN_PP__|__FILE__|__LINE__|__OS__|__CAT|__STR)\\b"
+     "match": "\\b(?:__CONTAINER_DEPTH__|__CONTAINER_KIND__|__FORGE_VERSION__|__FORGE_DESC__|__FORGE_NAME__|__CONTAINER__|__COUNTER__|__VA_ARGS__|__RIN_PP__|__TARGET__|__INDEX__|__FILE__|__LINE__|__OS__|__CAT|__STR)\\b"
     }
    ]
   },
