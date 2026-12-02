@@ -1,5 +1,6 @@
 #pragma once
 #include <unordered_set>
+#include <unordered_map>
 #include <map>
 #include <memory>
 #include "rin_common.h"
@@ -110,6 +111,15 @@ private:
     StmtPtr classDeclarationEx(bool isStruct, ClassKind kind, bool isAbstract, bool isFinal);
     // 'fun name(params)[: T] { body }' أو (حين allowBodyless) 'fun name(params)[: T];' بلا جسم.
     std::shared_ptr<FunctionStmt> memberFunction(bool allowBodyless);
+    // ---- Generics ----
+    std::string typeExpr();                              // Name | Name<A,B> | Name<...>?  -> نص موحَّد بلا فراغات
+    std::vector<std::string> typeArgList();              // '<' typeExpr {',' typeExpr} '>'
+    std::vector<TypeParam> typeParamsFor(const std::string& name);   // معاملات نوع أعلنتها @container بنفس الاسم
+    bool tryParseTypesDirective(std::vector<TypeParam>& out);         // types T, K: Bound;
+    std::unordered_map<std::string, std::vector<TypeParam>> containerTypes_;
+    bool genericCallAhead(const std::string& name);      // name '<' ... '>' '(' — استدلال آمن يميّز النداء العام عن المقارنة
+    std::unordered_set<std::string> genericNames_;       // أسماء دوال/أصناف عامة مُعلنة في هذا الملف
+    bool genericScanned_ = false;
     // enum Name { CaseA, CaseB = expr, ... }  (يُستدعى بعد استهلاك 'enum' في declaration())
     StmtPtr enumDeclaration();
     // match (subject) { case v1, v2 { .. } case v3 { .. } else { .. } }  (يُستدعى بعد استهلاك
