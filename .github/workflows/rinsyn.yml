@@ -1,0 +1,41 @@
+name: rinsyn
+# محرّك التلوين الرسمي RinSyn (rinsyn/) + تكامله مع محرر RinStudio الأصلي (app/src/main/cpp/editor).
+on:
+  push:
+    paths: ['rinsyn/**', 'editors/vscode-rin/**', 'syntaxes/rinsyn.tmLanguage.json', 'app/src/main/cpp/editor/**', 'tests/editor/**', '.github/workflows/rinsyn.yml']
+  pull_request:
+    paths: ['rinsyn/**', 'editors/vscode-rin/**', 'syntaxes/rinsyn.tmLanguage.json', 'app/src/main/cpp/editor/**', 'tests/editor/**']
+jobs:
+  core:
+    strategy: { matrix: { os: [ubuntu-latest, macos-latest, windows-latest] } }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: المولَّد محدَّث؟ (الجداول/الروابط/TextMate)
+        if: runner.os == 'Linux'
+        run: python3 rinsyn/scripts/gen.py --check
+      - name: مُلوِّن indsin المجمَّد يطابق المحرر؟
+        if: runner.os == 'Linux'
+        run: |
+          python3 rinsyn/scripts/vendor_indsin.py .
+          git diff --exit-code -- rinsyn/src/vendor || (echo "rinsyn/src/vendor قديم: شغّل python3 rinsyn/scripts/vendor_indsin.py ." && exit 1)
+      - name: CMake
+        run: |
+          cmake -S rinsyn -B rinsyn/cmake-build -DCMAKE_BUILD_TYPE=Release
+          cmake --build rinsyn/cmake-build --config Release
+      - name: اختبارات (Linux)
+        if: runner.os == 'Linux'
+        run: make -C rinsyn test
+      - name: Android JNI (ترجمة فقط)
+        if: runner.os == 'Linux'
+        run: g++ -std=c++17 -fsyntax-only -Irinsyn/include -Irinsyn/src -I$JAVA_HOME/include -I$JAVA_HOME/include/linux rinsyn/bindings/android/jni/rinsyn_jni.cpp
+  editor-integration:
+    # المحرر الأصلي (EditorEngine) يلوّن عبر RinSyn: اختبارات المحرر + تزامن المستند التزايدي (fuzz) على لينكس.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh tests/editor/run.sh
