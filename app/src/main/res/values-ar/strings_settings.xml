@@ -92,4 +92,9 @@
     <string name="language_picker_empty">لا توجد لغة تطابق بحثك</string>
     <string name="language_picker_count_format">%1$d دولة</string>
     <string name="language_search_clear">مسح البحث</string>
+    <string name="settings_bbr_section_title">توفير المساحة (BBR)</string>
+    <string name="settings_bbr_auto">ضغط البايتكود في الخلفية</string>
+    <string name="settings_bbr_auto_hint">يضغط ملفات .rbc/.rvm غير المستخدمة تدريجياً وبأولوية منخفضة. تبقى الملفات مقروءة لـ Rin.</string>
+    <string name="settings_bbr_only_charging">فقط أثناء الشحن</string>
+    <string name="settings_bbr_only_charging_hint">إيقاف الضغط مؤقتاً عندما لا يكون الجهاز على الشاحن.</string>
 </resources>
