@@ -41,6 +41,8 @@ add_library(
         rin_mir_builder.cpp
         rin_mir_opt.cpp
         rin_mir_jni.cpp
+        rin_studio_core.cpp
+        rin_container_processor.cpp
         binfmt/elf_format.cpp
         binfmt/ar_format.cpp
         binfmt/pe_format.cpp
@@ -183,6 +185,14 @@ if(NOT ANDROID)
 endif()
 
 target_compile_definitions(rinengine PRIVATE RIN_TERMINAL_EMBED=1)
+
+# سرعة التشغيل في نسخ Debug: AGP/CMake يبنيان Debug بـ -O0 فيعمل المحرّك بلا تحسين، وقياس المحرّك (g++ -O2 مقابل
+# -O0) يُظهر أن RinFast+Accel هما المسار الأسرع بفارق كبير فقط حين يكون المحرّك محسَّناً. نفرض -O2 على المحرّك
+# وحده (لا على باقي المشروع) في Debug؛ Release يبقى كما كان. للتعطيل (تسريع بناء Debug): -DRIN_DEBUG_OPT=OFF
+option(RIN_DEBUG_OPT "Compile the Rin engine with -O2 even in Debug builds" ON)
+if(RIN_DEBUG_OPT)
+    target_compile_options(rinengine PRIVATE $<$<CONFIG:Debug>:-O2>)
+endif()
 target_include_directories(rinengine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${RIN_LINUX_TERMINAL_DIR} ${RINSYN_DIR}/include)
 
 find_library(log-lib log)
