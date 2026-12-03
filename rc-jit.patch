@@ -1,7 +1,7 @@
-diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinlang-main/.changelog/CHANGELOG_rcjit.md /home/claude/w/rinlang-main/.changelog/CHANGELOG_rcjit.md
---- orig/rinlang-main/.changelog/CHANGELOG_rcjit.md	1970-01-01 00:00:00.000000000 +0000
-+++ /home/claude/w/rinlang-main/.changelog/CHANGELOG_rcjit.md	2026-12-03 02:43:57.944041319 +0000
-@@ -0,0 +1,7 @@
+diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/.changelog/CHANGELOG_rcjit.md new/.changelog/CHANGELOG_rcjit.md
+--- orig/.changelog/CHANGELOG_rcjit.md	1970-01-01 02:00:00.000000000 +0200
++++ new/.changelog/CHANGELOG_rcjit.md	2026-12-03 06:19:42.494899451 +0200
+@@ -0,0 +1,9 @@
 +# rc-jit
 +
 +- جديد: `rin_rcjit.h/.cpp` — مولّد كود آلة x86-64 (لينكس/ماك) لنواة Accel العددية؛ تخصيص سجلات xmm موزون بعمق الحلقات، نداءات بين النوى، BAIL آمن. الشرح: `docs/rcjit.md`.
@@ -9,9 +9,11 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
 +- **إصلاح** في `accel::run`: تصفير سجلات الإطار عند الدخول والنداء (كانت تُورَث قيم قديمة فتخالف `emitC`/rc-jit عند قراءة سجل غير مكتوب).
 +- `tools/test_rcjit.cpp`: اختبار تفاضلي بتّي (+ إصلاح حلقات لانهائية في مولّد fuzz).
 +- `rin_rcjit.cpp` أُضيف إلى كل قوائم البناء.
-diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinlang-main/.github/workflows/pages.yml /home/claude/w/rinlang-main/.github/workflows/pages.yml
---- orig/rinlang-main/.github/workflows/pages.yml	2026-12-02 05:22:13.000000000 +0000
-+++ /home/claude/w/rinlang-main/.github/workflows/pages.yml	2026-12-03 02:42:40.070470042 +0000
++- **أندرويد arm64**: خلفية AArch64 جديدة (`rin_rcjit_a64.h`، ملف رأسي يُضمَّن من `rin_rcjit.cpp` فلا تغيير في قوائم البناء). نفس الدلالات البتّية؛ `d16..d31` للسجلات المثبَّتة، `frinta/frintm/frintp`، `udiv` للمسار السريع لـ `%`، `clear_cache` قبل التنفيذ. armv7/wasm/ويندوز تبقى على المنفِّذ الداخلي.
++- اختبار: `tools/test_rcjit.cpp -DRIN_RCJIT_A64_CORPUS` + `tools/a64/sim_a64.py` (تفكيك llvm-mc + محاكاة تفاضلية بتّية + فحص ABI) يفحص المولِّد بلا جهاز arm64.
+diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/.github/workflows/pages.yml new/.github/workflows/pages.yml
+--- orig/.github/workflows/pages.yml	2026-12-03 06:19:42.150446409 +0200
++++ new/.github/workflows/pages.yml	2026-12-03 06:19:42.495106483 +0200
 @@ -101,6 +101,7 @@
                app/src/main/cpp/rin_parser.cpp \
                app/src/main/cpp/rin_make.cpp \
@@ -28,9 +30,9 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
                app/src/main/cpp/rin_container_sql.cpp \
                app/src/main/cpp/rin_interpreter.cpp \
                app/src/main/cpp/rin_artifact.cpp \
-diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinlang-main/app/src/main/cpp/CMakeLists.txt /home/claude/w/rinlang-main/app/src/main/cpp/CMakeLists.txt
---- orig/rinlang-main/app/src/main/cpp/CMakeLists.txt	2026-12-02 05:22:13.000000000 +0000
-+++ /home/claude/w/rinlang-main/app/src/main/cpp/CMakeLists.txt	2026-12-03 02:42:40.071296361 +0000
+diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/app/src/main/cpp/CMakeLists.txt new/app/src/main/cpp/CMakeLists.txt
+--- orig/app/src/main/cpp/CMakeLists.txt	2026-12-03 06:19:42.153110656 +0200
++++ new/app/src/main/cpp/CMakeLists.txt	2026-12-03 06:19:42.495276646 +0200
 @@ -34,6 +34,7 @@
          rin_parser.cpp
          rin_make.cpp
@@ -55,9 +57,9 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
              rin_container_sql.cpp
              rin_artifact.cpp
              rin_interpreter.cpp
-diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinlang-main/app/src/main/cpp/rin_accel.cpp /home/claude/w/rinlang-main/app/src/main/cpp/rin_accel.cpp
---- orig/rinlang-main/app/src/main/cpp/rin_accel.cpp	2026-12-02 05:22:13.000000000 +0000
-+++ /home/claude/w/rinlang-main/app/src/main/cpp/rin_accel.cpp	2026-12-03 02:42:23.634059407 +0000
+diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/app/src/main/cpp/rin_accel.cpp new/app/src/main/cpp/rin_accel.cpp
+--- orig/app/src/main/cpp/rin_accel.cpp	2026-12-03 06:19:42.159958911 +0200
++++ new/app/src/main/cpp/rin_accel.cpp	2026-12-03 06:19:42.495316049 +0200
 @@ -14,6 +14,7 @@
  // ============================================================================
  #include "rin_interpreter.h"
@@ -153,9 +155,9 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
      return b;
  }
  
-diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinlang-main/app/src/main/cpp/rin_accel_core.h /home/claude/w/rinlang-main/app/src/main/cpp/rin_accel_core.h
---- orig/rinlang-main/app/src/main/cpp/rin_accel_core.h	2026-12-02 05:22:13.000000000 +0000
-+++ /home/claude/w/rinlang-main/app/src/main/cpp/rin_accel_core.h	2026-12-03 02:41:30.474002788 +0000
+diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/app/src/main/cpp/rin_accel_core.h new/app/src/main/cpp/rin_accel_core.h
+--- orig/app/src/main/cpp/rin_accel_core.h	2026-12-03 06:19:42.160220065 +0200
++++ new/app/src/main/cpp/rin_accel_core.h	2026-12-03 06:19:42.495356110 +0200
 @@ -26,6 +26,7 @@
  //  النتائج عن المفسّر في الـ ULP الأخير). المنفِّذ الداخلي آمن لأن كل عملية تعليمة مستقلة.
  // ============================================================================
@@ -180,12 +182,12 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
              for (int i = 0; i < cf->nparams; i++) N[i] = R[in.b + i];
              for (auto& c : cf->consts) N[c.first] = c.second;
              for (auto& c : cf->freeIn) N[c.first] = inputs[c.second];
-diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinlang-main/app/src/main/cpp/rin_rcjit.cpp /home/claude/w/rinlang-main/app/src/main/cpp/rin_rcjit.cpp
---- orig/rinlang-main/app/src/main/cpp/rin_rcjit.cpp	1970-01-01 00:00:00.000000000 +0000
-+++ /home/claude/w/rinlang-main/app/src/main/cpp/rin_rcjit.cpp	2026-12-03 02:43:06.020296106 +0000
-@@ -0,0 +1,550 @@
+diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/app/src/main/cpp/rin_rcjit.cpp new/app/src/main/cpp/rin_rcjit.cpp
+--- orig/app/src/main/cpp/rin_rcjit.cpp	1970-01-01 02:00:00.000000000 +0200
++++ new/app/src/main/cpp/rin_rcjit.cpp	2026-12-03 06:19:42.495385057 +0200
+@@ -0,0 +1,613 @@
 +// ============================================================================
-+//  rin_rcjit.cpp — «rc-jit»: مولّد كود آلة x86-64 لنواة Accel العددية (انظر rin_rcjit.h)
++//  rin_rcjit.cpp — «rc-jit»: مولّد كود آلة (x86-64 هنا، وAArch64 في rin_rcjit_a64.h) لنواة Accel العددية (انظر rin_rcjit.h)
 +// ============================================================================
 +//
 +//  التصميم (باختصار — التفاصيل في docs/rcjit.md):
@@ -212,6 +214,12 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
 +
 +#if defined(__x86_64__) && (defined(__linux__) || defined(__APPLE__))
 +#define RIN_RCJIT_X64 1
++#elif defined(__aarch64__) && defined(__linux__)   // أندرويد arm64-v8a (يعرّف __linux__) ولينكس arm64
++#define RIN_RCJIT_A64 1
++#include "rin_rcjit_a64.h"
++#endif
++#if defined(RIN_RCJIT_X64) || defined(RIN_RCJIT_A64)
++#define RIN_RCJIT_MMAP 1
 +#include <sys/mman.h>
 +#include <unistd.h>
 +#endif
@@ -219,14 +227,14 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
 +namespace rin::rcjit {
 +
 +Code::~Code() {
-+#ifdef RIN_RCJIT_X64
++#ifdef RIN_RCJIT_MMAP
 +    if (mem_) munmap(mem_, cap_);
 +#endif
 +}
 +
-+#ifndef RIN_RCJIT_X64
++#if !defined(RIN_RCJIT_X64) && !defined(RIN_RCJIT_A64)
 +// ---------------------------------------------------------------------------
-+// معماريات غير مدعومة بعد (arm64/armv7 على أندرويد ...): rc-jit غير متاح، ويبقى المنفِّذ الداخلي.
++// معماريات غير مدعومة بعد (armv7 على أندرويد، x86 32-بت، wasm، ويندوز ...): rc-jit غير متاح، ويبقى المنفِّذ الداخلي.
 +// ---------------------------------------------------------------------------
 +const char* backendName() { return "none"; }
 +bool supported() { return false; }
@@ -234,7 +242,7 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
 +    if (why) *why = "rc-jit has no backend for this architecture";
 +    return nullptr;
 +}
-+#else
++#elif defined(RIN_RCJIT_X64)
 +
 +namespace {
 +
@@ -731,17 +739,74 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
 +    return code;
 +}
 +
-+#endif // RIN_RCJIT_X64
++#endif // RIN_RCJIT_X64 / unsupported
++
++#ifdef RIN_RCJIT_A64
++// ---------------------------------------------------------------------------
++// AArch64 (أندرويد arm64-v8a ولينكس arm64): المولِّد في rin_rcjit_a64.h، وهنا التحميل والتنفيذ فقط.
++// ---------------------------------------------------------------------------
++namespace {
++
++bool probeOnce() {
++    const char* e = std::getenv("RC_JIT");
++    if (e) {
++        std::string s = e;
++        if (s == "0" || s == "off" || s == "false" || s == "no") return false;
++    }
++    // ARMv8-A الأساسي يكفي (fp double، frint*، fcvtzs، udiv): لا فحص لميزات. نتحقق فقط أن النظام يسمح بذاكرة تنفيذية
++    // (قد ترفضها سياسات SELinux/W^X على بعض الأجهزة ⇒ يبقى المنفِّذ الداخلي).
++    const long pg = sysconf(_SC_PAGESIZE);
++    if (pg <= 0) return false;
++    void* p = mmap(nullptr, static_cast<size_t>(pg), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++    if (p == MAP_FAILED) return false;
++    *static_cast<uint32_t*>(p) = 0xD65F03C0u;   // ret
++    __builtin___clear_cache(static_cast<char*>(p), static_cast<char*>(p) + 4);
++    const bool ok = mprotect(p, static_cast<size_t>(pg), PROT_READ | PROT_EXEC) == 0;
++    munmap(p, static_cast<size_t>(pg));
++    return ok;
++}
++
++bool probe() {   // static محلي: تهيئته آمنة للخيوط (C++11)
++    static const bool ok = probeOnce();
++    return ok;
++}
++
++} // namespace
++
++const char* backendName() { return "aarch64"; }
++bool supported() { return probe(); }
++
++std::shared_ptr<Code> compile(const accel::Module& m, std::string* why) {
++    auto fail = [&](const char* s) -> std::shared_ptr<Code> { if (why) *why = s; return nullptr; };
++    if (!probe()) return fail("rc-jit unavailable (disabled or executable memory refused)");
++    std::vector<uint8_t> bytes;
++    std::string err;
++    if (!a64::generate(m, &bytes, &err)) { if (why) *why = err; return nullptr; }
++
++    const long pg = sysconf(_SC_PAGESIZE);
++    const size_t cap = (bytes.size() + static_cast<size_t>(pg) - 1) / static_cast<size_t>(pg) * static_cast<size_t>(pg);
++    void* mem = mmap(nullptr, cap, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++    if (mem == MAP_FAILED) return fail("mmap failed");
++    std::memcpy(mem, bytes.data(), bytes.size());
++    // ذاكرة التعليمات وذاكرة البيانات منفصلتان على ARM: لا بدّ من مزامنتهما قبل التنفيذ (وإلا قد يُنفَّذ محتوى قديم)
++    __builtin___clear_cache(static_cast<char*>(mem), static_cast<char*>(mem) + bytes.size());
++    if (mprotect(mem, cap, PROT_READ | PROT_EXEC) != 0) { munmap(mem, cap); return fail("mprotect failed"); }
++    auto code = std::make_shared<Code>();
++    code->mem_ = mem; code->cap_ = cap; code->bytes = bytes.size(); code->pinned = a64::pinnedMaxOf(m);
++    code->entry = reinterpret_cast<EntryFn>(mem);
++    return code;
++}
++#endif // RIN_RCJIT_A64
 +
 +} // namespace rin::rcjit
-diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinlang-main/app/src/main/cpp/rin_rcjit.h /home/claude/w/rinlang-main/app/src/main/cpp/rin_rcjit.h
---- orig/rinlang-main/app/src/main/cpp/rin_rcjit.h	1970-01-01 00:00:00.000000000 +0000
-+++ /home/claude/w/rinlang-main/app/src/main/cpp/rin_rcjit.h	2026-12-03 02:29:12.961784448 +0000
+diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/app/src/main/cpp/rin_rcjit.h new/app/src/main/cpp/rin_rcjit.h
+--- orig/app/src/main/cpp/rin_rcjit.h	1970-01-01 02:00:00.000000000 +0200
++++ new/app/src/main/cpp/rin_rcjit.h	2026-12-03 06:19:42.495406630 +0200
 @@ -0,0 +1,50 @@
 +// ============================================================================
 +//  rin_rcjit.h — «rc-jit»: مولّد كود آلة أصلي لنواة Rin Accel العددية
 +// ============================================================================
-+//  يأخذ accel::Module (بعد accel::verify) ويولّد كود آلة x86-64 حقيقياً في ذاكرة تنفيذية.
++//  يأخذ accel::Module (بعد accel::verify) ويولّد كود آلة حقيقياً (x86-64 أو AArch64) في ذاكرة تنفيذية.
 +//  الدلالات مطابقة بتّياً لـ accel::run (نفس النتائج، نفس قرار BAIL، نفس المخرجات).
 +//
 +//  الاستعمال:
@@ -750,7 +815,7 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
 +//      else { /* BAIL: أعد التنفيذ بالمسار العادي */ }
 +//
 +//  التوقيع مطابق لـ <prefix>_entry الذي يولّده accel::emitC.
-+//  التحكم: متغيّر البيئة RC_JIT=0|off|false|no يعطّله. المعماريات غير x86-64: supported()=false.
++//  التحكم: متغيّر البيئة RC_JIT=0|off|false|no يعطّله. المعماريات غير x86-64/AArch64 (armv7، wasm ...): supported()=false.
 +// ============================================================================
 +#pragma once
 +#include <cstddef>
@@ -781,16 +846,506 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
 +    size_t cap_ = 0;
 +};
 +
-+const char* backendName();   // "x86-64" أو "none"
++const char* backendName();   // "x86-64" أو "aarch64" أو "none"
 +bool supported();            // هل يعمل rc-jit على هذا الجهاز/البيئة؟
 +
 +// يعيد nullptr (ويملأ why) إن لم يمكن التوليد؛ المنادي يرجع حينها للمنفِّذ الداخلي accel::run.
 +std::shared_ptr<Code> compile(const accel::Module& m, std::string* why = nullptr);
 +
 +} // namespace rin::rcjit
-diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinlang-main/bindings/CMakeLists.txt /home/claude/w/rinlang-main/bindings/CMakeLists.txt
---- orig/rinlang-main/bindings/CMakeLists.txt	2026-12-02 05:22:13.000000000 +0000
-+++ /home/claude/w/rinlang-main/bindings/CMakeLists.txt	2026-12-03 02:42:40.074768661 +0000
+diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/app/src/main/cpp/rin_rcjit_a64.h new/app/src/main/cpp/rin_rcjit_a64.h
+--- orig/app/src/main/cpp/rin_rcjit_a64.h	1970-01-01 02:00:00.000000000 +0200
++++ new/app/src/main/cpp/rin_rcjit_a64.h	2026-12-03 06:19:42.495203750 +0200
+@@ -0,0 +1,486 @@
++// ============================================================================
++//  rin_rcjit_a64.h — خلفية AArch64 (arm64) لـ rc-jit: أندرويد arm64-v8a ولينكس arm64
++// ============================================================================
++//  ملف رأسي فقط (header-only) كي لا تتغيّر قوائم البناء (CMake/build_all/wasm...). المولِّد مستقل عن المضيف:
++//  يولّد بايتات AArch64 من accel::Module على أي معمارية، ويُحمَّل وينفَّذ فقط حين تكون العملية نفسها arm64
++//  (انظر rin_rcjit.cpp). هذا الفصل هو ما يسمح باختبار المولِّد على x86 (tools/a64/ : تفكيك LLVM + محاكٍ تفاضلي).
++//
++//  نفس التصميم والدلالات البتّية لخلفية x86-64 (docs/rcjit.md)، مع فروق المعمارية:
++//   • السجلات الافتراضية (double): كلها لها «بيت» في إطار المكدّس عند [sp + 8*v]؛ أكثر 16 سجلاً استعمالاً
++//     (موزونة بعمق الحلقات ×8) تُثبَّت في d16..d31 (caller-saved في AAPCS64 فلا حاجة لحفظها في الـ thunk)؛
++//     d0..d2 مؤقتة. لا يُستعمل d8..d15 إطلاقاً (callee-saved) فيبقى العقد مع C سليماً.
++//   • اتفاقية النداء الداخلية: x0 = مؤشر نافذة الوسائط، النتيجة في d0، وكل d (0..31) مُتلَف عبر النداء؛
++//     المنادي يُفرغ المثبَّتة قبل النداء ويعيد تحميلها بعده. x19 = سياق التشغيل (callee-saved) طوال التنفيذ.
++//     x9..x17 مؤقتة. x29/x30 تُحفظ في كل دالة (stp/ldp).
++//   • BAIL: قفز إلى مقطع الـ thunk يعيد sp من x19 ويرجّع 0 (لا فحص لكل نداء، ولا destructors في الإطارات المولَّدة).
++//   • دلالات NaN: الشروط تُستعمل بعد fcmp بحيث تكون «غير مرتَّب» خطأً دائماً في < <= > >= == وصحيحاً في != و!(..):
++//        LT→MI  LE→LS  GT→GT  GE→GE  EQ→EQ  NE→NE   !LT→PL  !LE→HI  !GT→LE  !GE→LT     (لا تُستعمل lt/le/hs/lo)
++//   • round بعيداً عن الصفر = frinta (تطابق std::round حرفياً)، floor=frintm، ceil=frintp، abs/neg على بتّ الإشارة،
++//     sqrt لسالب BAIL، لا FMA أبداً (لا تُولَّد fmadd/fmsub).
++//   • % : مسار سريع (صحيح موجب < 2^32 بقسمة udiv 32-بت) يطابق fastMod حرفياً، وغيره يُنادي fastMod.
++//   • قيود: b.cond ±1MB ⇒ الوحدة التي يتجاوز كودها ~1MB تُرفَض (يبقى المنفِّذ الداخلي)؛ ldr/str بإزاحة مقيَّسة ≤ 4095
++//     خانة ⇒ nregs/nInputs/outputs ≤ 4000.
++// ============================================================================
++#pragma once
++#include <algorithm>
++#include <cmath>
++#include <cstdint>
++#include <cstring>
++#include <initializer_list>
++#include <string>
++#include <utility>
++#include <vector>
++
++#include "rin_accel_core.h"
++
++namespace rin::rcjit::a64 {
++
++using accel::Func;
++using accel::Ins;
++using accel::Module;
++using accel::Op;
++
++inline double h_pow(double a, double b) { return std::pow(a, b); }
++inline double h_mod(double a, double b) { return accel::fastMod(a, b); }
++
++enum Cond { EQ = 0, NE = 1, CS = 2, CC = 3, MI = 4, PL = 5, VS = 6, VC = 7, HI = 8, LS = 9, GE = 10, LT = 11, GT = 12, LE = 13 };
++
++constexpr int SP = 31, XZR = 31;   // في add/sub-imm و ldr/str الأساس: 31 = sp؛ كسجل بيانات: xzr
++
++// ---- مُجمِّع AArch64 مصغَّر: ما يلزم فقط (كل تعليمة 32 بت) --------------------------------------------
++struct Asm {
++    std::vector<uint32_t> w;
++    bool ok = true;   // يصير false عند تجاوز مدى قفزة/إزاحة
++    size_t pos() const { return w.size(); }
++    void u(uint32_t v) { w.push_back(v); }
++
++    // ذاكرة (إزاحات مقيَّسة ×8)
++    void ldrD(int d, int base, int off) { chk(off, 8); u(0xFD400000u | (uint32_t(off / 8) << 10) | (uint32_t(base) << 5) | uint32_t(d)); }
++    void strD(int d, int base, int off) { chk(off, 8); u(0xFD000000u | (uint32_t(off / 8) << 10) | (uint32_t(base) << 5) | uint32_t(d)); }
++    void ldrX(int x, int base, int off) { chk(off, 8); u(0xF9400000u | (uint32_t(off / 8) << 10) | (uint32_t(base) << 5) | uint32_t(x)); }
++    void strX(int x, int base, int off) { chk(off, 8); u(0xF9000000u | (uint32_t(off / 8) << 10) | (uint32_t(base) << 5) | uint32_t(x)); }
++    void stpX(int a, int b, int base, int off) { chkp(off); u(0xA9000000u | (uint32_t((off / 8) & 0x7F) << 15) | (uint32_t(b) << 10) | (uint32_t(base) << 5) | uint32_t(a)); }
++    void ldpX(int a, int b, int base, int off) { chkp(off); u(0xA9400000u | (uint32_t((off / 8) & 0x7F) << 15) | (uint32_t(b) << 10) | (uint32_t(base) << 5) | uint32_t(a)); }
++    void stpFpLrPre() { u(0xA9BF7BFDu); }    // stp x29, x30, [sp, #-16]!
++    void ldpFpLrPost() { u(0xA8C17BFDu); }   // ldp x29, x30, [sp], #16
++
++    // fp عددية (double)
++    void fmovDD(int d, int n) { u(0x1E604000u | (uint32_t(n) << 5) | uint32_t(d)); }
++    void fmovDX(int d, int x) { u(0x9E670000u | (uint32_t(x) << 5) | uint32_t(d)); }
++    void fop(uint32_t base, int d, int n, int m) { u(base | (uint32_t(m) << 16) | (uint32_t(n) << 5) | uint32_t(d)); }
++    void fadd(int d, int n, int m) { fop(0x1E602800u, d, n, m); }
++    void fsub(int d, int n, int m) { fop(0x1E603800u, d, n, m); }
++    void fmul(int d, int n, int m) { fop(0x1E600800u, d, n, m); }
++    void fdiv(int d, int n, int m) { fop(0x1E601800u, d, n, m); }
++    void f1(uint32_t base, int d, int n) { u(base | (uint32_t(n) << 5) | uint32_t(d)); }
++    void fneg(int d, int n) { f1(0x1E614000u, d, n); }
++    void fabs_(int d, int n) { f1(0x1E60C000u, d, n); }
++    void fsqrt(int d, int n) { f1(0x1E61C000u, d, n); }
++    void frintm(int d, int n) { f1(0x1E654000u, d, n); }   // floor
++    void frintp(int d, int n) { f1(0x1E64C000u, d, n); }   // ceil
++    void frinta(int d, int n) { f1(0x1E664000u, d, n); }   // round half away from zero (= std::round)
++    void fcmp(int n, int m) { u(0x1E602000u | (uint32_t(m) << 16) | (uint32_t(n) << 5)); }
++    void fcmpZero(int n) { u(0x1E602008u | (uint32_t(n) << 5)); }
++    void fcsel(int d, int n, int m, int cond) { u(0x1E600C00u | (uint32_t(m) << 16) | (uint32_t(cond) << 12) | (uint32_t(n) << 5) | uint32_t(d)); }
++    void fcvtzsX(int x, int d) { u(0x9E780000u | (uint32_t(d) << 5) | uint32_t(x)); }
++    void scvtfX(int d, int x) { u(0x9E620000u | (uint32_t(x) << 5) | uint32_t(d)); }
++    void ucvtfW(int d, int w) { u(0x1E630000u | (uint32_t(w) << 5) | uint32_t(d)); }
++
++    // صحيحة
++    void movz(int x, uint16_t imm, int hw) { u(0xD2800000u | (uint32_t(hw) << 21) | (uint32_t(imm) << 5) | uint32_t(x)); }
++    void movk(int x, uint16_t imm, int hw) { u(0xF2800000u | (uint32_t(hw) << 21) | (uint32_t(imm) << 5) | uint32_t(x)); }
++    void movImm64(int x, uint64_t v) {
++        movz(x, uint16_t(v & 0xFFFF), 0);
++        for (int hw = 1; hw < 4; hw++) { const uint16_t c = uint16_t((v >> (16 * hw)) & 0xFFFF); if (c) movk(x, c, hw); }
++    }
++    void movRR(int d, int m) { u(0xAA0003E0u | (uint32_t(m) << 16) | uint32_t(d)); }                     // mov xd, xm (m≠sp)
++    void movFromSp(int d) { u(0x910003E0u | uint32_t(d)); }                                               // mov xd, sp
++    void movToSp(int n) { u(0x9100001Fu | (uint32_t(n) << 5)); }                                          // mov sp, xn
++    void addImm12(int d, int n, uint32_t imm, bool sh) { u(0x91000000u | (sh ? 1u << 22 : 0) | (imm << 10) | (uint32_t(n) << 5) | uint32_t(d)); }
++    void subImm12(int d, int n, uint32_t imm, bool sh) { u(0xD1000000u | (sh ? 1u << 22 : 0) | (imm << 10) | (uint32_t(n) << 5) | uint32_t(d)); }
++    void addImm(int d, int n, uint32_t v) {   // v < 2^24
++        if (v >= (1u << 24)) { ok = false; return; }
++        const uint32_t hi = v >> 12, lo = v & 0xFFF;
++        if (hi) { addImm12(d, n, hi, true); if (lo) addImm12(d, d, lo, false); }
++        else addImm12(d, n, lo, false);
++    }
++    void subImm(int d, int n, uint32_t v) {
++        if (v >= (1u << 24)) { ok = false; return; }
++        const uint32_t hi = v >> 12, lo = v & 0xFFF;
++        if (hi) { subImm12(d, n, hi, true); if (lo) subImm12(d, d, lo, false); }
++        else subImm12(d, n, lo, false);
++    }
++    void cmpRR(int n, int m) { u(0xEB00001Fu | (uint32_t(m) << 16) | (uint32_t(n) << 5)); }               // cmp xn, xm
++    void cmpImm(int n, uint32_t imm) { u(0xF100001Fu | (imm << 10) | (uint32_t(n) << 5)); }               // cmp xn, #imm12
++    void csel(int d, int n, int m, int cond) { u(0x9A800000u | (uint32_t(m) << 16) | (uint32_t(cond) << 12) | (uint32_t(n) << 5) | uint32_t(d)); }
++    void cset(int w, int cond) { u(0x1A9F07E0u | (uint32_t(cond ^ 1) << 12) | uint32_t(w)); }               // cset wd, cond
++    void lsr32(int d, int n) { u(0xD340FC00u | (32u << 16) | (uint32_t(n) << 5) | uint32_t(d)); }          // lsr xd, xn, #32
++    void udivW(int d, int n, int m) { u(0x1AC00800u | (uint32_t(m) << 16) | (uint32_t(n) << 5) | uint32_t(d)); }
++    void msubW(int d, int n, int m, int ra) { u(0x1B008000u | (uint32_t(m) << 16) | (uint32_t(ra) << 10) | (uint32_t(n) << 5) | uint32_t(d)); }
++    void blr(int x) { u(0xD63F0000u | (uint32_t(x) << 5)); }
++    void ret() { u(0xD65F03C0u); }
++
++    // قفزات — تعيد موضع التعليمة للترقيع لاحقاً (bind)
++    size_t b() { u(0x14000000u); return pos() - 1; }
++    size_t bl() { u(0x94000000u); return pos() - 1; }
++    size_t bcond(int cond) { u(0x54000000u | uint32_t(cond)); return pos() - 1; }
++    size_t cbnzX(int x) { u(0xB5000000u | uint32_t(x)); return pos() - 1; }
++    // يرقّع قفزة في الموضع at لتصل إلى الهدف (مواضع بالكلمات). b/bl: imm26، b.cond/cbnz: imm19 في [23:5]
++    void bind(size_t at, size_t target) {
++        const int64_t off = int64_t(target) - int64_t(at);
++        const uint32_t ins = w[at];
++        if ((ins & 0x7C000000u) == 0x14000000u) {   // b / bl
++            if (off < -(1 << 25) || off >= (1 << 25)) { ok = false; return; }
++            w[at] = (ins & 0xFC000000u) | (uint32_t(off) & 0x03FFFFFFu);
++        } else {                                      // b.cond / cbnz
++            if (off < -(1 << 18) || off >= (1 << 18)) { ok = false; return; }
++            w[at] = (ins & 0xFF00001Fu) | ((uint32_t(off) & 0x7FFFFu) << 5);
++        }
++    }
++
++private:
++    void chk(int off, int scale) { if (off < 0 || off % scale || off / scale > 4095) ok = false; }
++    void chkp(int off) { if (off % 8 || off / 8 < -64 || off / 8 > 63) ok = false; }
++};
++
++constexpr int kScratch = 3;                       // d0..d2 مؤقتة (d0 = قيمة العودة)
++constexpr int kFirstPinned = 16;                  // d16..d31
++constexpr int kMaxPinned = 16;
++// سياق التشغيل (x19): نفس تخطيط خلفية x86
++constexpr int kCtxIn = 0, kCtxLimit = 8, kCtxDepth = 16, kCtxOutv = 32, kCtxRet = 40;
++constexpr int kThunkFrame = 96, kThunkSaveFpLr = 64, kThunkSaveX19 = 80;
++constexpr int kMaxSlots = 4000;                   // حد nregs/nInputs/outputs (إزاحة ldr/str المقيَّسة)
++constexpr size_t kMaxCodeBytes = 1000000;         // b.cond مداه ±1MB
++
++struct Gen {
++    const Module& m;
++    Asm a;
++    size_t bailPos = 0;
++    std::vector<size_t> fnPos;
++    std::vector<std::pair<size_t, int>> callFix;   // (موضع bl، callee)
++
++    const Func* f = nullptr;
++    int fi = 0, F = 0;
++    std::vector<int> xm;
++    std::vector<size_t> pcPos;
++    std::vector<std::pair<size_t, int>> jfix;      // (موضع القفزة، pc)
++    struct Slow { std::vector<size_t> jumps; size_t done; };
++    std::vector<Slow> slows;
++    int pinnedCount = 0;
++
++    explicit Gen(const Module& mod) : m(mod) {}
++
++    int32_t off(int v) const { return 8 * v; }
++    int px(int v) const { return xm[static_cast<size_t>(v)]; }
++    void ld(int x, int v) { if (px(v) >= 0) { if (px(v) != x) a.fmovDD(x, px(v)); } else a.ldrD(x, SP, off(v)); }
++    void st(int v, int x) { if (px(v) >= 0) { if (px(v) != x) a.fmovDD(px(v), x); } else a.strD(x, SP, off(v)); }
++    int xr(int v, int scratch) { if (px(v) >= 0) return px(v); a.ldrD(scratch, SP, off(v)); return scratch; }
++    int dr(int v) const { return px(v) >= 0 ? px(v) : 0; }                 // سجل الوجهة (المثبَّت أو d0)
++    void fin(int v) { if (px(v) < 0) a.strD(0, SP, off(v)); }               // أنهِ الكتابة: إن لم يكن مثبَّتاً خزّن d0
++    void spillAll() { for (int v = 0; v < f->nregs; v++) if (px(v) >= 0) a.strD(px(v), SP, off(v)); }
++    void reloadAll() { for (int v = 0; v < f->nregs; v++) if (px(v) >= 0) a.ldrD(px(v), SP, off(v)); }
++    void jmpBail(int cc) { size_t p = a.bcond(cc); a.bind(p, bailPos); }
++
++    template <class Fn> void forRegs(const Ins& in, Fn fn) const {
++        switch (in.op) {
++        case Op::MOV: case Op::NEG: case Op::NOT: case Op::ABS: case Op::SQRT: case Op::FLOOR: case Op::CEIL: case Op::ROUND:
++            fn(in.d); fn(in.a); break;
++        case Op::ADD: case Op::SUB: case Op::MUL: case Op::DIV: case Op::MOD: case Op::LT: case Op::LE: case Op::GT:
++        case Op::GE: case Op::EQ: case Op::NE: case Op::POW: case Op::MIN: case Op::MAX:
++            fn(in.d); fn(in.a); fn(in.b); break;
++        case Op::JT: case Op::JF: fn(in.a); break;
++        case Op::JLT: case Op::JLE: case Op::JGT: case Op::JGE: case Op::JEQ: case Op::JNE:
++        case Op::JNLT: case Op::JNLE: case Op::JNGT: case Op::JNGE: fn(in.a); fn(in.b); break;
++        case Op::CALL: {
++            fn(in.d);
++            const int np = m.fns[static_cast<size_t>(in.a)].nparams;
++            for (int i = 0; i < np; i++) fn(in.b + i);
++            break; }
++        case Op::RET: fn(in.a); break;
++        default: break;
++        }
++    }
++
++    void choosePinned() {
++        const int n = static_cast<int>(f->code.size());
++        std::vector<int> depth(static_cast<size_t>(n), 0);
++        for (int pc = 0; pc < n; pc++) {
++            const Ins& in = f->code[static_cast<size_t>(pc)];
++            bool isJ = false;
++            switch (in.op) {
++            case Op::JMP: case Op::JT: case Op::JF: case Op::JLT: case Op::JLE: case Op::JGT: case Op::JGE: case Op::JEQ:
++            case Op::JNE: case Op::JNLT: case Op::JNLE: case Op::JNGT: case Op::JNGE: isJ = true; break;
++            default: break;
++            }
++            if (isJ && in.d <= pc) for (int k = in.d; k <= pc; k++) depth[static_cast<size_t>(k)]++;
++        }
++        std::vector<double> w(static_cast<size_t>(f->nregs), 0.0);
++        for (int pc = 0; pc < n; pc++) {
++            const double wt = std::pow(8.0, std::min(depth[static_cast<size_t>(pc)], 5));
++            forRegs(f->code[static_cast<size_t>(pc)], [&](int r) { w[static_cast<size_t>(r)] += wt; });
++        }
++        if (fi == 0) for (auto& o : m.outputs) w[static_cast<size_t>(o.second)] += 1.0;
++        for (int i = 0; i < f->nparams; i++) w[static_cast<size_t>(i)] += 1.0;
++        std::vector<int> order;
++        for (int r = 0; r < f->nregs; r++) if (w[static_cast<size_t>(r)] > 0) order.push_back(r);
++        std::stable_sort(order.begin(), order.end(), [&](int x, int y) { return w[static_cast<size_t>(x)] > w[static_cast<size_t>(y)]; });
++        xm.assign(static_cast<size_t>(f->nregs), -1);
++        pinnedCount = 0;
++        for (int r : order) { if (pinnedCount >= kMaxPinned) break; xm[static_cast<size_t>(r)] = kFirstPinned + pinnedCount++; }
++    }
++
++    // ---- العمليات -----------------------------------------------------------------------------------
++    void jumpTo(int cc, int pc) { jfix.push_back({a.bcond(cc), pc}); }
++
++    // d ← (cond بعد fcmp) ? 1.0 : 0.0   (cset ثم ucvtf: 0.0 موجب دائماً، كما في المرجع)
++    void boolOut(int d, int cc) { a.cset(9, cc); a.ucvtfW(dr(d), 9); fin(d); }
++
++    void cmpValue(const Ins& in) {
++        const int x = xr(in.a, 0), y = xr(in.b, 1);
++        a.fcmp(x, y);
++        int cc = EQ;
++        switch (in.op) {
++        case Op::LT: cc = MI; break; case Op::LE: cc = LS; break; case Op::GT: cc = GT; break;
++        case Op::GE: cc = GE; break; case Op::EQ: cc = EQ; break; default: cc = NE; break;
++        }
++        boolOut(in.d, cc);
++    }
++
++    void cmpJump(const Ins& in) {
++        const int x = xr(in.a, 0), y = xr(in.b, 1);
++        a.fcmp(x, y);
++        int cc = EQ;
++        switch (in.op) {
++        case Op::JLT: cc = MI; break;  case Op::JLE: cc = LS; break;  case Op::JGT: cc = GT; break;  case Op::JGE: cc = GE; break;
++        case Op::JEQ: cc = EQ; break;  case Op::JNE: cc = NE; break;
++        case Op::JNLT: cc = PL; break; case Op::JNLE: cc = HI; break; case Op::JNGT: cc = LE; break; case Op::JNGE: cc = LT; break;
++        default: break;
++        }
++        jumpTo(cc, in.d);
++    }
++
++    void callHelper(const void* fn) {
++        spillAll();
++        a.movImm64(16, reinterpret_cast<uint64_t>(fn));
++        a.blr(16);
++        reloadAll();
++    }
++
++    void emitMod(const Ins& in) {
++        ld(0, in.a); ld(1, in.b);
++        a.fcmpZero(1); jmpBail(EQ);                           // b == 0 → BAIL (NaN: EQ كاذب فلا يتخلّى)
++        Slow s;
++        a.fcvtzsX(9, 0); a.fcvtzsX(10, 1);
++        a.scvtfX(2, 9);  a.fcmp(2, 0); s.jumps.push_back(a.bcond(NE));    // غير مرتَّب (NaN) ⇒ NE صحيح ⇒ المسار البطيء
++        a.scvtfX(2, 10); a.fcmp(2, 1); s.jumps.push_back(a.bcond(NE));
++        a.cmpImm(9, 0);  s.jumps.push_back(a.bcond(LE));
++        a.cmpImm(10, 0); s.jumps.push_back(a.bcond(LE));
++        a.lsr32(11, 9);  s.jumps.push_back(a.cbnzX(11));
++        a.lsr32(11, 10); s.jumps.push_back(a.cbnzX(11));
++        a.udivW(11, 9, 10); a.msubW(11, 11, 10, 9);           // w11 = a - (a/b)*b
++        a.ucvtfW(0, 11);
++        s.done = a.pos();
++        st(in.d, 0);
++        slows.push_back(std::move(s));
++    }
++
++    void flushSlows() {
++        for (auto& s : slows) {
++            for (size_t j : s.jumps) a.bind(j, a.pos());
++            callHelper(reinterpret_cast<const void*>(&h_mod));
++            size_t p = a.b(); a.bind(p, s.done);
++        }
++        slows.clear();
++    }
++
++    void emitCall(const Ins& in) {
++        const Func& cf = m.fns[static_cast<size_t>(in.a)];
++        a.ldrX(9, 19, kCtxDepth); a.addImm12(9, 9, 1, false);
++        a.ldrX(10, 19, kCtxLimit); a.cmpRR(9, 10); jmpBail(GE);          // depth+1 >= limit → BAIL
++        a.strX(9, 19, kCtxDepth);
++        spillAll();
++        a.addImm(0, SP, static_cast<uint32_t>(off(cf.nparams > 0 ? in.b : 0)));
++        callFix.push_back({a.bl(), in.a});
++        a.ldrX(9, 19, kCtxDepth); a.subImm12(9, 9, 1, false); a.strX(9, 19, kCtxDepth);
++        reloadAll();
++        st(in.d, 0);
++    }
++
++    void emitEpilogue() { a.movToSp(29); a.ldpFpLrPost(); a.ret(); }
++
++    void emitIns(const Ins& in) {
++        auto bin = [&](void (Asm::*op)(int, int, int)) {
++            const int x = xr(in.a, 0), y = xr(in.b, 1);
++            (a.*op)(dr(in.d), x, y); fin(in.d);
++        };
++        auto un = [&](void (Asm::*op)(int, int)) { const int x = xr(in.a, 0); (a.*op)(dr(in.d), x); fin(in.d); };
++        switch (in.op) {
++        case Op::MOV: if (px(in.d) >= 0) ld(px(in.d), in.a); else a.strD(xr(in.a, 0), SP, off(in.d)); break;
++        case Op::ADD: bin(&Asm::fadd); break;
++        case Op::SUB: bin(&Asm::fsub); break;
++        case Op::MUL: bin(&Asm::fmul); break;
++        case Op::DIV: {
++            const int y = xr(in.b, 1);
++            a.fcmpZero(y); jmpBail(EQ);
++            const int x = xr(in.a, 0);
++            a.fdiv(dr(in.d), x, y); fin(in.d);
++            break; }
++        case Op::MOD: emitMod(in); break;
++        case Op::NEG: un(&Asm::fneg); break;
++        case Op::NOT: a.fcmpZero(xr(in.a, 0)); boolOut(in.d, EQ); break;
++        case Op::LT: case Op::LE: case Op::GT: case Op::GE: case Op::EQ: case Op::NE: cmpValue(in); break;
++        case Op::JMP: jfix.push_back({a.b(), in.d}); break;
++        case Op::JT: a.fcmpZero(xr(in.a, 0)); jumpTo(NE, in.d); break;     // NaN ≠ 0 ⇒ يقفز (كما R != 0)
++        case Op::JF: a.fcmpZero(xr(in.a, 0)); jumpTo(EQ, in.d); break;
++        case Op::JLT: case Op::JLE: case Op::JGT: case Op::JGE: case Op::JEQ: case Op::JNE:
++        case Op::JNLT: case Op::JNLE: case Op::JNGT: case Op::JNGE: cmpJump(in); break;
++        case Op::ABS: un(&Asm::fabs_); break;
++        case Op::SQRT: {
++            const int x = xr(in.a, 0);
++            a.fcmpZero(x); jmpBail(MI);                                    // a < 0 → BAIL (NaN و-0 لا يتخلّيان)
++            a.fsqrt(dr(in.d), x); fin(in.d);
++            break; }
++        case Op::FLOOR: un(&Asm::frintm); break;
++        case Op::CEIL: un(&Asm::frintp); break;
++        case Op::ROUND: un(&Asm::frinta); break;
++        case Op::POW:
++            ld(0, in.a); ld(1, in.b);
++            callHelper(reinterpret_cast<const void*>(&h_pow));
++            st(in.d, 0);
++            break;
++        case Op::MIN: {   // (b<a)?b:a
++            const int x = xr(in.a, 0), y = xr(in.b, 1);
++            a.fcmp(y, x); a.fcsel(dr(in.d), y, x, MI); fin(in.d);
++            break; }
++        case Op::MAX: {   // (b>a)?b:a
++            const int x = xr(in.a, 0), y = xr(in.b, 1);
++            a.fcmp(y, x); a.fcsel(dr(in.d), y, x, GT); fin(in.d);
++            break; }
++        case Op::CALL: emitCall(in); break;
++        case Op::RET:
++            if (fi == 0 && !m.outputs.empty()) {
++                a.ldrX(9, 19, kCtxOutv);
++                for (size_t k = 0; k < m.outputs.size(); k++) a.strD(xr(m.outputs[k].second, 1), 9, static_cast<int>(8 * k));
++            }
++            ld(0, in.a);
++            emitEpilogue();
++            break;
++        case Op::BAIL: { size_t p = a.b(); a.bind(p, bailPos); break; }
++        default: { size_t p = a.b(); a.bind(p, bailPos); break; }
++        }
++    }
++
++    void emitFunction(int idx) {
++        f = &m.fns[static_cast<size_t>(idx)];
++        fi = idx;
++        F = ((8 * f->nregs) + 15) & ~15;
++        choosePinned();
++        fnPos[static_cast<size_t>(idx)] = a.pos();
++        a.stpFpLrPre(); a.movFromSp(29);
++        if (F) a.subImm(SP, SP, static_cast<uint32_t>(F));
++        for (int v = f->nparams; v < f->nregs; v++) {            // تصفير (مثل emitC و x86) ثم الوسائط ثم الثوابت ثم الحرة
++            if (px(v) >= 0) a.fmovDX(px(v), XZR); else a.strX(XZR, SP, off(v));
++        }
++        for (int i = 0; i < f->nparams; i++) {
++            if (px(i) >= 0) a.ldrD(px(i), 0, 8 * i);
++            else { a.ldrD(0, 0, 8 * i); a.strD(0, SP, off(i)); }
++        }
++        for (auto& c : f->consts) {
++            uint64_t bits; std::memcpy(&bits, &c.second, 8);
++            a.movImm64(9, bits); a.fmovDX(dr(c.first), 9); fin(c.first);
++        }
++        if (!f->freeIn.empty()) {
++            a.ldrX(9, 19, kCtxIn);
++            for (auto& c : f->freeIn) { a.ldrD(dr(c.first), 9, 8 * c.second); fin(c.first); }
++        }
++        pcPos.assign(f->code.size() + 1, 0);
++        jfix.clear();
++        for (size_t pc = 0; pc < f->code.size(); pc++) { pcPos[pc] = a.pos(); emitIns(f->code[pc]); }
++        pcPos[f->code.size()] = a.pos();
++        flushSlows();
++        for (auto& j : jfix) a.bind(j.first, pcPos[static_cast<size_t>(j.second)]);
++    }
++
++    // الـ thunk: توقيع C (x0=args x1=in x2=limit x3=ret x4=outv) → سياق على المكدّس، x19 = السياق
++    void emitEntry(uint64_t depthCap, size_t* f0call) {
++        a.subImm(SP, SP, kThunkFrame);
++        a.stpX(29, 30, SP, kThunkSaveFpLr);
++        a.strX(19, SP, kThunkSaveX19);
++        a.movImm64(9, depthCap); a.cmpRR(2, 9); a.csel(2, 9, 2, GT);      // limit = min(limit, cap)
++        a.cmpImm(2, 1);
++        size_t failJ = a.bcond(LT);
++        a.strX(1, SP, kCtxIn);
++        a.strX(2, SP, kCtxLimit);
++        a.strX(XZR, SP, kCtxDepth);
++        a.strX(4, SP, kCtxOutv);
++        a.strX(3, SP, kCtxRet);
++        a.movFromSp(19);
++        *f0call = a.bl();                                                   // x0 (args) لم يُمسّ
++        a.ldrX(9, 19, kCtxRet);
++        a.strD(0, 9, 0);
++        a.movz(0, 1, 0);
++        size_t okJ = a.b();
++        bailPos = a.pos();                                                  // BAIL: sp ← السياق، ثم إرجاع 0
++        a.movToSp(19);
++        size_t failPos = a.pos();
++        a.bind(failJ, failPos);
++        a.movz(0, 0, 0);
++        a.bind(okJ, a.pos());
++        a.ldrX(19, SP, kThunkSaveX19);
++        a.ldpX(29, 30, SP, kThunkSaveFpLr);
++        a.addImm(SP, SP, kThunkFrame);
++        a.ret();
++    }
++};
++
++// يولّد كود AArch64 للوحدة. true عند النجاح (out = بايتات little-endian، حجمها مضاعف 4، نقطة الدخول عند الصفر).
++// الكود يستدعي h_pow/h_mod بعنوانيهما في هذه العملية (movz/movk + blr): لذا لا يصحّ نقل البايتات لعملية أخرى
++// إلا للاختبار (المحاكي يستبدل العنوانين: انظر helperAddrs).
++inline void helperAddrs(uint64_t* pow, uint64_t* mod) {
++    *pow = reinterpret_cast<uint64_t>(&h_pow);
++    *mod = reinterpret_cast<uint64_t>(&h_mod);
++}
++inline bool generate(const Module& m, std::vector<uint8_t>* out, std::string* why) {
++    auto fail = [&](const char* s) { if (why) *why = s; return false; };
++    if (m.fns.empty()) return fail("empty module");
++    if (m.nInputs > kMaxSlots || m.outputs.size() > static_cast<size_t>(kMaxSlots)) return fail("too many inputs/outputs for rc-jit arm64");
++    size_t maxFrame = 64;
++    for (auto& fn : m.fns) {
++        if (fn.nregs > kMaxSlots) return fail("function too large for rc-jit arm64 (nregs)");
++        maxFrame = std::max(maxFrame, static_cast<size_t>(((8 * fn.nregs + 15) & ~15) + 16));
++    }
++    // سقف عمق النداء الأصلي: لا نستهلك أكثر من ~384KB من مكدّس C (BAIL آمن دائماً: يُعاد التنفيذ بالمسار العادي)
++    const uint64_t depthCap = std::max<uint64_t>(8, (384u * 1024u) / maxFrame);
++
++    Gen g(m);
++    g.fnPos.assign(m.fns.size(), 0);
++    size_t f0call = 0;
++    g.emitEntry(depthCap, &f0call);
++    for (size_t i = 0; i < m.fns.size(); i++) {
++        g.emitFunction(static_cast<int>(i));
++        if (g.a.pos() * 4 > kMaxCodeBytes) return fail("module too large for rc-jit arm64 (branch range)");
++    }
++    g.a.bind(f0call, g.fnPos[0]);
++    for (auto& c : g.callFix) g.a.bind(c.first, g.fnPos[static_cast<size_t>(c.second)]);
++    if (!g.a.ok) return fail("rc-jit arm64: offset/branch out of range");
++    out->resize(g.a.w.size() * 4);
++    for (size_t i = 0; i < g.a.w.size(); i++) {   // little-endian بغضّ النظر عن المضيف
++        const uint32_t v = g.a.w[i];
++        for (int k = 0; k < 4; k++) (*out)[i * 4 + static_cast<size_t>(k)] = static_cast<uint8_t>(v >> (8 * k));
++    }
++    return true;
++}
++
++// أقصى عدد سجلات مثبَّتة (للإحصاء فقط)
++inline int pinnedMaxOf(const Module& m) {
++    Gen g(m);
++    int mx = 0;
++    for (size_t i = 0; i < m.fns.size(); i++) {
++        g.f = &m.fns[i]; g.fi = static_cast<int>(i);
++        g.choosePinned();
++        mx = std::max(mx, g.pinnedCount);
++    }
++    return mx;
++}
++
++} // namespace rin::rcjit::a64
+diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/bindings/CMakeLists.txt new/bindings/CMakeLists.txt
+--- orig/bindings/CMakeLists.txt	2026-12-03 06:19:42.273006912 +0200
++++ new/bindings/CMakeLists.txt	2026-12-03 06:19:42.495498188 +0200
 @@ -28,6 +28,7 @@
      # (نفس الخلل الذي كان في cli/linux/CMakeLists.txt وتم إصلاحه هناك).
      ${RIN_CPP_DIR}/rin_make.cpp
@@ -799,9 +1354,9 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
      ${RIN_CPP_DIR}/rin_container_sql.cpp
      ${RIN_CPP_DIR}/rin_artifact.cpp
      ${RIN_CPP_DIR}/rin_interpreter.cpp
-diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinlang-main/cli/linux/CMakeLists.txt /home/claude/w/rinlang-main/cli/linux/CMakeLists.txt
---- orig/rinlang-main/cli/linux/CMakeLists.txt	2026-12-02 05:22:13.000000000 +0000
-+++ /home/claude/w/rinlang-main/cli/linux/CMakeLists.txt	2026-12-03 02:42:40.072942624 +0000
+diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/cli/linux/CMakeLists.txt new/cli/linux/CMakeLists.txt
+--- orig/cli/linux/CMakeLists.txt	2026-12-03 06:19:42.274259453 +0200
++++ new/cli/linux/CMakeLists.txt	2026-12-03 06:19:42.495653530 +0200
 @@ -43,6 +43,7 @@
      # rin_interpreter.cpp أدناه لكل @make/@container، فيفشل الربط (undefined reference) بدونه.
      ${RIN_CORE_DIR}/rin_make.cpp
@@ -818,9 +1373,9 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
      ${RIN_CORE_DIR}/rin_container_sql.cpp
      ${RIN_CORE_DIR}/rin_artifact.cpp
      ${RIN_CORE_DIR}/rin_interpreter.cpp
-diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinlang-main/cli/macos/CMakeLists.txt /home/claude/w/rinlang-main/cli/macos/CMakeLists.txt
---- orig/rinlang-main/cli/macos/CMakeLists.txt	2026-12-02 05:22:13.000000000 +0000
-+++ /home/claude/w/rinlang-main/cli/macos/CMakeLists.txt	2026-12-03 02:42:40.074167933 +0000
+diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/cli/macos/CMakeLists.txt new/cli/macos/CMakeLists.txt
+--- orig/cli/macos/CMakeLists.txt	2026-12-03 06:19:42.277158996 +0200
++++ new/cli/macos/CMakeLists.txt	2026-12-03 06:19:42.495752196 +0200
 @@ -36,6 +36,7 @@
      # rin_interpreter.cpp أدناه لكل @make/@container، فيفشل الربط (undefined reference) بدونه.
      ${RIN_CORE_DIR}/rin_make.cpp
@@ -829,9 +1384,9 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
      ${RIN_CORE_DIR}/rin_container_sql.cpp
      ${RIN_CORE_DIR}/rin_artifact.cpp
      ${RIN_CORE_DIR}/rin_interpreter.cpp
-diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinlang-main/cli/windows/CMakeLists.txt /home/claude/w/rinlang-main/cli/windows/CMakeLists.txt
---- orig/rinlang-main/cli/windows/CMakeLists.txt	2026-12-02 05:22:13.000000000 +0000
-+++ /home/claude/w/rinlang-main/cli/windows/CMakeLists.txt	2026-12-03 02:42:40.073557350 +0000
+diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/cli/windows/CMakeLists.txt new/cli/windows/CMakeLists.txt
+--- orig/cli/windows/CMakeLists.txt	2026-12-03 06:19:42.278264011 +0200
++++ new/cli/windows/CMakeLists.txt	2026-12-03 06:19:42.495860670 +0200
 @@ -39,6 +39,7 @@
      # rin_interpreter.cpp أدناه لكل @make/@container، فيفشل الربط (undefined reference) بدونه.
      ${RIN_CORE_DIR}/rin_make.cpp
@@ -840,9 +1395,9 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
      ${RIN_CORE_DIR}/rin_container_sql.cpp
      ${RIN_CORE_DIR}/rin_artifact.cpp
      ${RIN_CORE_DIR}/rin_interpreter.cpp
-diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinlang-main/docs/accel.md /home/claude/w/rinlang-main/docs/accel.md
---- orig/rinlang-main/docs/accel.md	2026-12-02 05:22:13.000000000 +0000
-+++ /home/claude/w/rinlang-main/docs/accel.md	2026-12-03 02:43:57.944041319 +0000
+diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/docs/accel.md new/docs/accel.md
+--- orig/docs/accel.md	2026-12-03 06:19:42.282872377 +0200
++++ new/docs/accel.md	2026-12-03 06:19:42.495933069 +0200
 @@ -59,3 +59,7 @@
  * حدود: ≤24 دالة و≤6000 تعليمة لكل نواة؛ كاش الأنواع حتى 4 متغيّرات لكل دالة/حلقة.
  * في وضع RinVM (`--vm`) تُسرَّع الدوال؛ الحلقات المضمَّنة في البايتكود لا تمر بخطّاف الحلقات.
@@ -850,10 +1405,10 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
 +
 +## rc-jit
 +
-+طبقة كود آلة x86-64 فوق نفس النواة، تعمل افتراضياً حيث تُدعَم (`RC_JIT=0` يعطّلها). انظر `docs/rcjit.md`.
-diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinlang-main/docs/assets/engine/build-engine.sh /home/claude/w/rinlang-main/docs/assets/engine/build-engine.sh
---- orig/rinlang-main/docs/assets/engine/build-engine.sh	2026-12-02 05:22:13.000000000 +0000
-+++ /home/claude/w/rinlang-main/docs/assets/engine/build-engine.sh	2026-12-03 02:42:40.076641831 +0000
++طبقة كود آلة (x86-64 وAArch64 — أي أندرويد arm64 أيضاً) فوق نفس النواة، تعمل افتراضياً حيث تُدعَم (`RC_JIT=0` يعطّلها). انظر `docs/rcjit.md`.
+diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/docs/assets/engine/build-engine.sh new/docs/assets/engine/build-engine.sh
+--- orig/docs/assets/engine/build-engine.sh	2026-12-03 06:19:42.283825712 +0200
++++ new/docs/assets/engine/build-engine.sh	2026-12-03 06:19:42.496113784 +0200
 @@ -37,6 +37,7 @@
    "$CPP_DIR"/rin_parser.cpp \
    "$CPP_DIR"/rin_make.cpp \
@@ -862,22 +1417,36 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
    "$CPP_DIR"/rin_interpreter.cpp \
    "$CPP_DIR"/rin_c_api.cpp \
    "$CPP_DIR"/indsin/rin_indsin_c_api.cpp \
-diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinlang-main/docs/rcjit.md /home/claude/w/rinlang-main/docs/rcjit.md
---- orig/rinlang-main/docs/rcjit.md	1970-01-01 00:00:00.000000000 +0000
-+++ /home/claude/w/rinlang-main/docs/rcjit.md	2026-12-03 02:43:57.942753977 +0000
-@@ -0,0 +1,57 @@
+diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/docs/rcjit.md new/docs/rcjit.md
+--- orig/docs/rcjit.md	1970-01-01 02:00:00.000000000 +0200
++++ new/docs/rcjit.md	2026-12-03 06:19:42.496145921 +0200
+@@ -0,0 +1,103 @@
 +# rc-jit — مولّد كود الآلة لـ Rin Accel
 +
 +**rc-jit** هو الطبقة الثالثة في محرك التسريع. يأخذ نفس `accel::Module` الذي ينفّذه المنفِّذ الداخلي (`accel::run`)
-+أو يحوّله `emitC` إلى C، ويولّد منه **كود آلة x86-64 حقيقياً** داخل العملية — بلا مترجم C ولا ملفات مؤقتة ولا `dlopen`.
++أو يحوّله `emitC` إلى C، ويولّد منه **كود آلة حقيقياً (x86-64 أو AArch64)** داخل العملية — بلا مترجم C ولا ملفات مؤقتة ولا `dlopen`.
 +
 +| الطبقة | الملف | تحتاج | الدلالات |
 +|---|---|---|---|
 +| VM داخلي | `rin_accel_core.h` (`run`) | لا شيء | المرجع |
 +| native | `emitC` + `cc` | مترجم C، لينكس/ماك | مطابقة |
-+| **rc-jit** | `rin_rcjit.{h,cpp}` | x86-64 لينكس/ماك + SSE4.1 | **مطابقة بتّياً** |
++| **rc-jit** | `rin_rcjit.{h,cpp}` + `rin_rcjit_a64.h` | x86-64 لينكس/ماك + SSE4.1، **أو AArch64 لينكس/أندرويد** | **مطابقة بتّياً** |
 +
-+الافتراضي: rc-jit يعمل تلقائياً حيث يُدعَم، وإلا يبقى VM الداخلي (أندرويد arm64 وwasm وويندوز: `supported() == false`).
++الافتراضي: rc-jit يعمل تلقائياً حيث يُدعَم، وإلا يبقى VM الداخلي (armeabi-v7a وwasm وويندوز: `supported() == false`).
++
++## الدعم حسب المنصّة
++
++| المنصّة | الخلفية |
++|---|---|
++| أندرويد **arm64-v8a** (الأجهزة الفعلية) | AArch64 — `rin_rcjit_a64.h` |
++| أندرويد x86_64 (المحاكي) | x86-64 (نفس خلفية لينكس، فأندرويد يعرّف `__linux__`) |
++| لينكس arm64 | AArch64 |
++| لينكس/ماك x86-64 | x86-64 |
++| أندرويد armeabi-v7a (32-بت)، wasm، ويندوز | غير مدعوم ⇒ المنفِّذ الداخلي (لا تغيّر في السلوك) |
++
++لا حاجة لتغيير أي قائمة بناء: خلفية arm64 ملف رأسي (`rin_rcjit_a64.h`) يُضمَّن من `rin_rcjit.cpp`، وتُختار الخلفية بالماكرو
++(`__x86_64__` / `__aarch64__`). على الأجهزة التي ترفض ذاكرة التنفيذ (سياسات SELinux/W^X) يفشل الفحص عند أول استعمال
++ويبقى المنفِّذ الداخلي تلقائياً.
 +
 +## التحكم
 +
@@ -898,7 +1467,18 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
 +  يطابق `fastMod` حرفياً وغير ذلك يُنادي `fastMod`؛ `round` بعيداً عن الصفر عبر `trunc(x + copysign(0.5-ulp, x))`؛
 +  لا FMA أبداً.
 +- سقف عمق الاستدعاء الأصلي ≈ 384KB من مكدّس C (الزائد ⇒ BAIL آمن ⇒ المفسّر).
-+- الذاكرة: `mmap` للكتابة ثم `mprotect` إلى تنفيذ فقط (W^X)؛ تُحرَّر في `~Code`.
++- الذاكرة: `mmap` للكتابة ثم `mprotect` إلى تنفيذ فقط (W^X)؛ تُحرَّر في `~Code`. على ARM تُستدعى `__builtin___clear_cache`
++  قبل `mprotect` (ذاكرة التعليمات والبيانات منفصلتان).
++
++### خلفية AArch64 (أندرويد arm64)
++
++نفس التصميم والدلالات، مع فروق المعمارية (التفاصيل في ترويسة `rin_rcjit_a64.h`):
++
++- السجلات المثبَّتة: حتى 16 في `d16..d31` (caller-saved فلا حفظ في الـ thunk)، المؤقتة `d0..d2`؛ لا يُستعمل `d8..d15`.
++- `x19` = سياق التشغيل (callee-saved، يحفظه الـ thunk)، `x0` = نافذة الوسائط، النتيجة في `d0`؛ إطار كل دالة `stp x29,x30` + `sp`-relative.
++- دلالة NaN عبر `fcmp` + رموز الشرط: `LT→MI، LE→LS، GT→GT، GE→GE، EQ→EQ، NE→NE` ونفيها `PL، HI، LE، LT` (لا `lt/le` الموقَّعة لأنها تصدق على NaN).
++- `round` = `frinta` (مطابقة `std::round`)، `floor/ceil` = `frintm/frintp`، `%` بمسار `udiv` 32-بت يطابق `fastMod`، ولا FMA.
++- حدود: `b.cond` مداها ±1MB ⇒ وحدة كودها > ~1MB تُرفَض (يبقى المنفِّذ)؛ `nregs/nInputs/outputs ≤ 4000`.
 +
 +## الواجهة
 +
@@ -912,7 +1492,9 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
 +
 +## الاختبار
 +
-+`tools/test_rcjit.cpp` — تفاضلي بتّي ضد `accel::run`:
++### x86-64 (وlinux arm64 الحقيقي)
++
++`tools/test_rcjit.cpp` — تفاضلي بتّي ضد `accel::run` (يعمل على أي جهاز تدعمه rc-jit، ومنها arm64 الحقيقي):
 +
 +```
 +g++ -std=c++17 -O2 -ffp-contract=off -Iapp/src/main/cpp tools/test_rcjit.cpp app/src/main/cpp/rin_rcjit.cpp -o test_rcjit
@@ -923,9 +1505,28 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
 +2. fuzz: وحدات IR عشوائية (حلقات، قفزات، نداءات بين النوى، >13 سجلاً).
 +
 +النجاح = نفس النتيجة بتّياً، نفس قرار BAIL، نفس المخرجات.
-diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinlang-main/scripts/build_all.sh /home/claude/w/rinlang-main/scripts/build_all.sh
---- orig/rinlang-main/scripts/build_all.sh	2026-12-02 05:22:13.000000000 +0000
-+++ /home/claude/w/rinlang-main/scripts/build_all.sh	2026-12-03 02:42:40.072339983 +0000
++
++### فحص خلفية AArch64 بلا جهاز arm64
++
++المولِّد مستقل عن المضيف، لذا يُفحَص على x86 (CI عادي) بثلاث خطوات:
++
++```
++g++ -std=c++17 -O2 -ffp-contract=off -DRIN_RCJIT_A64_CORPUS -Iapp/src/main/cpp tools/test_rcjit.cpp -o gen_corpus
++./gen_corpus 3000 corpus                     # يولّد كود arm64 لكل وحدة اختبار + النتائج المرجعية من accel::run
++python3 tools/a64/sim_a64.py corpus          # يتطلّب llvm-mc
++```
++
++1. **المشفّر**: كل تعليمة يصدرها المولِّد تُفكَّك بـ `llvm-mc` ويُقارَن نصّها بالمقصود.
++2. **المحاكاة**: كل الكود يُفكَّك بـ `llvm-mc` (مفكِّك مستقل) ثم **تُنفَّذ التعليمات المفكَّكة** في محاكٍ صغير ويُقارَن الناتج بتّياً بالمرجع.
++3. **عقد ABI**: بعد كل تشغيل يُفحَص أن `sp/x19/x29/d8..d15` لم تتغيّر، ويُتلَف (poison) كل caller-saved بعد نداءات `pow`/`fastMod`.
++
++آخر نتيجة: 110,299 متّجهاً على 20,035 وحدة (بينها fuzz بحلقات ونداءات وأكثر من 16 سجلاً) — مطابقة بتّية كاملة.
++> هذا لا يغني عن تشغيل `tools/test_rcjit.cpp` مرة واحدة على جهاز arm64 حقيقي قبل الإصدار (يتحقق من `mprotect`/`clear_cache` وسياسات
++> SELinux، وهي ما لا يغطّيه المحاكي). على الجهاز: `adb push` للأداة المبنية بـ NDK ثم تشغيلها.
++
+diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/scripts/build_all.sh new/scripts/build_all.sh
+--- orig/scripts/build_all.sh	2026-12-03 06:19:42.345838789 +0200
++++ new/scripts/build_all.sh	2026-12-03 06:19:42.496323730 +0200
 @@ -152,7 +152,7 @@
          "$CORE/rin_c_api.cpp" \
          "$CORE/rin_lexer.cpp" \
@@ -935,9 +1536,566 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
          "$CORE/rin_container_sql.cpp" \
          "$CORE/rin_artifact.cpp" \
          "$CORE/rin_interpreter.cpp" \
-diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinlang-main/tools/indsin-live/CMakeLists.txt /home/claude/w/rinlang-main/tools/indsin-live/CMakeLists.txt
---- orig/rinlang-main/tools/indsin-live/CMakeLists.txt	2026-12-02 05:22:13.000000000 +0000
-+++ /home/claude/w/rinlang-main/tools/indsin-live/CMakeLists.txt	2026-12-03 02:42:40.075365868 +0000
+diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/tools/a64/sim_a64.py new/tools/a64/sim_a64.py
+--- orig/tools/a64/sim_a64.py	1970-01-01 02:00:00.000000000 +0200
++++ new/tools/a64/sim_a64.py	2026-12-03 06:19:42.496549295 +0200
+@@ -0,0 +1,553 @@
++#!/usr/bin/env python3
++# -*- coding: utf-8 -*-
++"""
++sim_a64.py — فحص تفاضلي لخلفية AArch64 في rc-jit بلا جهاز arm64.
++
++الفكرة: المولِّد (rin_rcjit_a64.h) يعمل على أي مضيف. tools/test_rcjit.cpp (-DRIN_RCJIT_A64_CORPUS) يكتب الكود المولَّد لكل وحدة
++اختبار مع النتائج المرجعية من accel::run. هذا السكربت:
++  1) يتحقق من ترميز كل تعليمة يصدرها المشفّر بمقارنة تفكيك llvm-mc بالنص المقصود (enc.txt).
++  2) يفكّك كل الكود بـ llvm-mc (مفكِّك مستقل عن المولِّد) ثم **ينفّذ التعليمات المفكَّكة** بمحاكٍ صغير (ما يلزم فقط)،
++     ويقارن النتيجة/قرار BAIL/المخرجات بتّياً بالمرجع.
++  3) يفرض عقد AAPCS64 عند الخروج (sp، x19، x29، d8..d15 لم تتغيّر) ويُتلف (poison) السجلات caller-saved بعد كل نداء مساعد،
++     فيكشف أي سجل مثبَّت لم يُحفظ/يُعاد تحميله.
++
++الاستعمال:  python3 sim_a64.py <corpus_dir> [--llvm-mc llvm-mc]
++"""
++import ctypes
++import ctypes.util
++import json
++import math
++import struct
++from fractions import Fraction
++import subprocess
++import sys
++
++MASK = (1 << 64) - 1
++POISON_X = 0xBADC0FFEE0DDF00D
++POISON_D = 0x40FEEDFACECAFE00          # عدد عادي غير NaN: يُظهر الخلل بدل أن يخفيه التساوي NaN≡NaN
++ARGS_BASE, IN_BASE, OUT_BASE, RET_BASE = 0x100000, 0x200000, 0x300000, 0x400000
++STACK_TOP = 0x7FF00000
++
++
++def f2b(x):
++    return struct.unpack('<Q', struct.pack('<d', x))[0]
++
++
++def b2f(b):
++    return struct.unpack('<d', struct.pack('<Q', b & MASK))[0]
++
++
++def same(a, b):
++    fa, fb = b2f(a), b2f(b)
++    if fa != fa and fb != fb:
++        return True
++    return a == b
++
++
++# ----------------------------------------------------------------------------------------------------------------
++# تفكيك
++# ----------------------------------------------------------------------------------------------------------------
++def disasm_words(data, llvm_mc):
++    txt = ' '.join('0x%02x' % b for b in data)
++    r = subprocess.run([llvm_mc, '--disassemble', '--triple=aarch64'], input=txt, capture_output=True, text=True)
++    if r.stderr.strip():
++        print('llvm-mc stderr:', r.stderr[:500])
++        sys.exit(3)
++    lines = []
++    for ln in r.stdout.splitlines():
++        ln = ' '.join(ln.split('//')[0].split())
++        if not ln or ln.startswith('.'):
++            continue
++        lines.append(ln)
++    return lines
++
++
++def norm(s):
++    return ' '.join(s.replace('\t', ' ').split())
++
++
++def check_encodings(d, llvm_mc):
++    bad = 0
++    rows = [ln.rstrip('\n').split('\t') for ln in open(d + '/enc.txt', encoding='utf-8')]
++    words = b''.join(struct.pack('<I', int(h, 16)) for h, _ in rows)
++    out = disasm_words(words, llvm_mc)
++    if len(out) != len(rows):
++        print('encoding check: disassembly count mismatch', len(out), len(rows))
++        return False
++    for (h, want), got in zip(rows, out):
++        if norm(got) != norm(want):
++            print('ENC MISMATCH %s: want "%s" got "%s"' % (h, want, got))
++            bad += 1
++    print('encoding check: %d instructions, %d mismatches' % (len(rows), bad))
++    return bad == 0
++
++
++# ----------------------------------------------------------------------------------------------------------------
++# محاكي AArch64 (الجزء المستعمل)
++# ----------------------------------------------------------------------------------------------------------------
++class Sim:
++    def __init__(self, pow_addr, mod_addr):
++        self.pow_addr, self.mod_addr = pow_addr, mod_addr
++        self.x = [0] * 32
++        self.sp = 0
++        self.d = [0] * 32
++        self.n = self.z = self.c = self.v = 0
++        self.mem = {}
++
++    # ---- تحليل نص التعليمة إلى (handler, operands) ----
++    @staticmethod
++    def split_ops(s):
++        out, depth, cur = [], 0, ''
++        for ch in s:
++            if ch == '[':
++                depth += 1
++            elif ch == ']':
++                depth -= 1
++            if ch == ',' and depth == 0:
++                out.append(cur.strip())
++                cur = ''
++            else:
++                cur += ch
++        if cur.strip():
++            out.append(cur.strip())
++        return out
++
++    @staticmethod
++    def reg(s):
++        s = s.strip()
++        if s == 'sp':
++            return ('sp', 31)
++        if s == 'xzr':
++            return ('x', 31)
++        if s == 'wzr':
++            return ('w', 31)
++        return (s[0], int(s[1:]))
++
++    @staticmethod
++    def imm(s):
++        s = s.strip()
++        assert s.startswith('#'), s
++        s = s[1:]
++        return float(s) if ('.' in s and not s.startswith('0x')) else int(s, 0)
++
++    def parse_mem(self, ops):
++        """يعيد (base_reg, offset, mode) حيث mode ∈ off/pre/post"""
++        first = ops[0]
++        post = len(ops) > 1
++        pre = first.endswith('!')
++        inner = first.rstrip('!')
++        assert inner.startswith('[') and inner.endswith(']'), first
++        parts = [p.strip() for p in inner[1:-1].split(',')]
++        base = self.reg(parts[0])
++        off = self.imm(parts[1]) if len(parts) > 1 else 0
++        if post:
++            return base, self.imm(ops[1]), 'post'
++        return base, off, 'pre' if pre else 'off'
++
++    def rx(self, r):
++        k, n = r
++        if k == 'sp':
++            return self.sp
++        if n == 31:
++            return 0
++        return self.x[n] & (MASK if k == 'x' else 0xFFFFFFFF)
++
++    def wx(self, r, v):
++        k, n = r
++        if k == 'sp':
++            self.sp = v & MASK
++        elif n != 31:
++            self.x[n] = v & (MASK if k == 'x' else 0xFFFFFFFF)
++
++    def cond(self, cc):
++        n, z, c, v = self.n, self.z, self.c, self.v
++        return {
++            'eq': z, 'ne': not z, 'cs': c, 'hs': c, 'cc': not c, 'lo': not c, 'mi': n, 'pl': not n, 'vs': v, 'vc': not v,
++            'hi': c and not z, 'ls': (not c) or z, 'ge': n == v, 'lt': n != v, 'gt': (not z) and n == v, 'le': z or n != v,
++        }[cc]
++
++    def set_sub_flags(self, a, b, bits=64):
++        m = (1 << bits) - 1
++        a &= m
++        b &= m
++        r = (a - b) & m
++        sign = 1 << (bits - 1)
++        self.n = 1 if r & sign else 0
++        self.z = 1 if r == 0 else 0
++        self.c = 1 if a >= b else 0
++        sa, sb = a & sign != 0, b & sign != 0
++        sr = r & sign != 0
++        self.v = 1 if (sa != sb and sr != sa) else 0
++
++    def load(self, addr):
++        return self.mem.get(addr, POISON_X)
++
++    def decode(self, line):
++        mn, _, rest = line.partition(' ')
++        ops = self.split_ops(rest)
++        S = self
++        reg, imm = self.reg, self.imm
++
++        def fd(i):
++            return int(ops[i][1:])
++
++        if mn == 'ldr' or mn == 'str':
++            rt = reg(ops[0])
++            base, off, mode = self.parse_mem(ops[1:])
++            isd = rt[0] == 'd'
++            isld = mn == 'ldr'
++
++            def h(S, rt=rt, base=base, off=off, mode=mode, isd=isd, isld=isld):
++                a = S.rx(base)
++                if mode == 'pre':
++                    a = (a + off) & MASK
++                    S.wx(base, a)
++                elif mode == 'off':
++                    a = (a + off) & MASK
++                assert a % 8 == 0, 'unaligned access %x' % a
++                if isld:
++                    v = S.load(a)
++                    if isd:
++                        S.d[rt[1]] = v
++                    else:
++                        S.wx(rt, v)
++                else:
++                    S.mem[a] = S.d[rt[1]] if isd else S.rx(rt)
++                if mode == 'post':
++                    S.wx(base, (S.rx(base) + off) & MASK)
++            return h
++        if mn in ('stp', 'ldp'):
++            r1, r2 = reg(ops[0]), reg(ops[1])
++            base, off, mode = self.parse_mem(ops[2:])
++
++            def h(S, r1=r1, r2=r2, base=base, off=off, mode=mode, ld=(mn == 'ldp')):
++                a = S.rx(base)
++                if mode == 'pre':
++                    a = (a + off) & MASK
++                    S.wx(base, a)
++                elif mode == 'off':
++                    a = (a + off) & MASK
++                if ld:
++                    S.wx(r1, S.load(a))
++                    S.wx(r2, S.load(a + 8))
++                else:
++                    S.mem[a] = S.rx(r1)
++                    S.mem[a + 8] = S.rx(r2)
++                if mode == 'post':
++                    S.wx(base, (S.rx(base) + off) & MASK)
++            return h
++        if mn in ('add', 'sub'):
++            rd, rn = reg(ops[0]), reg(ops[1])
++            v = imm(ops[2])
++            if len(ops) > 3:
++                assert ops[3] == 'lsl #12', ops[3]
++                v <<= 12
++            sgn = 1 if mn == 'add' else -1
++            return lambda S, rd=rd, rn=rn, v=v, sgn=sgn: S.wx(rd, S.rx(rn) + sgn * v)
++        if mn == 'mov':
++            rd = reg(ops[0])
++            if ops[1].startswith('#'):
++                v = imm(ops[1]) & MASK
++                return lambda S, rd=rd, v=v: S.wx(rd, v)
++            rm = reg(ops[1])
++            return lambda S, rd=rd, rm=rm: S.wx(rd, S.rx(rm))
++        if mn == 'movk':
++            rd, v = reg(ops[0]), imm(ops[1])
++            sh = int(ops[2].split('#')[1]) if len(ops) > 2 else 0
++
++            def h(S, rd=rd, v=v, sh=sh):
++                cur = S.rx(rd)
++                S.wx(rd, (cur & ~(0xFFFF << sh) & MASK) | (v << sh))
++            return h
++        if mn == 'fmov':
++            rd, rs = reg(ops[0]), reg(ops[1])
++            if rd[0] == 'd' and rs[0] == 'd':
++                return lambda S, a=rd[1], b=rs[1]: S.d.__setitem__(a, S.d[b])
++            if rd[0] == 'd':
++                return lambda S, a=rd[1], rs=rs: S.d.__setitem__(a, S.rx(rs))
++            return lambda S, rd=rd, b=rs[1]: S.wx(rd, S.d[b])
++        if mn in ('fadd', 'fsub', 'fmul', 'fdiv'):
++            a, b, c = fd(0), fd(1), fd(2)
++            op = {'fadd': lambda x, y: x + y, 'fsub': lambda x, y: x - y, 'fmul': lambda x, y: x * y,
++                  'fdiv': lambda x, y: x / y}[mn]
++
++            def h(S, a=a, b=b, c=c, op=op):
++                S.d[a] = f2b(op(b2f(S.d[b]), b2f(S.d[c])))
++            return h
++        if mn in ('fneg', 'fabs'):
++            a, b = fd(0), fd(1)
++            if mn == 'fneg':
++                return lambda S, a=a, b=b: S.d.__setitem__(a, S.d[b] ^ (1 << 63))
++            return lambda S, a=a, b=b: S.d.__setitem__(a, S.d[b] & ~(1 << 63) & MASK)
++        if mn == 'fsqrt':
++            a, b = fd(0), fd(1)
++
++            def h(S, a=a, b=b):
++                S.d[a] = f2b(math.sqrt(b2f(S.d[b])))   # سالب ⇒ ValueError ⇒ فشل: يجب ألا نصل إليه (BAIL قبلها)
++            return h
++        if mn in ('frintm', 'frintp', 'frinta'):
++            a, b = fd(0), fd(1)
++
++            def h(S, a=a, b=b, mn=mn):
++                x = b2f(S.d[b])
++                if x != x or x in (math.inf, -math.inf):
++                    S.d[a] = f2b(x)
++                    return
++                if mn == 'frintm':
++                    r = float(math.floor(x))
++                elif mn == 'frintp':
++                    r = float(math.ceil(x))
++                else:   # نصف بعيداً عن الصفر
++                    fl = math.floor(x)
++                    diff = Fraction(x) - fl   # دقيق (x - fl بالفاصلة العائمة قد يُقرَّب فيُغيّر التعادل)
++                    if diff > Fraction(1, 2) or (diff == Fraction(1, 2) and x > 0):
++                        r = float(fl + 1)
++                    else:
++                        r = float(fl)
++                if r == 0:
++                    r = math.copysign(0.0, x)
++                S.d[a] = f2b(r)
++            return h
++        if mn == 'fcmp':
++            a = fd(0)
++            if ops[1].startswith('#'):
++                def h(S, a=a):
++                    S.fcmp(b2f(S.d[a]), 0.0)
++            else:
++                b = fd(1)
++
++                def h(S, a=a, b=b):
++                    S.fcmp(b2f(S.d[a]), b2f(S.d[b]))
++            return h
++        if mn == 'fcsel':
++            a, b, c, cc = fd(0), fd(1), fd(2), ops[3]
++            return lambda S, a=a, b=b, c=c, cc=cc: S.d.__setitem__(a, S.d[b] if S.cond(cc) else S.d[c])
++        if mn == 'fcvtzs':
++            rd, b = reg(ops[0]), fd(1)
++
++            def h(S, rd=rd, b=b):
++                x = b2f(S.d[b])
++                if x != x:
++                    v = 0
++                elif x >= 9.223372036854775807e18:
++                    v = (1 << 63) - 1
++                elif x <= -9.223372036854775808e18:
++                    v = -(1 << 63)
++                else:
++                    v = int(x)
++                S.wx(rd, v & MASK)
++            return h
++        if mn in ('scvtf', 'ucvtf'):
++            a, rs = fd(0), reg(ops[1])
++
++            def h(S, a=a, rs=rs, mn=mn):
++                v = S.rx(rs)
++                if mn == 'scvtf' and v >> 63:
++                    v -= 1 << 64
++                S.d[a] = f2b(float(v))
++            return h
++        if mn == 'cset':
++            rd, cc = reg(ops[0]), ops[1]
++            return lambda S, rd=rd, cc=cc: S.wx(rd, 1 if S.cond(cc) else 0)
++        if mn == 'cmp':
++            rn = reg(ops[0])
++            if ops[1].startswith('#'):
++                v = imm(ops[1])
++                return lambda S, rn=rn, v=v: S.set_sub_flags(S.rx(rn), v)
++            rm = reg(ops[1])
++            return lambda S, rn=rn, rm=rm: S.set_sub_flags(S.rx(rn), S.rx(rm))
++        if mn == 'csel':
++            rd, rn, rm, cc = reg(ops[0]), reg(ops[1]), reg(ops[2]), ops[3]
++            return lambda S, rd=rd, rn=rn, rm=rm, cc=cc: S.wx(rd, S.rx(rn) if S.cond(cc) else S.rx(rm))
++        if mn == 'lsr':
++            rd, rn, v = reg(ops[0]), reg(ops[1]), imm(ops[2])
++            return lambda S, rd=rd, rn=rn, v=v: S.wx(rd, S.rx(rn) >> v)
++        if mn == 'udiv':
++            rd, rn, rm = reg(ops[0]), reg(ops[1]), reg(ops[2])
++            return lambda S, rd=rd, rn=rn, rm=rm: S.wx(rd, (S.rx(rn) // S.rx(rm)) if S.rx(rm) else 0)
++        if mn == 'msub':
++            rd, rn, rm, ra = reg(ops[0]), reg(ops[1]), reg(ops[2]), reg(ops[3])
++            return lambda S, rd=rd, rn=rn, rm=rm, ra=ra: S.wx(rd, S.rx(ra) - S.rx(rn) * S.rx(rm))
++        # --- تدفق التحكم: يعيد pc الجديد (نسبي بالكلمات) أو None ---
++        if mn == 'b':
++            t = imm(ops[0]) // 4
++            return ('b', t)
++        if mn.startswith('b.'):
++            return ('bc', mn[2:], imm(ops[0]) // 4)
++        if mn == 'bl':
++            return ('bl', imm(ops[0]) // 4)
++        if mn == 'blr':
++            return ('blr', reg(ops[0]))
++        if mn == 'cbnz':
++            return ('cbnz', reg(ops[0]), imm(ops[1]) // 4)
++        if mn == 'ret':
++            return ('ret',)
++        raise NotImplementedError('mnemonic not simulated: ' + line)
++
++    def fcmp(self, a, b):
++        if a != a or b != b:
++            self.n, self.z, self.c, self.v = 0, 0, 1, 1
++        elif a == b:
++            self.n, self.z, self.c, self.v = 0, 1, 1, 0
++        elif a < b:
++            self.n, self.z, self.c, self.v = 1, 0, 0, 0
++        else:
++            self.n, self.z, self.c, self.v = 0, 0, 1, 0
++
++    def call_helper(self):
++        a, b = b2f(self.d[0]), b2f(self.d[1])
++        addr = self.x[16]
++        if addr == self.pow_addr:
++            r = LIBM_POW(a, b)
++        elif addr == self.mod_addr:
++            r = fast_mod(a, b)
++        else:
++            raise RuntimeError('blr to unknown address %x' % addr)
++        for i in range(18):
++            self.x[i] = POISON_X
++        for i in list(range(0, 8)) + list(range(16, 32)):
++            self.d[i] = POISON_D
++        self.d[0] = f2b(r)
++
++
++_libm = ctypes.CDLL(ctypes.util.find_library('m') or 'libm.so.6')
++_libm.pow.restype = ctypes.c_double
++_libm.pow.argtypes = [ctypes.c_double, ctypes.c_double]
++_libm.fmod.restype = ctypes.c_double
++_libm.fmod.argtypes = [ctypes.c_double, ctypes.c_double]
++LIBM_POW = _libm.pow   # نفس libm التي يستعملها h_pow/h_mod في المرجع
++
++
++def fast_mod(a, b):
++    if a > 0 and a < 9007199254740992.0 and b > 0 and b < 9007199254740992.0:
++        if a < 4294967296.0 and b < 4294967296.0:
++            ua, ub = int(a), int(b)
++            if float(ua) == a and float(ub) == b:
++                return float(ua % ub)
++        ia, ib = int(a), int(b)
++        if float(ia) == a and float(ib) == b:
++            return float(ia % ib)
++    return _libm.fmod(a, b)
++
++
++# ----------------------------------------------------------------------------------------------------------------
++def run_vector(S, prog, entry, vec, sentinels):
++    S.mem = {}
++    S.x = [POISON_X] * 32
++    S.d = [POISON_D] * 32
++    for i, v in enumerate(sentinels['d8_15']):
++        S.d[8 + i] = v
++    S.x[19], S.x[29] = sentinels['x19'], sentinels['x29']
++    S.sp = STACK_TOP
++    for i, h in enumerate(vec['a']):
++        S.mem[ARGS_BASE + 8 * i] = int(h, 16)
++    for i, h in enumerate(vec['i']):
++        S.mem[IN_BASE + 8 * i] = int(h, 16)
++    for i in range(64):
++        S.mem[OUT_BASE + 8 * i] = 0
++    S.mem[RET_BASE] = 0
++    S.x[0], S.x[1], S.x[2], S.x[3], S.x[4] = ARGS_BASE, IN_BASE, vec['l'] & MASK, RET_BASE, OUT_BASE
++    S.x[30] = (1 << 62)   # عنوان عودة وهمي ⇒ نهاية التنفيذ
++    pc = entry
++    steps = 0
++    while True:
++        steps += 1
++        if steps > 3_000_000:
++            raise RuntimeError('step limit')
++        h = prog[pc]
++        if isinstance(h, tuple):
++            k = h[0]
++            if k == 'b':
++                pc += h[1]
++            elif k == 'bc':
++                pc += h[2] if S.cond(h[1]) else 1
++            elif k == 'cbnz':
++                pc += h[2] if S.rx(h[1]) != 0 else 1
++            elif k == 'bl':
++                S.x[30] = pc + 1
++                pc += h[1]
++            elif k == 'blr':
++                S.call_helper()
++                pc += 1
++            elif k == 'ret':
++                if S.x[30] == (1 << 62):
++                    break
++                pc = S.x[30]
++        else:
++            h(S)
++            pc += 1
++    # عقد ABI
++    if S.sp != STACK_TOP or S.x[19] != sentinels['x19'] or S.x[29] != sentinels['x29'] or \
++            [S.d[8 + i] for i in range(8)] != sentinels['d8_15']:
++        raise RuntimeError('ABI violation: sp=%x x19=%x x29=%x' % (S.sp, S.x[19], S.x[29]))
++    ok = (S.x[0] & 0xFFFFFFFF) != 0
++    ret = S.mem[RET_BASE] if ok else 0
++    outs = [S.mem[OUT_BASE + 8 * i] for i in range(len(vec['o']))] if ok else []
++    return ok, ret, outs, steps
++
++
++def main():
++    if len(sys.argv) < 2:
++        print(__doc__)
++        return 2
++    d = sys.argv[1]
++    llvm_mc = 'llvm-mc'
++    if '--llvm-mc' in sys.argv:
++        llvm_mc = sys.argv[sys.argv.index('--llvm-mc') + 1]
++    ok_enc = check_encodings(d, llvm_mc)
++
++    meta = json.load(open(d + '/meta.json'))
++    mods = [json.loads(l) for l in open(d + '/modules.jsonl')]
++    data = open(d + '/corpus.bin', 'rb').read()
++    lines = disasm_words(data, llvm_mc)
++    if len(lines) * 4 != len(data):
++        print('disassembly size mismatch: %d insns vs %d bytes' % (len(lines), len(data)))
++        return 3
++    S = Sim(meta['pow'], meta['mod'])
++    prog = []
++    for ln in lines:
++        prog.append(S.decode(ln))
++    print('decoded %d instructions' % len(prog))
++
++    sentinels = {'d8_15': [0x4000000000000000 + i * 0x1111 for i in range(8)], 'x19': 0x1919191919191919, 'x29': 0x2929292929292929}
++    fails = 0
++    nvec = 0
++    nbail = 0
++    steps_total = 0
++    for ln in open(d + '/vectors.jsonl'):
++        vec = json.loads(ln)
++        m = mods[vec['m']]
++        entry = m['off'] // 4
++        nvec += 1
++        try:
++            ok, ret, outs, st = run_vector(S, prog, entry, vec, sentinels)
++        except Exception as e:   # noqa
++            fails += 1
++            if fails <= 15:
++                print('FAIL (exception) module %d vec %s: %r' % (vec['m'], ln.strip()[:300], e))
++            continue
++        steps_total += st
++        want_ok = bool(vec['ok'])
++        nbail += not want_ok
++        bad = None
++        if ok != want_ok:
++            bad = 'bail mismatch: sim ok=%s ref ok=%s' % (ok, want_ok)
++        elif ok:
++            if not same(ret, int(vec['r'], 16)):
++                bad = 'ret %.17g vs ref %.17g' % (b2f(ret), b2f(int(vec['r'], 16)))
++            else:
++                for i, (o, w) in enumerate(zip(outs, vec['o'])):
++                    if not same(o, int(w, 16)):
++                        bad = 'out[%d] %.17g vs ref %.17g' % (i, b2f(o), b2f(int(w, 16)))
++                        break
++        if bad:
++            fails += 1
++            if fails <= 15:
++                print('FAIL module %d: %s\n   vec: %s' % (vec['m'], bad, ln.strip()[:400]))
++    print('simulated %d vectors over %d modules (%d reference bails, %d steps): %s' %
++          (nvec, len(mods), nbail, steps_total, 'ALL BIT-EXACT' if not fails else '%d FAILURES' % fails))
++    return 0 if (fails == 0 and ok_enc) else 1
++
++
++if __name__ == '__main__':
++    sys.exit(main())
+diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/tools/indsin-live/CMakeLists.txt new/tools/indsin-live/CMakeLists.txt
+--- orig/tools/indsin-live/CMakeLists.txt	2026-12-03 06:19:42.419639531 +0200
++++ new/tools/indsin-live/CMakeLists.txt	2026-12-03 06:19:42.496431492 +0200
 @@ -12,7 +12,7 @@
  find_package(ZLIB REQUIRED)
  add_executable(rin_indsin_live
@@ -947,9 +2105,9 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
    ${CORE}/rin_container_sql.cpp ${CORE}/rin_artifact.cpp ${CORE}/rin_interpreter.cpp
    ${CORE}/binfmt/elf_format.cpp ${CORE}/binfmt/ar_format.cpp ${CORE}/binfmt/pe_format.cpp ${CORE}/binfmt/macho_format.cpp ${CORE}/binfmt/coff_obj.cpp
    ${CORE}/loader_ui/library_loader_ui.cpp ${CORE}/rin_http.cpp
-diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinlang-main/tools/indsin-live/build.sh /home/claude/w/rinlang-main/tools/indsin-live/build.sh
---- orig/rinlang-main/tools/indsin-live/build.sh	2026-12-02 05:22:13.000000000 +0000
-+++ /home/claude/w/rinlang-main/tools/indsin-live/build.sh	2026-12-03 02:42:40.076042296 +0000
+diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/tools/indsin-live/build.sh new/tools/indsin-live/build.sh
+--- orig/tools/indsin-live/build.sh	2026-12-03 06:19:42.420356356 +0200
++++ new/tools/indsin-live/build.sh	2026-12-03 06:19:42.496483535 +0200
 @@ -20,7 +20,7 @@
  
  # Same engine source list as app/src/main/cpp/CMakeLists.txt's desktop tools (rin_check / indsinc).
@@ -959,20 +2117,33 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
    binfmt/elf_format.cpp binfmt/ar_format.cpp binfmt/pe_format.cpp binfmt/macho_format.cpp binfmt/coff_obj.cpp
    loader_ui/library_loader_ui.cpp rin_http.cpp
    diagnostics/diagnostic.cpp diagnostics/source_manager.cpp diagnostics/diagnostic_engine.cpp diagnostics/diagnostic_renderer.cpp
-diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinlang-main/tools/test_rcjit.cpp /home/claude/w/rinlang-main/tools/test_rcjit.cpp
---- orig/rinlang-main/tools/test_rcjit.cpp	1970-01-01 00:00:00.000000000 +0000
-+++ /home/claude/w/rinlang-main/tools/test_rcjit.cpp	2026-12-03 02:43:57.935749556 +0000
-@@ -0,0 +1,320 @@
+diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/tools/test_rcjit.cpp new/tools/test_rcjit.cpp
+--- orig/tools/test_rcjit.cpp	1970-01-01 02:00:00.000000000 +0200
++++ new/tools/test_rcjit.cpp	2026-12-03 06:19:42.496512381 +0200
+@@ -0,0 +1,474 @@
 +// اختبار rc-jit (rin_rcjit.h): تفاضلي بتّي ضد المنفِّذ الداخلي accel::run
 +//   1) وحدات مكتوبة يدوياً (fib، حلقات، %، round/floor/ceil، حالات BAIL)
 +//   2) fuzz: وحدات IR عشوائية صالحة (حلقات، قفزات أمامية، نداءات بين النوى، قيم خاصة NaN/inf/-0 ...)
 +//   البناء:  g++ -std=c++17 -O2 -ffp-contract=off -Iapp/src/main/cpp tools/test_rcjit.cpp app/src/main/cpp/rin_rcjit.cpp -o test_rcjit && ./test_rcjit [عدد_وحدات_fuzz]
 +//   النجاح = نفس النتيجة بتّياً (NaN≡NaN)، نفس قرار BAIL، نفس المخرجات.
++//
++//   وضع «corpus» (-DRIN_RCJIT_A64_CORPUS، يُبنى على أي مضيف): لا ينفّذ الكود، بل يولّد كود AArch64 لكل وحدة اختبار ويكتب
++//   corpus.bin + modules.jsonl + vectors.jsonl (+ enc.txt) مع النتائج المرجعية من accel::run؛ ثم tools/a64/sim_a64.py
++//   يفكّك الكود بـ llvm-mc ويحاكيه ويقارنه بتّياً بالمرجع. (لأندرويد arm64: لا يلزم جهاز لفحص المولِّد.)
++//     g++ -std=c++17 -O2 -ffp-contract=off -DRIN_RCJIT_A64_CORPUS -Iapp/src/main/cpp tools/test_rcjit.cpp -o gen_corpus
++//     ./gen_corpus 3000 outdir && python3 tools/a64/sim_a64.py outdir
++#ifdef RIN_RCJIT_A64_CORPUS
++#include "rin_rcjit_a64.h"
++#include <fstream>
++#include <sys/stat.h>
++#else
 +#include "rin_rcjit.h"
++#endif
 +#include <chrono>
 +#include <cstdio>
 +#include <cstdlib>
 +#include <cstring>
++#include <memory>
 +#include <random>
 +
 +using namespace rin;
@@ -984,13 +2155,46 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
 +static int fails = 0;
 +static void fail(const std::string& m) { if (++fails <= 20) std::printf("FAIL: %s\n", m.c_str()); }
 +
-+static bool same(double a, double b) {
++[[maybe_unused]] static bool same(double a, double b) {
 +    if (std::isnan(a) && std::isnan(b)) return true;
 +    uint64_t x, y; std::memcpy(&x, &a, 8); std::memcpy(&y, &b, 8);
 +    return x == y;
 +}
 +
 +struct Result { bool ok; double ret; std::vector<double> out; };
++
++// غلاف موحّد: الوضع العادي ينفّذ كود الآلة، ووضع corpus يسجّل المتّجهات فقط.
++#ifdef RIN_RCJIT_A64_CORPUS
++struct Jit { int id = -1; size_t bytes = 0; int pinned = 0; int call(const double*, const double*, long, double*, double*) const { return 0; } };
++static std::vector<uint8_t> g_codeBin;
++static std::string g_modLines, g_vecLines;
++static int g_nmods = 0;
++static std::string hex64(double v) { uint64_t b; std::memcpy(&b, &v, 8); char t[24]; std::snprintf(t, sizeof t, "%016llx", static_cast<unsigned long long>(b)); return t; }
++static std::string hexList(const std::vector<double>& v) { std::string o = "["; for (size_t i = 0; i < v.size(); i++) { if (i) o += ","; o += "\"" + hex64(v[i]) + "\""; } return o + "]"; }
++#else
++struct Jit {
++    std::shared_ptr<rcjit::Code> code;
++    size_t bytes = 0; int pinned = 0;
++    int call(const double* args, const double* in, long limit, double* ret, double* outv) const { return code->entry(args, in, limit, ret, outv); }
++};
++#endif
++static std::shared_ptr<Jit> compileJit(const Module& m, std::string* why) {
++    auto j = std::make_shared<Jit>();
++#ifdef RIN_RCJIT_A64_CORPUS
++    std::vector<uint8_t> bytes;
++    if (!rin::rcjit::a64::generate(m, &bytes, why)) return nullptr;
++    char line[160];
++    std::snprintf(line, sizeof line, "{\"id\":%d,\"off\":%zu,\"len\":%zu}\n", g_nmods, g_codeBin.size(), bytes.size());
++    g_modLines += line;
++    g_codeBin.insert(g_codeBin.end(), bytes.begin(), bytes.end());
++    j->id = g_nmods++; j->bytes = bytes.size(); j->pinned = rin::rcjit::a64::pinnedMaxOf(m);
++#else
++    j->code = rcjit::compile(m, why);
++    if (!j->code) return nullptr;
++    j->bytes = j->code->bytes; j->pinned = j->code->pinned;
++#endif
++    return j;
++}
 +
 +static Result runInterp(const Module& m, const std::vector<double>& args, const std::vector<double>& in, long limit) {
 +    accel::RunScratch S;
@@ -1001,16 +2205,28 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
 +    return r;
 +}
 +
-+static Result runJit(const rcjit::Code& c, const Module& m, const std::vector<double>& args, const std::vector<double>& in, long limit) {
++static Result runJit(const Jit& c, const Module& m, const std::vector<double>& args, const std::vector<double>& in, long limit) {
++#ifdef RIN_RCJIT_A64_CORPUS
++    (void)c;
++    return runInterp(m, args, in, limit);   // لا تنفيذ: المقارنة تتمّ في sim_a64.py
++#else
 +    Result r; r.ret = 0;
 +    std::vector<double> outv(m.outputs.size() + 1, 0.0);
-+    r.ok = c.entry(args.empty() ? nullptr : args.data(), in.data(), limit, &r.ret, outv.data()) != 0;
++    r.ok = c.call(args.empty() ? nullptr : args.data(), in.data(), limit, &r.ret, outv.data()) != 0;
 +    if (r.ok) for (size_t i = 0; i < m.outputs.size(); i++) r.out.push_back(outv[i]);
 +    return r;
++#endif
 +}
 +
-+static bool compare(const Module& m, const rcjit::Code& c, const std::vector<double>& args, const std::vector<double>& in,
++static bool compare(const Module& m, const Jit& c, const std::vector<double>& args, const std::vector<double>& in,
 +                    long limit, const std::string& tag) {
++#ifdef RIN_RCJIT_A64_CORPUS
++    (void)tag;
++    Result ref = runInterp(m, args, in, limit);
++    g_vecLines += "{\"m\":" + std::to_string(c.id) + ",\"a\":" + hexList(args) + ",\"i\":" + hexList(in) + ",\"l\":" + std::to_string(limit) +
++                  ",\"ok\":" + (ref.ok ? "1" : "0") + ",\"r\":\"" + hex64(ref.ret) + "\",\"o\":" + hexList(ref.out) + "}\n";
++    return true;
++#else
 +    Result a = runInterp(m, args, in, limit), b = runJit(c, m, args, in, limit);
 +    if (a.ok != b.ok) { fail(tag + ": bail mismatch interp=" + std::to_string(a.ok) + " jit=" + std::to_string(b.ok)); return false; }
 +    if (!a.ok) return true;
@@ -1018,13 +2234,14 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
 +    for (size_t i = 0; i < a.out.size(); i++)
 +        if (!same(a.out[i], b.out[i])) { char buf[160]; std::snprintf(buf, sizeof buf, ": out[%zu] %.17g vs %.17g", i, a.out[i], b.out[i]); fail(tag + buf); return false; }
 +    return true;
++#endif
 +}
 +
-+static std::shared_ptr<rcjit::Code> jitOrDie(const Module& m, const char* name) {
++static std::shared_ptr<Jit> jitOrDie(const Module& m, const char* name) {
 +    std::string err;
 +    if (!accel::verify(m, &err)) { std::printf("verify failed (%s): %s\n", name, err.c_str()); std::exit(2); }
 +    std::string why;
-+    auto c = rcjit::compile(m, &why);
++    auto c = compileJit(m, &why);
 +    if (!c) { std::printf("compile failed (%s): %s\n", name, why.c_str()); std::exit(2); }
 +    return c;
 +}
@@ -1180,10 +2397,80 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
 +
 +static double secs() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 +
++#ifdef RIN_RCJIT_A64_CORPUS
++// عيّنات مشفّر AArch64: (تعليمة، نصّ التجميع كما يطبعه llvm-mc) — sim_a64.py يتحقق أن كل ترميز يُفكَّك إلى المقصود
++static void writeEncSamples(const std::string& dir) {
++    using rin::rcjit::a64::Asm;
++    std::vector<std::pair<uint32_t, std::string>> v;
++    auto add = [&](Asm& a, const char* txt) { v.push_back({a.w.back(), txt}); };
++    Asm a;
++    a.ldrD(16, 31, 8);      add(a, "ldr d16, [sp, #8]");
++    a.ldrD(0, 0, 32760);    add(a, "ldr d0, [x0, #32760]");
++    a.strD(3, 31, 16);      add(a, "str d3, [sp, #16]");
++    a.ldrX(9, 19, 40);      add(a, "ldr x9, [x19, #40]");
++    a.strX(31, 31, 24);     add(a, "str xzr, [sp, #24]");
++    a.stpX(29, 30, 31, 64); add(a, "stp x29, x30, [sp, #64]");
++    a.ldpX(29, 30, 31, 64); add(a, "ldp x29, x30, [sp, #64]");
++    a.stpFpLrPre();         add(a, "stp x29, x30, [sp, #-16]!");
++    a.ldpFpLrPost();        add(a, "ldp x29, x30, [sp], #16");
++    a.fmovDD(17, 3);        add(a, "fmov d17, d3");
++    a.fmovDX(18, 9);        add(a, "fmov d18, x9");
++    a.fmovDX(18, 31);       add(a, "fmov d18, xzr");
++    a.fadd(1, 2, 3);        add(a, "fadd d1, d2, d3");
++    a.fsub(20, 21, 22);     add(a, "fsub d20, d21, d22");
++    a.fmul(31, 30, 29);     add(a, "fmul d31, d30, d29");
++    a.fdiv(0, 16, 17);      add(a, "fdiv d0, d16, d17");
++    a.fneg(4, 5);           add(a, "fneg d4, d5");
++    a.fabs_(4, 5);          add(a, "fabs d4, d5");
++    a.fsqrt(4, 5);          add(a, "fsqrt d4, d5");
++    a.frintm(4, 5);         add(a, "frintm d4, d5");
++    a.frintp(4, 5);         add(a, "frintp d4, d5");
++    a.frinta(4, 5);         add(a, "frinta d4, d5");
++    a.fcmp(6, 7);           add(a, "fcmp d6, d7");
++    a.fcmpZero(8);          add(a, "fcmp d8, #0.0");
++    a.fcsel(1, 2, 3, 4);    add(a, "fcsel d1, d2, d3, mi");
++    a.fcsel(1, 2, 3, 12);   add(a, "fcsel d1, d2, d3, gt");
++    a.fcvtzsX(9, 0);        add(a, "fcvtzs x9, d0");
++    a.scvtfX(2, 10);        add(a, "scvtf d2, x10");
++    a.ucvtfW(0, 11);        add(a, "ucvtf d0, w11");
++    a.movz(9, 0x1234, 0);   add(a, "mov x9, #4660");
++    a.movk(9, 0xBEEF, 2);   add(a, "movk x9, #48879, lsl #32");
++    a.movRR(2, 9);          add(a, "mov x2, x9");
++    a.movFromSp(29);        add(a, "mov x29, sp");
++    a.movToSp(29);          add(a, "mov sp, x29");
++    a.movToSp(19);          add(a, "mov sp, x19");
++    a.movFromSp(19);        add(a, "mov x19, sp");
++    a.addImm12(0, 31, 80, false); add(a, "add x0, sp, #80");
++    a.subImm12(31, 31, 96, false); add(a, "sub sp, sp, #96");
++    a.addImm12(9, 9, 1, false);   add(a, "add x9, x9, #1");
++    a.subImm12(9, 9, 1, false);   add(a, "sub x9, x9, #1");
++    a.cmpRR(9, 10);         add(a, "cmp x9, x10");
++    a.cmpImm(2, 1);         add(a, "cmp x2, #1");
++    a.csel(2, 9, 2, 12);    add(a, "csel x2, x9, x2, gt");
++    a.cset(9, 4);           add(a, "cset w9, mi");
++    a.cset(9, 0);           add(a, "cset w9, eq");
++    a.cset(9, 13);          add(a, "cset w9, le");
++    a.lsr32(11, 9);         add(a, "lsr x11, x9, #32");
++    a.udivW(11, 9, 10);     add(a, "udiv w11, w9, w10");
++    a.msubW(11, 11, 10, 9); add(a, "msub w11, w11, w10, w9");
++    a.blr(16);              add(a, "blr x16");
++    a.ret();                add(a, "ret");
++    std::ofstream f(dir + "/enc.txt");
++    for (auto& e : v) { char t[16]; std::snprintf(t, sizeof t, "%08x", e.first); f << t << "\t" << e.second << "\n"; }
++}
++#endif
++
 +int main(int argc, char** argv) {
++#ifdef RIN_RCJIT_A64_CORPUS
++    const long iters = argc > 1 ? std::atol(argv[1]) : 3000;
++    const std::string outDir = argc > 2 ? argv[2] : "a64_corpus";
++    mkdir(outDir.c_str(), 0755);
++    std::printf("rc-jit AArch64 corpus generator (host: no execution)\n");
++#else
 +    std::printf("rc-jit backend: %s, supported=%d\n", rcjit::backendName(), rcjit::supported());
 +    if (!rcjit::supported()) { std::printf("skipped (unsupported)\n"); return 0; }
 +    const long iters = argc > 1 ? std::atol(argv[1]) : 20000;
++#endif
 +
 +    // ---- وحدات يدوية ----
 +    {
@@ -1201,7 +2488,12 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
 +    }
 +    {
 +        Module m = collatzModule(); auto c = jitOrDie(m, "collatz");
-+        for (int n = 1; n <= 3000; n++) compare(m, *c, {static_cast<double>(n)}, {}, 100, "collatz(" + std::to_string(n) + ")");
++        #ifdef RIN_RCJIT_A64_CORPUS
++        const int kCollatzMax = 150;
++#else
++        const int kCollatzMax = 3000;
++#endif
++        for (int n = 1; n <= kCollatzMax; n++) compare(m, *c, {static_cast<double>(n)}, {}, 100, "collatz(" + std::to_string(n) + ")");
 +        Result r = runJit(*c, m, {27.0}, {}, 100);
 +        if (!r.ok || r.ret != 111.0) fail("collatz(27) != 111");
 +    }
@@ -1213,12 +2505,19 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
 +        auto c = jitOrDie(m, accel::opName(op));
 +        for (double v : kSpecial) compare(m, *c, {v}, {}, 10, std::string(accel::opName(op)) + "(special)");
 +        std::mt19937_64 g(7);
-+        for (int i = 0; i < 200000; i++) {
++#ifdef RIN_RCJIT_A64_CORPUS
++        const int kRandBits = 1500;
++        const int kStep = 31;
++#else
++        const int kRandBits = 200000;
++        const int kStep = 1;
++#endif
++        for (int i = 0; i < kRandBits; i++) {
 +            uint64_t bits = g(); double v; std::memcpy(&v, &bits, 8);
 +            compare(m, *c, {v}, {}, 10, std::string(accel::opName(op)) + "(random bits)");
 +            if (fails) break;
 +        }
-+        for (int k = -4000; k <= 4000; k++) { compare(m, *c, {k / 8.0}, {}, 10, std::string(accel::opName(op)) + "(k/8)"); }
++        for (int k = -4000; k <= 4000; k += kStep) { compare(m, *c, {k / 8.0}, {}, 10, std::string(accel::opName(op)) + "(k/8)"); }
 +    }
 +    // كل ثنائي × كل أزواج القيم الخاصة
 +    for (Op op : kValueOps) {
@@ -1248,7 +2547,7 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
 +        Module m = randomModule(R, args, inputs);
 +        std::string err;
 +        if (!accel::verify(m, &err)) { std::printf("fuzz produced invalid module (it=%ld): %s\n", it, err.c_str()); return 2; }
-+        auto c = rcjit::compile(m);
++        auto c = compileJit(m, nullptr);
 +        if (!c) { fail("compile failed in fuzz it=" + std::to_string(it)); break; }
 +        for (int rep = 0; rep < 3; rep++) {
 +            std::vector<double> a2 = args, in2 = inputs;
@@ -1268,24 +2567,37 @@ diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinl
 +    }
 +    std::printf("fuzz: %ld modules, %ld runs (%ld bails in reference): %s\n", iters, runs, bailsI, fails ? "FAILED" : "ok");
 +
++#ifdef RIN_RCJIT_A64_CORPUS
++    if (!fails) {
++        std::ofstream(outDir + "/corpus.bin", std::ios::binary).write(reinterpret_cast<const char*>(g_codeBin.data()), static_cast<std::streamsize>(g_codeBin.size()));
++        std::ofstream(outDir + "/modules.jsonl") << g_modLines;
++        std::ofstream(outDir + "/vectors.jsonl") << g_vecLines;
++        uint64_t pw, md; rin::rcjit::a64::helperAddrs(&pw, &md);
++        char meta[160]; std::snprintf(meta, sizeof meta, "{\"pow\":%llu,\"mod\":%llu}\n", static_cast<unsigned long long>(pw), static_cast<unsigned long long>(md));
++        std::ofstream(outDir + "/meta.json") << meta;
++        writeEncSamples(outDir);
++        std::printf("corpus: %d modules, %zu code bytes -> %s\n", g_nmods, g_codeBin.size(), outDir.c_str());
++    }
++    return fails ? 1 : 0;
++#endif
 +    // ---- قياس ----
 +    if (!fails) {
 +        Module m = fibModule(); auto c = jitOrDie(m, "fib");
 +        accel::RunScratch S; double ret = 0;
 +        double t0 = secs(); accel::run(m, std::vector<double>{32}.data(), 1, nullptr, 100000, &ret, nullptr, S); double t1 = secs();
-+        double r2 = 0; c->entry(std::vector<double>{32}.data(), nullptr, 100000, &r2, nullptr); double t2 = secs();
++        double r2 = 0; c->call(std::vector<double>{32}.data(), nullptr, 100000, &r2, nullptr); double t2 = secs();
 +        std::printf("fib(32): interp %.3fs  rc-jit %.3fs  (x%.1f)  result %s\n", t1 - t0, t2 - t1, (t1 - t0) / (t2 - t1), ret == r2 ? "same" : "DIFFERENT");
 +        Module cm = collatzModule(); auto cc = jitOrDie(cm, "collatz");
 +        t0 = secs(); double s1 = 0; for (int n = 1; n < 300000; n++) { double r; accel::run(cm, std::vector<double>{static_cast<double>(n)}.data(), 1, nullptr, 100, &r, nullptr, S); s1 += r; } t1 = secs();
-+        double s2 = 0; for (int n = 1; n < 300000; n++) { double r; cc->entry(std::vector<double>{static_cast<double>(n)}.data(), nullptr, 100, &r, nullptr); s2 += r; } t2 = secs();
++        double s2 = 0; for (int n = 1; n < 300000; n++) { double r; cc->call(std::vector<double>{static_cast<double>(n)}.data(), nullptr, 100, &r, nullptr); s2 += r; } t2 = secs();
 +        std::printf("collatz 1..300000: interp %.3fs  rc-jit %.3fs  (x%.1f)  sum %s\n", t1 - t0, t2 - t1, (t1 - t0) / (t2 - t1), s1 == s2 ? "same" : "DIFFERENT");
 +    }
 +    std::printf(fails ? "FAILED (%d)\n" : "all rc-jit tests passed\n", fails);
 +    return fails ? 1 : 0;
 +}
-diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/rinlang-main/web/build_rinhtml_wasm.sh /home/claude/w/rinlang-main/web/build_rinhtml_wasm.sh
---- orig/rinlang-main/web/build_rinhtml_wasm.sh	2026-12-02 05:22:13.000000000 +0000
-+++ /home/claude/w/rinlang-main/web/build_rinhtml_wasm.sh	2026-12-03 02:42:40.069335167 +0000
+diff -ruN '--exclude=.git' '--exclude=build' '--exclude=rin-linux-x64' orig/web/build_rinhtml_wasm.sh new/web/build_rinhtml_wasm.sh
+--- orig/web/build_rinhtml_wasm.sh	2026-12-03 06:19:42.426096874 +0200
++++ new/web/build_rinhtml_wasm.sh	2026-12-03 06:19:42.496604529 +0200
 @@ -29,6 +29,7 @@
    "$CPP_DIR"/rin_parser.cpp \
    "$CPP_DIR"/rin_make.cpp \
