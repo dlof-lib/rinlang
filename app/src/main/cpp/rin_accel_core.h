@@ -26,6 +26,7 @@
 //  النتائج عن المفسّر في الـ ULP الأخير). المنفِّذ الداخلي آمن لأن كل عملية تعليمة مستقلة.
 // ============================================================================
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -197,6 +198,7 @@ inline bool run(const Module& m, const double* args, int nargs, const double* in
     if (regs.size() < maxFrame * 4 + 64) regs.resize(maxFrame * 4 + 64);
     size_t base = 0;
     double* R = regs.data();
+    std::fill(R, R + fn->nregs, 0.0);   // تصفير الإطار (مثل emitC و rc-jit): لا قيم قديمة من نداءات/تشغيلات سابقة
     for (int i = 0; i < nargs; i++) R[i] = args[i];
     for (auto& c : fn->consts) R[c.first] = c.second;
     for (auto& c : fn->freeIn) R[c.first] = inputs[c.second];
@@ -249,6 +251,7 @@ inline bool run(const Module& m, const double* args, int nargs, const double* in
                 R = regs.data() + base;
             } else R = regs.data() + base;
             double* N = regs.data() + nb;
+            for (int i = cf->nparams; i < cf->nregs; i++) N[i] = 0.0;   // السجلات غير الوسائط (الوسائط تُنسخ بعدها)
             for (int i = 0; i < cf->nparams; i++) N[i] = R[in.b + i];
             for (auto& c : cf->consts) N[c.first] = c.second;
             for (auto& c : cf->freeIn) N[c.first] = inputs[c.second];
