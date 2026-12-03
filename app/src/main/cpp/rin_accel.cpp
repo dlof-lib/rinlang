@@ -14,6 +14,7 @@
 // ============================================================================
 #include "rin_interpreter.h"
 #include "rin_accel_core.h"
+#include "rin_rcjit.h"
 #include <cstdlib>
 #include <cstdio>
 #include <map>
@@ -73,6 +74,7 @@ struct Compiled {
     bool hasWritten = false, hasCalleeInputs = false;
     using NativeFn = int (*)(const double*, const double*, long, double*, double*);
     NativeFn native = nullptr; bool nativeTried = false;   // طبقة C الأصلية (RIN_ACCEL=native)
+    std::shared_ptr<rcjit::Code> jit; bool jitTried = false;   // rc-jit: كود آلة مولَّد داخل العملية (الافتراضي حيث يُدعَم)
     uint64_t runs = 0, bails = 0;   // إن تخلّى دائماً تقريباً (مثلاً تكرار أعمق من الحدّ) يُعطَّل
 };
 
@@ -92,6 +94,7 @@ struct AccelState {
     bool trace = std::getenv("RIN_ACCEL_TRACE") != nullptr;
     bool nativeMode = [] { const char* e = std::getenv("RIN_ACCEL"); return e && std::string(e) == "native"; }();
     uint64_t nativeRuns = 0, nativeBuilt = 0;
+    uint64_t jitRuns = 0, jitBuilt = 0;
     uint64_t calls = 0, loopsRun = 0, bails = 0, compiled = 0, rejected = 0;
 };
 
@@ -623,6 +626,19 @@ bool isContainerEnv(Interpreter&, const std::unordered_map<std::string, EnvPtr>&
 } // namespace
 
 // ---------------------------------------------------------------------------
+// rc-jit: يولّد كود آلة من نفس النواة (rin_rcjit.cpp). مطابق بتّياً لـ accel::run (اختبار تفاضلي: test_rcjit).
+// يُعطَّل بـ RC_JIT=0 أو RIN_ACCEL=native (حيث تتولّى طبقة C ذلك). أي فشل ⇒ يبقى المنفِّذ الداخلي.
+// ---------------------------------------------------------------------------
+static void buildJit(Compiled& C, AccelState& A) {
+    C.jitTried = true;
+    if (A.nativeMode || !rcjit::supported()) return;
+    std::string why;
+    C.jit = rcjit::compile(C.mod, &why);
+    if (C.jit) A.jitBuilt++;
+    else if (A.trace) std::fprintf(stderr, "[accel] rc-jit unavailable: %s\n", why.c_str());
+}
+
+// ---------------------------------------------------------------------------
 // الطبقة الأصلية (مضيف فقط: لينكس/ماك — ليست على أندرويد): تولّد C من نفس النواة (emitC)، تترجمه بمترجم
 // النظام (cc) إلى مكتبة مشتركة، وتحمّلها. كاش بالتجزئة: لا تُعاد الترجمة بين التشغيلات. أي فشل ⇒ يبقى المنفِّذ الداخلي.
 // ---------------------------------------------------------------------------
@@ -728,8 +744,10 @@ bool Interpreter::accelCall(const std::shared_ptr<Callable>& fn, std::vector<Val
     }
     double ret = 0;
     if (A.nativeMode && !use->nativeTried) buildNative(*use, A);
+    if (!use->native && !use->jitTried) buildJit(*use, A);
     bool ok;
     if (use->native) { ok = use->native(a, A.inVals.data(), limit, &ret, nullptr) != 0; if (ok) A.nativeRuns++; }
+    else if (use->jit) { ok = use->jit->entry(a, A.inVals.data(), limit, &ret, nullptr) != 0; if (ok) A.jitRuns++; }
     else ok = accel::run(use->mod, a, static_cast<int>(args.size()), A.inVals.data(), limit, &ret, nullptr, A.scratch);
     if (!ok) {
         A.bails++; use->bails++;
@@ -798,10 +816,13 @@ bool Interpreter::accelLoop(const StmtPtr& loop, const EnvPtr& env) {
     const long limit = static_cast<long>(maxCallDepth_) - static_cast<long>(callDepth);
     double ret = 0;
     if (A.nativeMode && !use->nativeTried) buildNative(*use, A);
+    if (!use->native && !use->jitTried) buildJit(*use, A);
     A.frame0.assign(static_cast<size_t>(use->mod.fns[0].nregs) + use->mod.outputs.size(), 0.0);
     bool ok;
-    const bool viaNative = use->native != nullptr;
-    if (viaNative) { ok = use->native(nullptr, A.inVals.data(), limit, &ret, A.frame0.data()) != 0; if (ok) A.nativeRuns++; }
+    const bool viaJit = !use->native && use->jit != nullptr;
+    const bool viaNative = use->native != nullptr || viaJit;   // نفس تخطيط المخرجات: outv[k] بترتيب Module::outputs
+    if (use->native) { ok = use->native(nullptr, A.inVals.data(), limit, &ret, A.frame0.data()) != 0; if (ok) A.nativeRuns++; }
+    else if (viaJit) { ok = use->jit->entry(nullptr, A.inVals.data(), limit, &ret, A.frame0.data()) != 0; if (ok) A.jitRuns++; }
     else ok = accel::run(use->mod, nullptr, 0, A.inVals.data(), limit, &ret, A.frame0.data(), A.scratch);
     if (!ok) {
         A.bails++; use->bails++;
@@ -810,7 +831,7 @@ bool Interpreter::accelLoop(const StmtPtr& loop, const EnvPtr& env) {
         return false;
     }
     use->runs++; A.loopsRun++;
-    if (A.trace) std::fprintf(stderr, "[accel] loop ran via %s\n", viaNative ? "native" : "vm");
+    if (A.trace) std::fprintf(stderr, "[accel] loop ran via %s\n", viaJit ? "rc-jit" : (viaNative ? "native" : "vm"));
     for (size_t oi = 0; oi < use->mod.outputs.size(); oi++) {
         auto& o = use->mod.outputs[oi];
         Input& in = use->inputs[static_cast<size_t>(o.first)];
@@ -829,10 +850,11 @@ bool Interpreter::accelLoop(const StmtPtr& loop, const EnvPtr& env) {
 std::string Interpreter::accelReport() const {
     if (!accel_) return "accel: idle (no kernels)";
     const AccelState& A = *accel_;
-    char b[200];
-    std::snprintf(b, sizeof b, "accel: compiled=%llu rejected=%llu fn-calls=%llu loops=%llu bails=%llu native=%llu/%llu",
+    char b[280];
+    std::snprintf(b, sizeof b, "accel: compiled=%llu rejected=%llu fn-calls=%llu loops=%llu bails=%llu native=%llu/%llu rc-jit=%llu/%llu",
                   (unsigned long long)A.compiled, (unsigned long long)A.rejected, (unsigned long long)A.calls,
-                  (unsigned long long)A.loopsRun, (unsigned long long)A.bails, (unsigned long long)A.nativeRuns, (unsigned long long)A.nativeBuilt);
+                  (unsigned long long)A.loopsRun, (unsigned long long)A.bails, (unsigned long long)A.nativeRuns, (unsigned long long)A.nativeBuilt,
+                  (unsigned long long)A.jitRuns, (unsigned long long)A.jitBuilt);
     return b;
 }
 
