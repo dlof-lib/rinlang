@@ -3,11 +3,24 @@
 //   2) fuzz: وحدات IR عشوائية صالحة (حلقات، قفزات أمامية، نداءات بين النوى، قيم خاصة NaN/inf/-0 ...)
 //   البناء:  g++ -std=c++17 -O2 -ffp-contract=off -Iapp/src/main/cpp tools/test_rcjit.cpp app/src/main/cpp/rin_rcjit.cpp -o test_rcjit && ./test_rcjit [عدد_وحدات_fuzz]
 //   النجاح = نفس النتيجة بتّياً (NaN≡NaN)، نفس قرار BAIL، نفس المخرجات.
+//
+//   وضع «corpus» (-DRIN_RCJIT_A64_CORPUS، يُبنى على أي مضيف): لا ينفّذ الكود، بل يولّد كود AArch64 لكل وحدة اختبار ويكتب
+//   corpus.bin + modules.jsonl + vectors.jsonl (+ enc.txt) مع النتائج المرجعية من accel::run؛ ثم tools/a64/sim_a64.py
+//   يفكّك الكود بـ llvm-mc ويحاكيه ويقارنه بتّياً بالمرجع. (لأندرويد arm64: لا يلزم جهاز لفحص المولِّد.)
+//     g++ -std=c++17 -O2 -ffp-contract=off -DRIN_RCJIT_A64_CORPUS -Iapp/src/main/cpp tools/test_rcjit.cpp -o gen_corpus
+//     ./gen_corpus 3000 outdir && python3 tools/a64/sim_a64.py outdir
+#ifdef RIN_RCJIT_A64_CORPUS
+#include "rin_rcjit_a64.h"
+#include <fstream>
+#include <sys/stat.h>
+#else
 #include "rin_rcjit.h"
+#endif
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <random>
 
 using namespace rin;
@@ -19,13 +32,46 @@ using accel::Op;
 static int fails = 0;
 static void fail(const std::string& m) { if (++fails <= 20) std::printf("FAIL: %s\n", m.c_str()); }
 
-static bool same(double a, double b) {
+[[maybe_unused]] static bool same(double a, double b) {
     if (std::isnan(a) && std::isnan(b)) return true;
     uint64_t x, y; std::memcpy(&x, &a, 8); std::memcpy(&y, &b, 8);
     return x == y;
 }
 
 struct Result { bool ok; double ret; std::vector<double> out; };
+
+// غلاف موحّد: الوضع العادي ينفّذ كود الآلة، ووضع corpus يسجّل المتّجهات فقط.
+#ifdef RIN_RCJIT_A64_CORPUS
+struct Jit { int id = -1; size_t bytes = 0; int pinned = 0; int call(const double*, const double*, long, double*, double*) const { return 0; } };
+static std::vector<uint8_t> g_codeBin;
+static std::string g_modLines, g_vecLines;
+static int g_nmods = 0;
+static std::string hex64(double v) { uint64_t b; std::memcpy(&b, &v, 8); char t[24]; std::snprintf(t, sizeof t, "%016llx", static_cast<unsigned long long>(b)); return t; }
+static std::string hexList(const std::vector<double>& v) { std::string o = "["; for (size_t i = 0; i < v.size(); i++) { if (i) o += ","; o += "\"" + hex64(v[i]) + "\""; } return o + "]"; }
+#else
+struct Jit {
+    std::shared_ptr<rcjit::Code> code;
+    size_t bytes = 0; int pinned = 0;
+    int call(const double* args, const double* in, long limit, double* ret, double* outv) const { return code->entry(args, in, limit, ret, outv); }
+};
+#endif
+static std::shared_ptr<Jit> compileJit(const Module& m, std::string* why) {
+    auto j = std::make_shared<Jit>();
+#ifdef RIN_RCJIT_A64_CORPUS
+    std::vector<uint8_t> bytes;
+    if (!rin::rcjit::a64::generate(m, &bytes, why)) return nullptr;
+    char line[160];
+    std::snprintf(line, sizeof line, "{\"id\":%d,\"off\":%zu,\"len\":%zu}\n", g_nmods, g_codeBin.size(), bytes.size());
+    g_modLines += line;
+    g_codeBin.insert(g_codeBin.end(), bytes.begin(), bytes.end());
+    j->id = g_nmods++; j->bytes = bytes.size(); j->pinned = rin::rcjit::a64::pinnedMaxOf(m);
+#else
+    j->code = rcjit::compile(m, why);
+    if (!j->code) return nullptr;
+    j->bytes = j->code->bytes; j->pinned = j->code->pinned;
+#endif
+    return j;
+}
 
 static Result runInterp(const Module& m, const std::vector<double>& args, const std::vector<double>& in, long limit) {
     accel::RunScratch S;
@@ -36,16 +82,28 @@ static Result runInterp(const Module& m, const std::vector<double>& args, const 
     return r;
 }
 
-static Result runJit(const rcjit::Code& c, const Module& m, const std::vector<double>& args, const std::vector<double>& in, long limit) {
+static Result runJit(const Jit& c, const Module& m, const std::vector<double>& args, const std::vector<double>& in, long limit) {
+#ifdef RIN_RCJIT_A64_CORPUS
+    (void)c;
+    return runInterp(m, args, in, limit);   // لا تنفيذ: المقارنة تتمّ في sim_a64.py
+#else
     Result r; r.ret = 0;
     std::vector<double> outv(m.outputs.size() + 1, 0.0);
-    r.ok = c.entry(args.empty() ? nullptr : args.data(), in.data(), limit, &r.ret, outv.data()) != 0;
+    r.ok = c.call(args.empty() ? nullptr : args.data(), in.data(), limit, &r.ret, outv.data()) != 0;
     if (r.ok) for (size_t i = 0; i < m.outputs.size(); i++) r.out.push_back(outv[i]);
     return r;
+#endif
 }
 
-static bool compare(const Module& m, const rcjit::Code& c, const std::vector<double>& args, const std::vector<double>& in,
+static bool compare(const Module& m, const Jit& c, const std::vector<double>& args, const std::vector<double>& in,
                     long limit, const std::string& tag) {
+#ifdef RIN_RCJIT_A64_CORPUS
+    (void)tag;
+    Result ref = runInterp(m, args, in, limit);
+    g_vecLines += "{\"m\":" + std::to_string(c.id) + ",\"a\":" + hexList(args) + ",\"i\":" + hexList(in) + ",\"l\":" + std::to_string(limit) +
+                  ",\"ok\":" + (ref.ok ? "1" : "0") + ",\"r\":\"" + hex64(ref.ret) + "\",\"o\":" + hexList(ref.out) + "}\n";
+    return true;
+#else
     Result a = runInterp(m, args, in, limit), b = runJit(c, m, args, in, limit);
     if (a.ok != b.ok) { fail(tag + ": bail mismatch interp=" + std::to_string(a.ok) + " jit=" + std::to_string(b.ok)); return false; }
     if (!a.ok) return true;
@@ -53,13 +111,14 @@ static bool compare(const Module& m, const rcjit::Code& c, const std::vector<dou
     for (size_t i = 0; i < a.out.size(); i++)
         if (!same(a.out[i], b.out[i])) { char buf[160]; std::snprintf(buf, sizeof buf, ": out[%zu] %.17g vs %.17g", i, a.out[i], b.out[i]); fail(tag + buf); return false; }
     return true;
+#endif
 }
 
-static std::shared_ptr<rcjit::Code> jitOrDie(const Module& m, const char* name) {
+static std::shared_ptr<Jit> jitOrDie(const Module& m, const char* name) {
     std::string err;
     if (!accel::verify(m, &err)) { std::printf("verify failed (%s): %s\n", name, err.c_str()); std::exit(2); }
     std::string why;
-    auto c = rcjit::compile(m, &why);
+    auto c = compileJit(m, &why);
     if (!c) { std::printf("compile failed (%s): %s\n", name, why.c_str()); std::exit(2); }
     return c;
 }
@@ -215,10 +274,80 @@ static Module randomModule(Rng& R, std::vector<double>& args, std::vector<double
 
 static double secs() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
+#ifdef RIN_RCJIT_A64_CORPUS
+// عيّنات مشفّر AArch64: (تعليمة، نصّ التجميع كما يطبعه llvm-mc) — sim_a64.py يتحقق أن كل ترميز يُفكَّك إلى المقصود
+static void writeEncSamples(const std::string& dir) {
+    using rin::rcjit::a64::Asm;
+    std::vector<std::pair<uint32_t, std::string>> v;
+    auto add = [&](Asm& a, const char* txt) { v.push_back({a.w.back(), txt}); };
+    Asm a;
+    a.ldrD(16, 31, 8);      add(a, "ldr d16, [sp, #8]");
+    a.ldrD(0, 0, 32760);    add(a, "ldr d0, [x0, #32760]");
+    a.strD(3, 31, 16);      add(a, "str d3, [sp, #16]");
+    a.ldrX(9, 19, 40);      add(a, "ldr x9, [x19, #40]");
+    a.strX(31, 31, 24);     add(a, "str xzr, [sp, #24]");
+    a.stpX(29, 30, 31, 64); add(a, "stp x29, x30, [sp, #64]");
+    a.ldpX(29, 30, 31, 64); add(a, "ldp x29, x30, [sp, #64]");
+    a.stpFpLrPre();         add(a, "stp x29, x30, [sp, #-16]!");
+    a.ldpFpLrPost();        add(a, "ldp x29, x30, [sp], #16");
+    a.fmovDD(17, 3);        add(a, "fmov d17, d3");
+    a.fmovDX(18, 9);        add(a, "fmov d18, x9");
+    a.fmovDX(18, 31);       add(a, "fmov d18, xzr");
+    a.fadd(1, 2, 3);        add(a, "fadd d1, d2, d3");
+    a.fsub(20, 21, 22);     add(a, "fsub d20, d21, d22");
+    a.fmul(31, 30, 29);     add(a, "fmul d31, d30, d29");
+    a.fdiv(0, 16, 17);      add(a, "fdiv d0, d16, d17");
+    a.fneg(4, 5);           add(a, "fneg d4, d5");
+    a.fabs_(4, 5);          add(a, "fabs d4, d5");
+    a.fsqrt(4, 5);          add(a, "fsqrt d4, d5");
+    a.frintm(4, 5);         add(a, "frintm d4, d5");
+    a.frintp(4, 5);         add(a, "frintp d4, d5");
+    a.frinta(4, 5);         add(a, "frinta d4, d5");
+    a.fcmp(6, 7);           add(a, "fcmp d6, d7");
+    a.fcmpZero(8);          add(a, "fcmp d8, #0.0");
+    a.fcsel(1, 2, 3, 4);    add(a, "fcsel d1, d2, d3, mi");
+    a.fcsel(1, 2, 3, 12);   add(a, "fcsel d1, d2, d3, gt");
+    a.fcvtzsX(9, 0);        add(a, "fcvtzs x9, d0");
+    a.scvtfX(2, 10);        add(a, "scvtf d2, x10");
+    a.ucvtfW(0, 11);        add(a, "ucvtf d0, w11");
+    a.movz(9, 0x1234, 0);   add(a, "mov x9, #4660");
+    a.movk(9, 0xBEEF, 2);   add(a, "movk x9, #48879, lsl #32");
+    a.movRR(2, 9);          add(a, "mov x2, x9");
+    a.movFromSp(29);        add(a, "mov x29, sp");
+    a.movToSp(29);          add(a, "mov sp, x29");
+    a.movToSp(19);          add(a, "mov sp, x19");
+    a.movFromSp(19);        add(a, "mov x19, sp");
+    a.addImm12(0, 31, 80, false); add(a, "add x0, sp, #80");
+    a.subImm12(31, 31, 96, false); add(a, "sub sp, sp, #96");
+    a.addImm12(9, 9, 1, false);   add(a, "add x9, x9, #1");
+    a.subImm12(9, 9, 1, false);   add(a, "sub x9, x9, #1");
+    a.cmpRR(9, 10);         add(a, "cmp x9, x10");
+    a.cmpImm(2, 1);         add(a, "cmp x2, #1");
+    a.csel(2, 9, 2, 12);    add(a, "csel x2, x9, x2, gt");
+    a.cset(9, 4);           add(a, "cset w9, mi");
+    a.cset(9, 0);           add(a, "cset w9, eq");
+    a.cset(9, 13);          add(a, "cset w9, le");
+    a.lsr32(11, 9);         add(a, "lsr x11, x9, #32");
+    a.udivW(11, 9, 10);     add(a, "udiv w11, w9, w10");
+    a.msubW(11, 11, 10, 9); add(a, "msub w11, w11, w10, w9");
+    a.blr(16);              add(a, "blr x16");
+    a.ret();                add(a, "ret");
+    std::ofstream f(dir + "/enc.txt");
+    for (auto& e : v) { char t[16]; std::snprintf(t, sizeof t, "%08x", e.first); f << t << "\t" << e.second << "\n"; }
+}
+#endif
+
 int main(int argc, char** argv) {
+#ifdef RIN_RCJIT_A64_CORPUS
+    const long iters = argc > 1 ? std::atol(argv[1]) : 3000;
+    const std::string outDir = argc > 2 ? argv[2] : "a64_corpus";
+    mkdir(outDir.c_str(), 0755);
+    std::printf("rc-jit AArch64 corpus generator (host: no execution)\n");
+#else
     std::printf("rc-jit backend: %s, supported=%d\n", rcjit::backendName(), rcjit::supported());
     if (!rcjit::supported()) { std::printf("skipped (unsupported)\n"); return 0; }
     const long iters = argc > 1 ? std::atol(argv[1]) : 20000;
+#endif
 
     // ---- وحدات يدوية ----
     {
@@ -236,7 +365,12 @@ int main(int argc, char** argv) {
     }
     {
         Module m = collatzModule(); auto c = jitOrDie(m, "collatz");
-        for (int n = 1; n <= 3000; n++) compare(m, *c, {static_cast<double>(n)}, {}, 100, "collatz(" + std::to_string(n) + ")");
+        #ifdef RIN_RCJIT_A64_CORPUS
+        const int kCollatzMax = 150;
+#else
+        const int kCollatzMax = 3000;
+#endif
+        for (int n = 1; n <= kCollatzMax; n++) compare(m, *c, {static_cast<double>(n)}, {}, 100, "collatz(" + std::to_string(n) + ")");
         Result r = runJit(*c, m, {27.0}, {}, 100);
         if (!r.ok || r.ret != 111.0) fail("collatz(27) != 111");
     }
@@ -248,12 +382,19 @@ int main(int argc, char** argv) {
         auto c = jitOrDie(m, accel::opName(op));
         for (double v : kSpecial) compare(m, *c, {v}, {}, 10, std::string(accel::opName(op)) + "(special)");
         std::mt19937_64 g(7);
-        for (int i = 0; i < 200000; i++) {
+#ifdef RIN_RCJIT_A64_CORPUS
+        const int kRandBits = 1500;
+        const int kStep = 31;
+#else
+        const int kRandBits = 200000;
+        const int kStep = 1;
+#endif
+        for (int i = 0; i < kRandBits; i++) {
             uint64_t bits = g(); double v; std::memcpy(&v, &bits, 8);
             compare(m, *c, {v}, {}, 10, std::string(accel::opName(op)) + "(random bits)");
             if (fails) break;
         }
-        for (int k = -4000; k <= 4000; k++) { compare(m, *c, {k / 8.0}, {}, 10, std::string(accel::opName(op)) + "(k/8)"); }
+        for (int k = -4000; k <= 4000; k += kStep) { compare(m, *c, {k / 8.0}, {}, 10, std::string(accel::opName(op)) + "(k/8)"); }
     }
     // كل ثنائي × كل أزواج القيم الخاصة
     for (Op op : kValueOps) {
@@ -283,7 +424,7 @@ int main(int argc, char** argv) {
         Module m = randomModule(R, args, inputs);
         std::string err;
         if (!accel::verify(m, &err)) { std::printf("fuzz produced invalid module (it=%ld): %s\n", it, err.c_str()); return 2; }
-        auto c = rcjit::compile(m);
+        auto c = compileJit(m, nullptr);
         if (!c) { fail("compile failed in fuzz it=" + std::to_string(it)); break; }
         for (int rep = 0; rep < 3; rep++) {
             std::vector<double> a2 = args, in2 = inputs;
@@ -303,16 +444,29 @@ int main(int argc, char** argv) {
     }
     std::printf("fuzz: %ld modules, %ld runs (%ld bails in reference): %s\n", iters, runs, bailsI, fails ? "FAILED" : "ok");
 
+#ifdef RIN_RCJIT_A64_CORPUS
+    if (!fails) {
+        std::ofstream(outDir + "/corpus.bin", std::ios::binary).write(reinterpret_cast<const char*>(g_codeBin.data()), static_cast<std::streamsize>(g_codeBin.size()));
+        std::ofstream(outDir + "/modules.jsonl") << g_modLines;
+        std::ofstream(outDir + "/vectors.jsonl") << g_vecLines;
+        uint64_t pw, md; rin::rcjit::a64::helperAddrs(&pw, &md);
+        char meta[160]; std::snprintf(meta, sizeof meta, "{\"pow\":%llu,\"mod\":%llu}\n", static_cast<unsigned long long>(pw), static_cast<unsigned long long>(md));
+        std::ofstream(outDir + "/meta.json") << meta;
+        writeEncSamples(outDir);
+        std::printf("corpus: %d modules, %zu code bytes -> %s\n", g_nmods, g_codeBin.size(), outDir.c_str());
+    }
+    return fails ? 1 : 0;
+#endif
     // ---- قياس ----
     if (!fails) {
         Module m = fibModule(); auto c = jitOrDie(m, "fib");
         accel::RunScratch S; double ret = 0;
         double t0 = secs(); accel::run(m, std::vector<double>{32}.data(), 1, nullptr, 100000, &ret, nullptr, S); double t1 = secs();
-        double r2 = 0; c->entry(std::vector<double>{32}.data(), nullptr, 100000, &r2, nullptr); double t2 = secs();
+        double r2 = 0; c->call(std::vector<double>{32}.data(), nullptr, 100000, &r2, nullptr); double t2 = secs();
         std::printf("fib(32): interp %.3fs  rc-jit %.3fs  (x%.1f)  result %s\n", t1 - t0, t2 - t1, (t1 - t0) / (t2 - t1), ret == r2 ? "same" : "DIFFERENT");
         Module cm = collatzModule(); auto cc = jitOrDie(cm, "collatz");
         t0 = secs(); double s1 = 0; for (int n = 1; n < 300000; n++) { double r; accel::run(cm, std::vector<double>{static_cast<double>(n)}.data(), 1, nullptr, 100, &r, nullptr, S); s1 += r; } t1 = secs();
-        double s2 = 0; for (int n = 1; n < 300000; n++) { double r; cc->entry(std::vector<double>{static_cast<double>(n)}.data(), nullptr, 100, &r, nullptr); s2 += r; } t2 = secs();
+        double s2 = 0; for (int n = 1; n < 300000; n++) { double r; cc->call(std::vector<double>{static_cast<double>(n)}.data(), nullptr, 100, &r, nullptr); s2 += r; } t2 = secs();
         std::printf("collatz 1..300000: interp %.3fs  rc-jit %.3fs  (x%.1f)  sum %s\n", t1 - t0, t2 - t1, (t1 - t0) / (t2 - t1), s1 == s2 ? "same" : "DIFFERENT");
     }
     std::printf(fails ? "FAILED (%d)\n" : "all rc-jit tests passed\n", fails);
