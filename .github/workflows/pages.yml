@@ -101,6 +101,7 @@ jobs:
               app/src/main/cpp/rin_parser.cpp \
               app/src/main/cpp/rin_make.cpp \
               app/src/main/cpp/rin_accel.cpp \
+              app/src/main/cpp/rin_rcjit.cpp \
               app/src/main/cpp/rin_container_sql.cpp \
               app/src/main/cpp/rin_interpreter.cpp \
               app/src/main/cpp/rin_artifact.cpp \
@@ -150,6 +151,7 @@ jobs:
               app/src/main/cpp/rin_parser.cpp \
               app/src/main/cpp/rin_make.cpp \
               app/src/main/cpp/rin_accel.cpp \
+              app/src/main/cpp/rin_rcjit.cpp \
               app/src/main/cpp/rin_container_sql.cpp \
               app/src/main/cpp/rin_interpreter.cpp \
               app/src/main/cpp/rin_artifact.cpp \
