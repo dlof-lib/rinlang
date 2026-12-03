@@ -8,32 +8,41 @@
 #include <deque>
 #include <mutex>
 
-namespace {
+namespace rin {
+
+namespace msgimpl {
+
+// ---- أدوات توافق مع Value الحالية (MapData = قائمة أزواج) ----
+static const Value* msgFind(const MapData& m, const char* k) { return m.findValue(Value::string(k)); }
+static bool msgHas(const MapData& m, const char* k) { return msgFind(m, k) != nullptr; }
+static Value msgGet(const MapData& m, const char* k) { const Value* q = msgFind(m, k); return q ? *q : Value::nil(); }
+static void msgPut(MapData& m, const char* k, Value v) { m.put(Value::string(k), v); }
+static MapPtr msgNewMap() { return std::make_shared<MapData>(); }
 
 using Args = std::vector<Value>;
 using Clock = std::chrono::system_clock;
 
-static int64_t nowMs() {
+static int64_t msgNow() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
         Clock::now().time_since_epoch()).count();
 }
 
 static std::string levelOf(const Value& v) {
     if (v.type == Value::Type::MAP && v.map) {
-        auto it = v.map->find("level");
-        if (it != v.map->end() && it->second.type == Value::Type::STRING)
-            return it->second.str;
+        const Value* it = msgFind(*v.map, "level");
+        if (it && it->type == Value::Type::STRING)
+            return it->str;
     }
     return "";
 }
 
 static bool isMessageValue(const Value& v) {
     if (v.type != Value::Type::MAP || !v.map) return false;
-    auto k = v.map->find("kind");
-    if (k != v.map->end() && k->second.type == Value::Type::STRING && k->second.str == "message")
+    const Value* k = msgFind(*v.map, "kind");
+    if (k && k->type == Value::Type::STRING && k->str == "message")
         return true;
     // توافق مع أخطاء catch التي تحمل message/code
-    return v.map->count("level") && v.map->count("body");
+    return msgHas(*v.map, "level") && msgHas(*v.map, "body");
 }
 
 static int rankOf(const std::string& level) {
@@ -68,24 +77,25 @@ static void pushLog(const Value& m) {
 
 static Value makeMessage(const std::string& level, const std::string& body,
                          const Value& meta, const Value& code) {
-    auto map = std::make_shared<std::map<std::string, Value>>();
-    (*map)["kind"] = Value::string("message");
-    (*map)["level"] = Value::string(level);
-    (*map)["body"] = Value::string(body);
-    (*map)["meta"] = (meta.type == Value::Type::MAP) ? meta : Value::map(std::make_shared<std::map<std::string, Value>>());
-    (*map)["code"] = (code.type == Value::Type::STRING) ? code : Value::nil();
-    (*map)["ts"] = Value::num(static_cast<double>(nowMs()));
-    (*map)["source"] = Value::nil();
-    (*map)["tags"] = Value::array(std::make_shared<std::vector<Value>>());
-    return Value::map(map);
+    auto map = msgNewMap();
+    msgPut(*map, "kind", Value::string("message"));
+    msgPut(*map, "level", Value::string(level));
+    msgPut(*map, "body", Value::string(body));
+    msgPut(*map, "meta", (meta.type == Value::Type::MAP) ? meta : Value::makeMap(msgNewMap()));
+    msgPut(*map, "code", (code.type == Value::Type::STRING) ? code : Value::nil());
+    msgPut(*map, "ts", Value::num(static_cast<double>(msgNow())));
+    msgPut(*map, "source", Value::nil());
+    msgPut(*map, "tags", Value::makeArray(std::make_shared<ArrayData>()));
+    return Value::makeMap(map);
 }
 
 // استبدال بسيط {key} من meta
+static std::string msgStr(const Value& v);
 static std::string applyTemplate(const std::string& tmpl, const Value& meta) {
     if (meta.type != Value::Type::MAP || !meta.map) return tmpl;
     std::string out = tmpl;
     for (auto& kv : *meta.map) {
-        std::string placeholder = "{" + kv.first + "}";
+        std::string placeholder = "{" + msgStr(kv.first) + "}";
         std::string repl;
         if (kv.second.type == Value::Type::STRING) repl = kv.second.str;
         else if (kv.second.type == Value::Type::NUMBER) {
@@ -100,7 +110,7 @@ static std::string applyTemplate(const std::string& tmpl, const Value& meta) {
     return out;
 }
 
-static std::string valueToString(const Value& v) {
+static std::string msgStr(const Value& v) {
     if (v.type == Value::Type::STRING) return v.str;
     if (v.type == Value::Type::NUMBER) {
         std::ostringstream oss; oss << v.number; return oss.str();
@@ -110,10 +120,10 @@ static std::string valueToString(const Value& v) {
     return "<value>";
 }
 
-} // namespace
+} // namespace msgimpl
+using namespace msgimpl;
 
-void registerNativesMessage(Interpreter& interp) {
-    auto& natives = interp.natives;   // يفترض أن natives عام أو friend — عدّل حسب الرؤية الفعلية
+void Interpreter::registerNativesMessage() {
 
     // message(body) | message(level, body) | message(level, body, meta) | message(level, body, meta, code)
     natives["message"] = [](Args& a, int line) -> Value {
@@ -124,10 +134,10 @@ void registerNativesMessage(Interpreter& interp) {
         Value code = Value::nil();
 
         if (a.size() == 1) {
-            body = valueToString(a[0]);
+            body = msgStr(a[0]);
         } else {
-            level = valueToString(a[0]);
-            body = valueToString(a[1]);
+            level = msgStr(a[0]);
+            body = msgStr(a[1]);
             if (a.size() >= 3) meta = a[2];
             if (a.size() >= 4) code = a[3];
         }
@@ -150,29 +160,29 @@ void registerNativesMessage(Interpreter& interp) {
     natives["message_body"] = [](Args& a, int line) -> Value {
         expectArgs("message_body", a, 1, line);
         if (!isMessageValue(a[0]) || !a[0].map) return Value::nil();
-        auto it = a[0].map->find("body");
-        return (it != a[0].map->end()) ? it->second : Value::nil();
+        const Value* it = msgFind(*a[0].map, "body");
+        return (it ? *it : Value::nil());
     };
 
     natives["message_meta"] = [](Args& a, int line) -> Value {
         expectArgs("message_meta", a, 1, line);
         if (!isMessageValue(a[0]) || !a[0].map) return Value::nil();
-        auto it = a[0].map->find("meta");
-        return (it != a[0].map->end()) ? it->second : Value::nil();
+        const Value* it = msgFind(*a[0].map, "meta");
+        return (it ? *it : Value::nil());
     };
 
     natives["message_code"] = [](Args& a, int line) -> Value {
         expectArgs("message_code", a, 1, line);
         if (!isMessageValue(a[0]) || !a[0].map) return Value::nil();
-        auto it = a[0].map->find("code");
-        return (it != a[0].map->end()) ? it->second : Value::nil();
+        const Value* it = msgFind(*a[0].map, "code");
+        return (it ? *it : Value::nil());
     };
 
     natives["message_ts"] = [](Args& a, int line) -> Value {
         expectArgs("message_ts", a, 1, line);
         if (!isMessageValue(a[0]) || !a[0].map) return Value::nil();
-        auto it = a[0].map->find("ts");
-        return (it != a[0].map->end()) ? it->second : Value::nil();
+        const Value* it = msgFind(*a[0].map, "ts");
+        return (it ? *it : Value::nil());
     };
 
     natives["message_rank"] = [](Args& a, int line) -> Value {
@@ -182,6 +192,11 @@ void registerNativesMessage(Interpreter& interp) {
 
     natives["as_message"] = [](Args& a, int line) -> Value {
         expectArgsRange("as_message", a, 1, 3, line);
+        // as_message(value, level, body): تغليف أي قيمة (مثلاً توكن) كرسالة بمستوى ونص صريحين؛ القيمة الأصلية تُحفظ في meta
+        if (a.size() >= 2 && !isMessageValue(a[0])) {
+            std::string body = (a.size() >= 3) ? msgStr(a[2]) : (a[0].type == Value::Type::STRING ? a[0].str : std::string());
+            return makeMessage(msgStr(a[1]), body, a[0], Value::nil());
+        }
         if (isMessageValue(a[0])) return a[0];
         if (a[0].type == Value::Type::STRING)
             return makeMessage("info", a[0].str, Value::nil(), Value::nil());
@@ -189,45 +204,45 @@ void registerNativesMessage(Interpreter& interp) {
         if (a[0].type == Value::Type::MAP && a[0].map) {
             std::string body = "error";
             Value code = Value::nil();
-            auto mit = a[0].map->find("message");
-            if (mit != a[0].map->end()) body = valueToString(mit->second);
-            auto cit = a[0].map->find("code");
-            if (cit != a[0].map->end()) code = cit->second;
+            const Value* mit = msgFind(*a[0].map, "message");
+            if (mit) body = msgStr(*mit);
+            const Value* cit = msgFind(*a[0].map, "code");
+            if (cit) code = *cit;
             return makeMessage("error", body, a[0], code);
         }
-        return makeMessage("info", valueToString(a[0]), Value::nil(), Value::nil());
+        return makeMessage("info", msgStr(a[0]), Value::nil(), Value::nil());
     };
 
     natives["as_error"] = [](Args& a, int line) -> Value {
         expectArgs("as_error", a, 1, line);
-        Value m = isMessageValue(a[0]) ? a[0] : makeMessage("error", valueToString(a[0]), Value::nil(), Value::nil());
+        Value m = isMessageValue(a[0]) ? a[0] : makeMessage("error", msgStr(a[0]), Value::nil(), Value::nil());
         // شكل متوافق مع catch: message / code / line / kind
-        auto map = std::make_shared<std::map<std::string, Value>>();
+        auto map = msgNewMap();
         if (m.map) *map = *m.map;
-        (*map)["message"] = (*map)["body"];
-        if (!map->count("code") || (*map)["code"].type == Value::Type::NIL)
-            (*map)["code"] = Value::string("E_MESSAGE");
-        return Value::map(map);
+        msgPut(*map, "message", msgGet(*map, "body"));
+        if (!msgHas(*map, "code") || msgGet(*map, "code").type == Value::Type::NIL)
+            msgPut(*map, "code", Value::string("E_MESSAGE"));
+        return Value::makeMap(map);
     };
 
     // banner(m) — يختار حسب المستوى (يعتمد على وجود bannerInfo/... الأصلي)
-    natives["banner"] = [&interp](Args& a, int line) -> Value {
+    natives["banner"] = [this](Args& a, int line) -> Value {
         expectArgs("banner", a, 1, line);
         Value m = a[0];
-        if (!isMessageValue(m)) m = makeMessage("info", valueToString(m), Value::nil(), Value::nil());
+        if (!isMessageValue(m)) m = makeMessage("info", msgStr(m), Value::nil(), Value::nil());
         std::string level = levelOf(m);
-        std::string body = valueToString((*m.map)["body"]);
-        auto cit = m.map->find("code");
-        if (cit != m.map->end() && cit->second.type == Value::Type::STRING && !cit->second.str.empty())
-            body = "[" + cit->second.str + "] " + body;
+        std::string body = msgStr(msgGet(*m.map, "body"));
+        const Value* cit = msgFind(*m.map, "code");
+        if (cit && cit->type == Value::Type::STRING && !cit->str.empty())
+            body = "[" + cit->str + "] " + body;
 
         std::string fn = "bannerInfo";
         if (level == "success") fn = "bannerSuccess";
         else if (level == "warning" || level == "warn") fn = "bannerWarning";
         else if (level == "error") fn = "bannerError";
 
-        auto it = interp.natives.find(fn);
-        if (it != interp.natives.end()) {
+        auto it = natives.find(fn);
+        if (it != natives.end()) {
             Args args = { Value::string(body) };
             return it->second(args, line);
         }
@@ -237,7 +252,7 @@ void registerNativesMessage(Interpreter& interp) {
 
     natives["emit"] = [](Args& a, int line) -> Value {
         if (a.empty()) throw diagErr(diag::Code::E0004_InvalidType, line, "'emit' expects a message");
-        Value m = isMessageValue(a[0]) ? a[0] : makeMessage("info", valueToString(a[0]), Value::nil(), Value::nil());
+        Value m = isMessageValue(a[0]) ? a[0] : makeMessage("info", msgStr(a[0]), Value::nil(), Value::nil());
         if (rankOf(levelOf(m)) >= rankOf(g_minLevel))
             pushLog(m);
         return m;
@@ -245,18 +260,18 @@ void registerNativesMessage(Interpreter& interp) {
 
     natives["messages"] = [](Args& a, int line) -> Value {
         std::lock_guard<std::mutex> lock(g_msgMu);
-        auto out = std::make_shared<std::vector<Value>>();
+        auto out = std::make_shared<ArrayData>();
         std::string filterLevel;
         if (!a.empty() && a[0].type == Value::Type::MAP && a[0].map) {
-            auto it = a[0].map->find("level");
-            if (it != a[0].map->end() && it->second.type == Value::Type::STRING)
-                filterLevel = it->second.str;
+            const Value* it = msgFind(*a[0].map, "level");
+            if (it && it->type == Value::Type::STRING)
+                filterLevel = it->str;
         }
         for (auto& m : g_msgLog) {
             if (!filterLevel.empty() && levelOf(m) != filterLevel) continue;
             out->push_back(m);
         }
-        return Value::array(out);
+        return Value::makeArray(out);
     };
 
     natives["clear_messages"] = [](Args&, int) -> Value {
@@ -267,13 +282,13 @@ void registerNativesMessage(Interpreter& interp) {
 
     natives["message_min_level"] = [](Args& a, int line) -> Value {
         expectArgs("message_min_level", a, 1, line);
-        g_minLevel = valueToString(a[0]);
+        g_minLevel = msgStr(a[0]);
         return Value::nil();
     };
 
     natives["message_style"] = [](Args& a, int line) -> Value {
         expectArgs("message_style", a, 1, line);
-        g_style = valueToString(a[0]);
+        g_style = msgStr(a[0]);
         return Value::nil();
     };
 
@@ -288,17 +303,19 @@ void registerNativesMessage(Interpreter& interp) {
     // تنسيق جميل للاستخدام من مسار print إن رُبط لاحقاً
     natives["__message_format"] = [](Args& a, int line) -> Value {
         expectArgs("__message_format", a, 1, line);
-        if (!isMessageValue(a[0]) || !a[0].map) return Value::string(valueToString(a[0]));
+        if (!isMessageValue(a[0]) || !a[0].map) return Value::string(msgStr(a[0]));
         if (g_style == "plain") {
-            return (*a[0].map)["body"];
+            return msgGet(*a[0].map, "body");
         }
         std::string level = levelOf(a[0]);
-        std::string body = valueToString((*a[0].map)["body"]);
+        std::string body = msgStr(msgGet(*a[0].map, "body"));
         std::string code;
-        auto cit = a[0].map->find("code");
-        if (cit != a[0].map->end() && cit->second.type == Value::Type::STRING && !cit->second.str.empty())
-            code = " [" + cit->second.str + "]";
+        const Value* cit = msgFind(*a[0].map, "code");
+        if (cit && cit->type == Value::Type::STRING && !cit->str.empty())
+            code = " [" + cit->str + "]";
         std::string s = iconOf(level) + "  [" + level + "]" + code + " " + body;
         return Value::string(s);
     };
 }
+
+} // namespace rin
