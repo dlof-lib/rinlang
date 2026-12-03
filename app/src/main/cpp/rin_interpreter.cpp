@@ -8215,6 +8215,9 @@ for(auto& kv:maskParents) if(maskResolve4(kv.second)==parent && !maskResolve4(kv
     registerNativesIntentNav();   // Intent.* و Navigation.* (rin_intent_nav.cpp)
     registerNativesTimer();       // time.freeze/advance + timers.* + timerXxx + containerTime (rin_timer.cpp، docs/TIMER.md)
     registerNativesEnv();   // ربط .env: Env.* (rin_env.cpp)
+    registerNativesMessage();      // الرسائل (rin_message_natives.cpp، docs/message.md)
+    registerNativesCapToken(); // توكنات الصلاحيات token_* (rin_cap_token_natives.cpp، docs/token-system.md)
+    registerNativesAudit();    // تدقيق الصلاحيات audit_* (rin_audit_natives.cpp، docs/permission-audit.md) — بعد التوكنات لأنها تستدعي token_has
     registerNativesSet();   // نوع Set الأساسي: Set(...) و Set.* وتوسعة len/contains/has/remove/sum... (rin_set.cpp) — أخيراً كي تلفّ ما سبقها
 }
 
@@ -16116,6 +16119,9 @@ void Interpreter::dialogAction(const std::shared_ptr<LiveActionStmt>& s, const E
 #include "rin_timer.cpp"        // الساعة والمجدوِل و timer للحاويات (docs/TIMER.md)
 #include "rin_env.cpp"   // ربط ملف .env (docs/env.md)
 #include "rin_set.cpp"   // نوع Set الأساسي (docs/set.md)
+#include "rin_cap_token_natives.cpp" // توكنات الصلاحيات (docs/token-system.md)
+#include "rin_message_natives.cpp"   // الرسائل (docs/message.md)
+#include "rin_audit_natives.cpp"     // تدقيق الصلاحيات (docs/permission-audit.md)
 #include "rin_expr_host.cpp" // واجهة التقييم المعزول لـ indsin (docs/indsin_rin.md)
 #endif
 
