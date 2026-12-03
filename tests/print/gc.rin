@@ -1,0 +1,223 @@
+// gc — اختبار جامع النفايات على المضيف (docs/GC.md)
+@import "lib/gc.og.rin";
+
+fun pr(label, v) { print label + ": " + str(v); }
+fun chk(H, label) {
+    let e = gc_verify(H);
+    if (len(e) > 0) { print "VERIFY FAIL " + label + " -> " + str(e[0]); }
+}
+
+// مولّد عشوائي حتمي (LCG)
+let SEED = [12345];
+fun rnd(n) {
+    SEED[0] = (SEED[0] * 16807) % 2147483647;
+    return SEED[0] % n;
+}
+
+// 1) تتبّع أساسي: mark-sweep
+let H = gc_new({"mode": "marksweep", "auto": false});
+let a = gc_alloc(H, "node", 2, 10, "a");
+let b = gc_alloc(H, "node", 2, 10, "b");
+let c = gc_alloc(H, "node", 2, 10, "c");
+let d = gc_alloc(H, "node", 2, 10, "d");
+gc_set(H, a, 0, b);
+gc_set(H, b, 0, c);
+gc_set(H, c, 0, b);          // دورة b<->c
+gc_root(H, "main", a);
+pr("live-before", gc_count(H));
+gc_collect(H);
+pr("live-after", gc_count(H));
+pr("d-alive", gc_isAlive(H, d));
+gc_set(H, a, 0, nil);        // قطع الوصول إلى b,c (دورة)
+gc_collect(H);
+pr("cycle-freed", gc_count(H));
+chk(H, "ms1");
+
+// 2) مكدّس الظل والنطاقات
+let m = gc_mark(H);
+let t1 = gc_allocRooted(H, "tmp", 0, 5, nil);
+let t2 = gc_allocRooted(H, "tmp", 0, 5, nil);
+gc_collect(H);
+pr("scoped-live", gc_count(H));
+gc_release(H, m);
+gc_collect(H);
+pr("scoped-released", gc_count(H));
+
+// 3) التثبيت
+let p = gc_alloc(H, "pinned", 0, 7, nil);
+gc_pin(H, p);
+gc_collect(H);
+pr("pinned-alive", gc_isAlive(H, p));
+gc_unpin(H, p);
+gc_collect(H);
+pr("unpinned-alive", gc_isAlive(H, p));
+
+// 4) مراجع ضعيفة ومُنهِيات
+let strong = gc_alloc(H, "obj", 0, 4, "S");
+let weakling = gc_alloc(H, "obj", 0, 4, "W");
+gc_root(H, "strong", strong);
+let w1 = gc_weak(H, strong);
+let w2 = gc_weak(H, weakling);
+gc_root(H, "w1", w1);
+gc_root(H, "w2", w2);
+let fz = gc_alloc(H, "fin", 1, 4, "F");
+let child = gc_alloc(H, "kid", 0, 4, "K");
+gc_set(H, fz, 0, child);
+gc_setFinalizer(H, fz, true);
+gc_collect(H);
+pr("weak-strong", gc_weakGet(H, w1) == strong);
+pr("weak-dead", gc_weakGet(H, w2));
+let fins = gc_takeFinalized(H);
+pr("finalized", len(fins));
+pr("fin-data", fins[0]["data"]);
+pr("fin-child-alive", gc_isAlive(H, child));
+gc_collect(H);
+pr("fin-gone", gc_isAlive(H, fz));
+chk(H, "weak-fin");
+
+// 5) تزايدي: حاجز الكتابة يحمي كائنًا نُقل أثناء التعليم
+let I = gc_new({"mode": "incremental", "auto": false});
+let ia = gc_alloc(I, "n", 1, 1, nil);
+let ib = gc_alloc(I, "n", 1, 1, nil);
+let ic = gc_alloc(I, "n", 0, 1, nil);
+gc_root(I, "keep", ib);
+gc_root(I, "r", ia);
+gc_set(I, ib, 0, ic);
+gc_step(I, 1);                 // تبدأ الدورة: ia يصير أسود، ib رمادي يحمل ic الأبيض
+pr("phase", gc_phase(I));
+gc_set(I, ia, 0, ic);          // ic يُنقَل إلى كائن (قد يكون أسود) — الحاجز يظلّله
+gc_set(I, ib, 0, nil);
+gc_finish(I);
+pr("inc-ic-alive", gc_isAlive(I, ic));
+pr("inc-barriers", gc_stats(I)["barriers"]);
+chk(I, "inc1");
+
+// 6) جيلي: ترقية + مجموعة استذكار
+let G = gc_new({"mode": "generational", "auto": false, "promoteAge": 2});
+let ga = gc_alloc(G, "old", 1, 8, nil);
+gc_root(G, "ga", ga);
+gc_minor(G); gc_minor(G);
+pr("promoted-gen", gc_gen(G, ga));
+let gb = gc_alloc(G, "young", 0, 8, nil);
+gc_set(G, ga, 0, gb);          // قديم←شاب: يدخل مجموعة الاستذكار
+pr("remset", gc_stats(G)["remset"]);
+gc_minor(G);
+pr("young-kept", gc_isAlive(G, gb));
+gc_minor(G);
+pr("young-promoted", gc_gen(G, gb));
+gc_set(G, ga, 0, nil);
+gc_collect(G);
+pr("gen-full", gc_count(G));
+chk(G, "gen1");
+
+// 7) عدّ المراجع المؤجَّل + دورات
+let R = gc_new({"mode": "refcount", "auto": false});
+let ra = gc_alloc(R, "n", 1, 4, nil);
+let rb = gc_alloc(R, "n", 1, 4, nil);
+let rc = gc_alloc(R, "n", 1, 4, nil);
+gc_root(R, "x", ra);
+gc_set(R, ra, 0, rb);
+gc_set(R, rb, 0, rc);
+gc_set(R, rc, 0, rb);          // دورة rb<->rc
+gc_rcFlush(R);
+pr("rc-live", gc_count(R));
+gc_set(R, ra, 0, nil);         // rb يفقد مرجع ra لكن الدورة تُبقي عدّه
+pr("rc-flush-freed", gc_rcFlush(R));
+pr("rc-cycle-still", gc_count(R));
+gc_collect(R);                 // جمع الدورات بالتتبّع
+pr("rc-cycle-freed", gc_count(R));
+chk(R, "rc1");
+
+// 8) الضغط: shrink + relocate بجدول تحويل
+let S = gc_new({"mode": "marksweep", "auto": false});
+let sh = [];
+let i = 0;
+while (i < 10) { push(sh, gc_alloc(S, "n", 1, 3, i)); i = i + 1; }
+gc_root(S, "head", sh[9]);
+gc_set(S, sh[9], 0, sh[6]);
+gc_set(S, sh[6], 0, sh[3]);
+gc_pin(S, sh[3]);
+let fwd = gc_relocate(S);
+pr("reloc-live", gc_count(S));
+pr("reloc-head", gc_fwd(fwd, sh[9]));
+pr("reloc-pinned-same", gc_fwd(fwd, sh[3]) == sh[3]);
+let nh = gc_getRoot(S, "head");
+pr("chain-data", str(gc_data(S, nh)) + str(gc_data(S, gc_get(S, nh, 0))) + str(gc_data(S, gc_get(S, gc_get(S, nh, 0), 0))));
+chk(S, "reloc");
+
+// 9) حدّ الذاكرة والنفاد
+let L = gc_new({"mode": "marksweep", "limit": 50, "threshold": 1000});
+let l1 = gc_allocRooted(L, "big", 0, 30, nil);
+let l2 = gc_alloc(L, "big", 0, 30, nil);
+pr("oom-nil", l2);
+pr("oom-count", gc_stats(L)["oom"]);
+
+// 10) أخطاء سوء الاستعمال لا ترمي
+pr("bad-set", gc_set(L, 99, 0, nil));
+pr("bad-err", gc_lastError(L));
+
+// 11) اختبار عشوائي: كل نمط مقابل مرجع مستقل
+fun stress(mode, steps, seed) {
+    SEED[0] = seed;
+    let X = gc_new({"mode": mode, "threshold": 200, "youngLimit": 60, "stepWork": 8, "zctLimit": 12, "promoteAge": 2});
+    let handles = [];
+    let bad = 0;
+    let n = 0;
+    while (n < steps) {
+        let r = rnd(10);
+        if (r < 4) {
+            let h = gc_allocRooted(X, "n", 3, 5 + rnd(10), n);
+            push(handles, h);
+            gc_root(X, "r" + str(rnd(6)), h);
+            gc_pop(X);
+        } else if (r < 7) {
+            let live = gc_reachable(X);     // المبرمج لا يملك إلا ما يصله من الجذور
+            if (len(live) > 1) {
+                let src = live[rnd(len(live))];
+                let dst = live[rnd(len(live))];
+                gc_set(X, src, rnd(3), dst);
+            }
+        } else if (r < 8) {
+            gc_unroot(X, "r" + str(rnd(6)));
+        } else if (r < 9) {
+            if (mode == "incremental") { gc_step(X, 6); }
+            else if (mode == "generational") { gc_minor(X); }
+            else if (mode == "refcount") { gc_rcFlush(X); }
+            else { gc_collect(X); }
+        } else {
+            gc_collect(X);
+            let want = gc_reachable(X);
+            let got = gc_liveHandles(X);
+            if (str(want) != str(got)) { bad = bad + 1; }
+        }
+        let e = gc_verify(X);
+        if (len(e) > 0) { bad = bad + 1; print mode + " verify@" + str(n) + ": " + e[0]; return bad; }
+        n = n + 1;
+    }
+    gc_collect(X);
+    if (str(gc_reachable(X)) != str(gc_liveHandles(X))) { bad = bad + 1; }
+    return bad;
+}
+pr("stress-marksweep", stress("marksweep", 300, 7));
+pr("stress-incremental", stress("incremental", 300, 11));
+pr("stress-generational", stress("generational", 300, 13));
+pr("stress-refcount", stress("refcount", 300, 17));
+pr("stress-auto", stress("auto", 300, 19));
+
+// 12) تبديل النمط أثناء التشغيل
+let M = gc_new({"mode": "marksweep", "auto": false});
+let m1 = gc_alloc(M, "n", 1, 4, nil);
+let m2 = gc_alloc(M, "n", 0, 4, nil);
+gc_set(M, m1, 0, m2);
+gc_root(M, "r", m1);
+pr("setmode-rc", gc_setMode(M, "refcount"));
+chk(M, "mode-rc");
+pr("setmode-gen", gc_setMode(M, "generational"));
+chk(M, "mode-gen");
+pr("setmode-bad", gc_setMode(M, "nope"));
+// 13) الاختبار الذاتي المدمج في المكتبة
+for md in ["auto", "marksweep", "incremental", "generational", "refcount"] {
+    let r = gc_selftest(md, 120, 42);
+    pr("selftest-" + md, str(r["bad"]) + " live=" + str(r["live"]) + " allocs=" + str(r["allocs"]) + " freed=" + str(r["freed"]));
+}
+print gc_report(H);
