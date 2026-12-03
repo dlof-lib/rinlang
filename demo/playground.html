@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,">
+<title>RinWeb Playground</title>
+<script src="../dist/rin-web.js"></script><script src="../dist/rin-piano.js"></script>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#f5f5fa;color:#1e1e2e}header{padding:12px 16px;background:#6c5ce7;color:#fff;font-weight:600}
+.bar{display:flex;gap:8px;flex-wrap:wrap;padding:10px 16px;align-items:center}select,button{font:inherit;padding:6px 12px;border-radius:8px;border:1px solid #c9c7e0;background:#fff}button.p{background:#6c5ce7;color:#fff;border:0}
+textarea{width:calc(100% - 32px);margin:0 16px;height:220px;font:13px/1.5 monospace;direction:ltr;text-align:left;padding:10px;border-radius:8px;border:1px solid #c9c7e0;box-sizing:border-box}
+pre{background:#fff;margin:8px 16px;padding:10px;border-radius:8px;white-space:pre-wrap;direction:ltr;text-align:left;min-height:40px}#view{margin:8px 16px;background:#fff;border-radius:8px;padding:8px}.ok{color:#0a7d3b}.bad{color:#b00020}
+</style></head><body>
+<header>RinWeb — Rin / indsin / piano في المتصفح</header>
+<div class="bar">
+  <select id="ex"><option value="rin">مثال: Rin</option><option value="piano">مثال: piano</option><option value="indsin">مثال: indsin + piano</option></select>
+  <select id="eng"><option value="interp">المفسّر (JS)</option><option value="compile">المصرِّف (JS)</option><option value="native">المفسّر الأصلي</option><option value="auto">تلقائي</option></select>
+  <button class="p" id="run">تشغيل</button><button id="cmp">قارن JS ↔ الأصلي</button><span id="st"></span>
+</div>
+<textarea id="src" spellcheck="false"></textarea>
+<pre id="out"></pre><div id="view"></div>
+<script>
+const EX = {
+rin: `fun fib(n) { if (n < 2) { return n; } return fib(n - 1) + fib(n - 2); }
+let t = time.ms();
+print "fib(24) =", fib(24);
+print {"اسم": "ريـن", "قيم": [1, 2.5, nil, true]};
+for (let i = 0; i < 3; i++) { print "i =", i; }`,
+piano: `piano.Poster {
+    $size  => "480 270";
+    $theme => "dark";
+    $Bg.Rect => "0 0 480 270" { grad: ["#0b1020", "#1e1b4b"]; angle: 60; };
+    $sky.Linear => "45 '#818cf8' '#22d3ee'";
+    $Disc.Circle => "240 128 60" { fill: $sky; };
+    $Name.Text => "240 138 'piano'" { size: 34; weight: 800; anchor: "middle"; fill: "#ffffff"; };
+};`,
+indsin: `<warp score={40} />
+<Rin>
+fun more() { score = score + 15; if (score > 100) { score = 10; } }
+piano.Gauge(score) {
+    $size => "240, 150";
+    $theme => "dark";
+    $Dial.Gauge => "120, 112, 72, $score, 100" { thickness: 14; color: pal(0); label: "الأداء"; };
+}
+fun scene(s) { piano.G2(s) { $size => "240, 150"; $theme => "dark"; $D.Gauge => "120, 112, 72, $s, 100" { thickness: 14; color: pal(0); label: "الأداء"; }; }; return G2; }
+</Rin>
+<Column#r padding=16 gap=10>
+  <Text#t size="title" text={"الأداء: " + score + "%"} />
+  <Piano#p scene={scene(score)} width=240 height=150 />
+  <Button#b onTap={more()}>زيادة</Button>
+</Column>`};
+const $ = id => document.getElementById(id);
+const kind = s => /<(Column|Row|Card|Rin|Wrap|warp)\b/.test(s) ? 'indsin' : (/\bpiano\.[A-Za-z_]/.test(s) ? 'piano' : 'rin');
+Rin.config.native = '/__rin/run';
+$('ex').onchange = () => { $('src').value = EX[$('ex').value]; }; $('src').value = EX.rin;
+async function execute(engine) {
+  const src = $('src').value, k = kind(src); $('view').innerHTML = ''; const t0 = performance.now();
+  if (k === 'indsin') { const app = await Rin.mountIndsin(src, $('view')); return { text: '[indsin] ' + app.compiled.st.bindings.length + ' bindings, ' + app.compiled.st.handlers.length + ' handlers', ms: performance.now() - t0 }; }
+  if (k === 'piano') { const r = await Rin.renderPiano(src, { compile: engine === 'compile' }); $('view').innerHTML = r.svg; return { text: '[piano] scene ' + r.name, ms: performance.now() - t0 }; }
+  let text = ''; const rt = await Rin.runRin(src, { engine, out: s => { text += Rin.U.dec(s); } });
+  return { text, ms: performance.now() - t0, engine: rt.engine };
+}
+$('run').onclick = async () => {
+  try { const r = await execute($('eng').value); $('out').textContent = r.text; $('st').innerHTML = '<span class=ok>✓ ' + (r.engine || $('eng').value) + ' — ' + r.ms.toFixed(1) + ' ms</span>'; }
+  catch (e) { $('out').textContent = Rin.U.dec(String(e.message)); $('st').innerHTML = '<span class=bad>✗ خطأ</span>'; }
+};
+$('cmp').onclick = async () => {
+  const src = $('src').value; const run = async (engine) => { let t = ''; try { await Rin.runRin(src, { engine, out: s => { t += Rin.U.dec(s); } }); } catch (e) { t += 'ERR ' + Rin.U.dec(String(e.message)); } return t.trim(); };
+  const a = await run('interp'), b = await run('native'), c = await run('compile');
+  $('out').textContent = 'JS interp:\n' + a + '\n\nJS compiled:\n' + c + '\n\nnative:\n' + b;
+  $('st').innerHTML = (a === b && a === c) ? '<span class=ok>✓ المخرجات متطابقة في المحركات الثلاثة</span>' : '<span class=bad>✗ اختلاف</span>';
+};
+</script></body></html>
