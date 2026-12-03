@@ -1,96 +1,55 @@
-<div align="center">
+# RinWeb — المتصفح يفهم rin / indsin / piano
 
-<img src="./docs/assets/brand/icon-192.png" alt="Rin" width="96" height="96" />
+محرك Rin بالجافاسكربت الصرف (بلا بناء ولا اعتماديات): محلّل لغوي ونحوي، معالج مسبق (كتل `piano.Name {}`)،
+مفسّر، مصرِّف Rin→JavaScript، محمّل استيراد، مترجم indsin، وربط تلقائي بالصفحة.
 
-# Rin
+## الاستعمال في الصفحة
+```html
+<script src="dist/rin-web.js"></script>
+<script src="dist/rin-piano.js"></script>   <!-- اختياري: مكتبة piano -->
 
-**لغة برمجة صغيرة وواضحة — محرّك C++23 واحد يعمل من سطر الأوامر والهاتف والمتصفح**
-
-<sub>A small, readable programming language · one C++23 engine · CLI · Android IDE · WebAssembly</sub>
-
-<p>
-<a href="https://github.com/dlof-lib/rinlang/actions/workflows/rin__apk.yml"><img alt="CI" src="https://github.com/dlof-lib/rinlang/actions/workflows/rin__apk.yml/badge.svg" /></a>
-<img alt="Version" src="https://img.shields.io/badge/version-1.0.0-1DB143" />
-<a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-4E4E4E" /></a>
-</p>
-
-<p>
-<a href="https://dlof-lib.github.io/rinlang/"><b>الموقع</b></a> ·
-<a href="https://dlof-lib.github.io/rinlang/manual/"><b>التوثيق</b></a> ·
-<a href="./docs/getting-started.md"><b>البداية</b></a> ·
-<a href="./docs/language-reference.md"><b>المرجع</b></a> ·
-<a href="./lib/README.md"><b>المكتبات</b></a> ·
-<a href="https://dlof-lib.github.io/rinlang/?view=libraries"><b>متجر الحزم</b></a> ·
-<a href="./.changelog/CHANGELOG.md"><b>التغييرات</b></a>
-</p>
-
-<img src="./docs/assets/screenshots/hero.png" alt="RinStudio" width="100%" />
-
-</div>
-
-## مثال
-
-```kotlin
-@import "lib/math.og.rin";
-
-fun greet(name) {
-    return "مرحباً يا " + name + "!";
-}
-
-print greet("Rin");
-print factorial(5);      // 120
+<script type="text/rin" data-out="#out">print "مرحبا", 1+2;</script>
+<script type="text/piano" data-target="#art"> piano.Poster { … }; </script>
+<script type="text/indsin" data-target="#app"> <Rin>warp n=0;</Rin> <Column>…</Column> </script>
+<indsin-app src="app.indsin"></indsin-app>   <piano-view src="art.pia" scene="Poster"></piano-view>
 ```
+أضف `src="…"` لجلب ملف، و`data-compile` لتشغيل Rin عبر المصرِّف. واجهة JS: `Rin.runRin`, `Rin.mountIndsin`, `Rin.renderPiano`, `Rin.compileToJS`.
 
-جرّبه الآن بلا تثبيت في [Playground](https://dlof-lib.github.io/rinlang/).
-
-## التثبيت
-
-```bash
-git clone https://github.com/dlof-lib/rinlang.git
-cd rinlang/cli/linux && ./build.sh      # cmake + g++ + zlib1g-dev
+## الجسر إلى المفسّر الأصلي (C++)
 ```
-
-macOS: `cli/macos/build.sh` · Windows: `cli\windows\build.bat` · أندرويد: [RinStudio](./docs/android.md)
-
-```bash
-rin -c 'print 1 + 1;'        # كود مباشر
-rin run hello.rin            # تشغيل ملف
-rin check hello.rin          # فحص نحوي
-rin new myproj               # مشروع جديد
-rin doctor                   # فحص البيئة
+node bin/rinweb-serve.js --root <مجلد rinlang-main> [--rin <مسار rin>] [--port 8080]
 ```
+ثم في الصفحة: `Rin.config.native = '/__rin/run'`. محركات `Rin.runRin(src, {engine})`:
+`interp` المفسّر JS · `compile` المصرِّف JS (أسرع ~8×) · `native` المفسّر الأصلي · `auto` النواة JS أولاً ثم الأصلي عند العجز (@container وغيرها).
+على اختبارات rinlang: نمط auto = 80/351 وهو نفس ما يحققه الملف الثنائي الأصلي مباشرة (80/351) لأن الثنائي المرفوع أقدم من المصادر؛ النواة JS وحدها 3/351.
+⚠ الخادم ينفّذ شيفرة تُرسَل إليه: للاستعمال المحلي فقط (127.0.0.1).
 
-كل الأوامر والتفاصيل: [`docs/getting-started.md`](./docs/getting-started.md).
+## piano داخل indsin
+`<Piano scene={Poster} width=… height=… />` يعرض مشهداً (يستورد piano تلقائياً)، كما يعمل `<Image src={pn_uri(c)}>` وكتل `piano.Name(بيانات) { … }` داخل `<Rin>` وتتحدّث مع `<warp>`.
+صفحة التجربة: `demo/playground.html` (تشغيل بكل المحركات + مقارنة JS↔الأصلي).
 
-## لماذا Rin؟
+## Rin فوق indsin
+برنامج Rin عادي (بلا وسوم) يبني الواجهة ويديرها، ويعمل بالمفسّر أو بالمصرِّف (`data-compile`):
+```rin
+let n = 0;
+ui_mount(ui("Column", {padding: 16, gap: 8}, [
+  ui("Text",   {size: "title", text: fun() { return "العدّاد: " + n; }}),   // خاصية دالّة = ربط حيّ
+  ui("Button", {label: "زيادة", onTap: fun() { n += 1; }})                  // حدث = دالّة
+]));
+ui_every(1000, fun() { n += 1; });
+```
+الدوال: `ui(kind, props, children)` · `ui_mount(root[, selector])` · `ui_refresh()` · `ui_every(ms, fn)` · `ui_stop()` · `ui_value(id)` · `ui_theme(mode)`.
+كل خصائص indsin ومكوّناتها مقبولة (نفس وقت التشغيل الرسمي)، و`ev.target.value` متاح في معالجات الإدخال. مثال: `demo/rin-on-indsin.html`.
+غير مدعوم في هذه الواجهة: `Each` (قوائم ديناميكية) — استعمل وسوم indsin لها.
 
-- **بسيطة**: متغيّرات ودوال و`enum` و`match` وأنابيب `|>`.
-- **محرّك واحد**: النتيجة نفسها على CLI وأندرويد والمتصفح، بلا نسخ مكرَّرة.
-- **واجهات مدمجة**: لغة Indsin بمعاينة حيّة.
-- **82 مكتبة رسمية** ومدير حزم (RinPM) ومتجر على الويب.
-- **ربط** مع Python وNode.js وC: [`bindings/`](./bindings/README.md).
+## سطر الأوامر
+`node bin/rinweb.js run f.rin` · `compile f.rin -o f.js` · `bundle f.indsin -o page.html` (صفحة مستقلة تعمل من file://)
 
-## مكتبة Twinkling Stars
+## الاختبارات
+`PIANO_ROOT=<مسار piano> sh test/run_all.sh` — أمثلة piano مقابل SVG المرجعي بايتاً ببايت، المفسّر مقابل المصرِّف، ومتصفح Chromium حقيقي.
 
-مكتبة لبناء التطبيقات الاحترافية فوق Rin وIndsin: [الدليل](./docs/twinkling-stars.md) · [صفحة المكتبة](https://dlof-lib.github.io/rinlang/?library=twinkling-stars).
-
-## الوثائق
-
-| | |
-|---|---|
-| البداية | [التثبيت والأوامر](./docs/getting-started.md) · [الصياغة](./docs/syntax.md) · [المتغيّرات](./docs/variables.md) |
-| اللغة | [المرجع الشامل](./docs/language-reference.md) · [الدوال](./docs/functions.md) · [الحاويات](./docs/containers.md) · [الواجهات](./indsin.md) |
-| الأدوات | [RinStudio](./docs/android.md) · [المكتبات](./lib/README.md) · [API](./docs/api.md) |
-| المشروع | [المعمارية وبنية المستودع](./docs/architecture.md) · [CI](./docs/ci.md) · [لقطات](./docs/screenshots.md) |
-
-الفهرس الكامل: [`docs/README.md`](./docs/README.md).
-
-## المساهمة
-
-نرحّب بكل مساهمة — اقرأ [`CONTRIBUTING.md`](./CONTRIBUTING.md) و[قواعد السلوك](./CODE_OF_CONDUCT.md).
-للمساعدة: [`SUPPORT.md`](./SUPPORT.md) · للثغرات: [`SECURITY.md`](./SECURITY.md).
-
-## الترخيص
-
-[MIT](./LICENSE) © 2026 Rin Project Contributors.
-الاسم والشعار غير مشمولين بالترخيص: [`TRADEMARKS.md`](./TRADEMARKS.md) · المكوّنات الخارجية: [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md).
+## الحدود الحالية
+- يغطي نواة Rin فقط؛ لا `@container` (عدا container.storage / container.api داخل indsin) ولا بقية ملحقات المفسّر الأصلي.
+- تطبيق indsin واحد في الصفحة (وقت التشغيل الرسمي كائن وحيد).
+- نسخة WebAssembly الأصلية (`web/rinhtml`) تبقى الخيار لتشغيل المفسّر C++ الكامل متى توفر emcc.
+- أصول indsin (CSS ووقت التشغيل) مستخرجة من مخرجات `indsin2web` الرسمي في `assets/`.
