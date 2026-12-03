@@ -1,0 +1,29 @@
+# tests/KNOWN_FAILURES.txt — اختبارات tests/print الفاشلة حالياً، مع السبب.
+# القاعدة (tests/run_all.sh): فشل غير مذكور هنا = تراجع. ونجاح مذكور هنا = احذفه من القائمة.
+# الهدف أن تتقلّص هذه القائمة إلى الصفر.
+#
+# الصيغة:  اسم_الاختبار   # السبب
+
+# ---- يحتاج stdin تفاعلياً (المشغّل يغلق stdin عمداً) ----
+dialog_ask               # ينتظر ردوداً تفاعلية
+merge_input_set          # input()
+shorthand_input_throw    # input()
+
+# ---- ملفات ناقصة من هذه النسخة ----
+business_containers      # templates/business/business_types.rin غير موجود في الأرشيف
+business_images          # templates/business/business_types.rin غير موجود في الأرشيف
+
+# ---- دعم Parser/Lexer غير مطبَّق (PARSER_LEXER_PATCH.md لم يُطبَّق) ----
+message                  # صياغة `msg# "..."` (E0011)
+message_layer_api        # العامل `||` (E0011)
+
+# ---- الاختبار والتوثيق موجودان لكن التنفيذ غير موجود في هذه النسخة ----
+guard_intent             # guarded actions (docs/guarded_actions.md)
+guard_nav                # guarded actions + navigation
+guard_pause              # guarded actions
+intent_atomic            # atomic intents (docs/atomic_intents.md)
+
+# ---- لم يُحقَّق سببها بعد ----
+forgekit                 # الخرج يتوقف بعد السطر 4 (دوال مقارنة إصدارات المكتبات)
+print_layout             # سمات الطباعة (مسافات/تعليم) تطبع nil
+indsin_live              # تأكيد واحد: ilDefineHostEffects بلا مضيف = 0
