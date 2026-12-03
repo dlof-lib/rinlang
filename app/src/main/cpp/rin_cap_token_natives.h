@@ -1,6 +1,3 @@
 #pragma once
-// rin_cap_token_natives.h — توكنات الصلاحيات والجلسات (docs/token-system.md)
-// ملاحظة: منفصل عن مفهوم تحليل الرموز اللغوية (tokenList/tokenAt في Extra8)
-
-class Interpreter;
-void registerNativesCapToken(Interpreter& interp);
+// rin_cap_token_natives.h — الدالة أصبحت عضواً في rin::Interpreter: registerNativesCapToken() (انظر rin_interpreter.h)
+// الملف rin_cap_token_natives.cpp يُضمَّن في نهاية rin_interpreter.cpp (أسلوب بقية ملفات natives).
