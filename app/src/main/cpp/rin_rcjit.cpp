@@ -1,5 +1,5 @@
 // ============================================================================
-//  rin_rcjit.cpp — «rc-jit»: مولّد كود آلة x86-64 لنواة Accel العددية (انظر rin_rcjit.h)
+//  rin_rcjit.cpp — «rc-jit»: مولّد كود آلة (x86-64 هنا، وAArch64 في rin_rcjit_a64.h) لنواة Accel العددية (انظر rin_rcjit.h)
 // ============================================================================
 //
 //  التصميم (باختصار — التفاصيل في docs/rcjit.md):
@@ -26,6 +26,12 @@
 
 #if defined(__x86_64__) && (defined(__linux__) || defined(__APPLE__))
 #define RIN_RCJIT_X64 1
+#elif defined(__aarch64__) && defined(__linux__)   // أندرويد arm64-v8a (يعرّف __linux__) ولينكس arm64
+#define RIN_RCJIT_A64 1
+#include "rin_rcjit_a64.h"
+#endif
+#if defined(RIN_RCJIT_X64) || defined(RIN_RCJIT_A64)
+#define RIN_RCJIT_MMAP 1
 #include <sys/mman.h>
 #include <unistd.h>
 #endif
@@ -33,14 +39,14 @@
 namespace rin::rcjit {
 
 Code::~Code() {
-#ifdef RIN_RCJIT_X64
+#ifdef RIN_RCJIT_MMAP
     if (mem_) munmap(mem_, cap_);
 #endif
 }
 
-#ifndef RIN_RCJIT_X64
+#if !defined(RIN_RCJIT_X64) && !defined(RIN_RCJIT_A64)
 // ---------------------------------------------------------------------------
-// معماريات غير مدعومة بعد (arm64/armv7 على أندرويد ...): rc-jit غير متاح، ويبقى المنفِّذ الداخلي.
+// معماريات غير مدعومة بعد (armv7 على أندرويد، x86 32-بت، wasm، ويندوز ...): rc-jit غير متاح، ويبقى المنفِّذ الداخلي.
 // ---------------------------------------------------------------------------
 const char* backendName() { return "none"; }
 bool supported() { return false; }
@@ -48,7 +54,7 @@ std::shared_ptr<Code> compile(const accel::Module&, std::string* why) {
     if (why) *why = "rc-jit has no backend for this architecture";
     return nullptr;
 }
-#else
+#elif defined(RIN_RCJIT_X64)
 
 namespace {
 
@@ -545,6 +551,63 @@ std::shared_ptr<Code> compile(const Module& m, std::string* why) {
     return code;
 }
 
-#endif // RIN_RCJIT_X64
+#endif // RIN_RCJIT_X64 / unsupported
+
+#ifdef RIN_RCJIT_A64
+// ---------------------------------------------------------------------------
+// AArch64 (أندرويد arm64-v8a ولينكس arm64): المولِّد في rin_rcjit_a64.h، وهنا التحميل والتنفيذ فقط.
+// ---------------------------------------------------------------------------
+namespace {
+
+bool probeOnce() {
+    const char* e = std::getenv("RC_JIT");
+    if (e) {
+        std::string s = e;
+        if (s == "0" || s == "off" || s == "false" || s == "no") return false;
+    }
+    // ARMv8-A الأساسي يكفي (fp double، frint*، fcvtzs، udiv): لا فحص لميزات. نتحقق فقط أن النظام يسمح بذاكرة تنفيذية
+    // (قد ترفضها سياسات SELinux/W^X على بعض الأجهزة ⇒ يبقى المنفِّذ الداخلي).
+    const long pg = sysconf(_SC_PAGESIZE);
+    if (pg <= 0) return false;
+    void* p = mmap(nullptr, static_cast<size_t>(pg), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (p == MAP_FAILED) return false;
+    *static_cast<uint32_t*>(p) = 0xD65F03C0u;   // ret
+    __builtin___clear_cache(static_cast<char*>(p), static_cast<char*>(p) + 4);
+    const bool ok = mprotect(p, static_cast<size_t>(pg), PROT_READ | PROT_EXEC) == 0;
+    munmap(p, static_cast<size_t>(pg));
+    return ok;
+}
+
+bool probe() {   // static محلي: تهيئته آمنة للخيوط (C++11)
+    static const bool ok = probeOnce();
+    return ok;
+}
+
+} // namespace
+
+const char* backendName() { return "aarch64"; }
+bool supported() { return probe(); }
+
+std::shared_ptr<Code> compile(const accel::Module& m, std::string* why) {
+    auto fail = [&](const char* s) -> std::shared_ptr<Code> { if (why) *why = s; return nullptr; };
+    if (!probe()) return fail("rc-jit unavailable (disabled or executable memory refused)");
+    std::vector<uint8_t> bytes;
+    std::string err;
+    if (!a64::generate(m, &bytes, &err)) { if (why) *why = err; return nullptr; }
+
+    const long pg = sysconf(_SC_PAGESIZE);
+    const size_t cap = (bytes.size() + static_cast<size_t>(pg) - 1) / static_cast<size_t>(pg) * static_cast<size_t>(pg);
+    void* mem = mmap(nullptr, cap, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (mem == MAP_FAILED) return fail("mmap failed");
+    std::memcpy(mem, bytes.data(), bytes.size());
+    // ذاكرة التعليمات وذاكرة البيانات منفصلتان على ARM: لا بدّ من مزامنتهما قبل التنفيذ (وإلا قد يُنفَّذ محتوى قديم)
+    __builtin___clear_cache(static_cast<char*>(mem), static_cast<char*>(mem) + bytes.size());
+    if (mprotect(mem, cap, PROT_READ | PROT_EXEC) != 0) { munmap(mem, cap); return fail("mprotect failed"); }
+    auto code = std::make_shared<Code>();
+    code->mem_ = mem; code->cap_ = cap; code->bytes = bytes.size(); code->pinned = a64::pinnedMaxOf(m);
+    code->entry = reinterpret_cast<EntryFn>(mem);
+    return code;
+}
+#endif // RIN_RCJIT_A64
 
 } // namespace rin::rcjit
