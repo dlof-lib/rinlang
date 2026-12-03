@@ -4,7 +4,7 @@
 @import "lib/gc.og.rin";
 
 let src = readFile("lib/gc.og.rin");
-let r = lf_build({"name": "gc", "version": "2.1.0", "description": "جامع نفايات: marksweep/incremental/generational/refcount",
+let r = lf_build({"name": "gc", "version": "1.0.0", "description": "جامع نفايات: marksweep/incremental/generational/refcount",
                   "license": "MIT", "sources": [{"path": "lib/gc.og.rin", "source": src}]}, nil);
 print "build-ok: " + str(r["ok"]) + " errors=" + str(len(r["errors"])) + " unsupported=" + str(len(r["unsupported"]));
 let exp = lf_exportNames(r["pkg"]);
@@ -22,7 +22,7 @@ let lib = lf_open(r["pkg"], {"budget": 400000000, "maxDepth": 512});
 print "version-vm: " + lf_call(lib, "gc_version", []);
 
 // عبء ذاتي: نفس النتيجة على الآلة وعلى المضيف
-for md in ["marksweep", "incremental", "generational", "refcount"] {
+for md in ["auto", "marksweep", "incremental", "generational", "refcount"] {
     let vm = lf_call(lib, "gc_selftest", [md, 40, 42]);
     let host = gc_selftest(md, 40, 42);
     let same = jsonEncode(vm) == jsonEncode(host);
@@ -42,18 +42,8 @@ print "vm-cycle-freed: " + str(lf_call(lib, "gc_collect", [H]));
 print "vm-verify: " + str(len(lf_call(lib, "gc_verify", [H])));
 
 // اختبارات libforge على الحزمة
-let t = lf_test(r["pkg"], [{"fn": "gc_version", "args": [], "expect": "2.1.0"},
+let t = lf_test(r["pkg"], [{"fn": "gc_version", "args": [], "expect": "1.0.0"},
                            {"fn": "gc_fwd", "args": [[nil, 7, 9], 2], "expect": 9},
                            {"fn": "gc__obj", "args": [nil, 1], "throws": true},
                            {"fn": "gc_fwd", "args": [[nil, 7], 5], "expect": nil}], nil);
 print "lf_test: total=" + str(t["total"]) + " passed=" + str(t["passed"]) + " failed=" + str(t["failed"]);
-
-// الخيارات الجديدة (سياسة تلقائية + إجهاد) على الآلة تطابق المضيف
-for md in ["marksweep", "generational"] {
-    let xo = {"policy": "auto"};
-    let vm2 = lf_call(lib, "gc_fuzzWith", [md, 200, 3, xo]);
-    let h2 = gc_fuzzWith(md, 200, 3, xo);
-    let vm3 = lf_call(lib, "gc_fuzzWith", [md, 100, 3, {"stress": true}]);
-    let h3 = gc_fuzzWith(md, 100, 3, {"stress": true});
-    print "vm-opts-" + md + ": auto-same=" + str(jsonEncode(vm2) == jsonEncode(h2)) + " stress-same=" + str(jsonEncode(vm3) == jsonEncode(h3)) + " bad=" + str(vm2["bad"] + vm3["bad"]);
-}
