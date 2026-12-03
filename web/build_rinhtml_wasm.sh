@@ -29,6 +29,7 @@ emcc \
   "$CPP_DIR"/rin_parser.cpp \
   "$CPP_DIR"/rin_make.cpp \
   "$CPP_DIR"/rin_accel.cpp \
+  "$CPP_DIR"/rin_rcjit.cpp \
   "$CPP_DIR"/rin_interpreter.cpp \
   "$CPP_DIR"/loader_ui/library_loader_ui.cpp \
   "$CPP_DIR"/diagnostics/diagnostic.cpp \
