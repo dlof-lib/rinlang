@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RinWeb — المتصفح يفهم rin / indsin / piano</title>
+<script src="../dist/rin-web.js"></script>
+<script src="../dist/rin-piano.js"></script>
+<style>body{font-family:system-ui,sans-serif;margin:0;background:#f5f5fa}h2{margin:16px}pre{background:#fff;margin:0 16px;padding:12px;border-radius:8px}</style>
+</head>
+<body>
+<h2>١) سكربت Rin عادي</h2>
+<pre id="out"></pre>
+<script type="text/rin" data-out="#out">
+fun fib(n) { if (n < 2) { return n; } return fib(n - 1) + fib(n - 2); }
+print "fib(20) =", fib(20);
+let m = {"اسم": "ريـن", "قيم": [1, 2, 3]};
+print m, len("سلام");
+</script>
+
+<h2>٢) مشهد piano من كتلة DSL</h2>
+<div id="art" style="margin:0 16px;max-width:360px"></div>
+<script type="text/piano" data-target="#art">
+piano.Poster {
+    $size  => "480 270";
+    $theme => "dark";
+    $Bg.Rect => "0 0 480 270" { grad: ["#0b1020", "#1e1b4b"]; angle: 60; };
+    $sky.Linear => "45 '#818cf8' '#22d3ee'";
+    $Disc.Circle => "240 128 60" { fill: $sky; };
+    $Name.Text => "240 138 'piano'" { size: 34; weight: 800; anchor: "middle"; fill: "#ffffff"; };
+    $Tag.Label => "240 36 'لغة الكتل'" { bg: "#1db143"; size: 13; };
+};
+</script>
+
+<h2>٣) واجهة indsin تفاعلية داخل المتصفح</h2>
+<div id="app" style="max-width:420px;margin:0 auto"></div>
+<script type="text/indsin" data-target="#app">
+<Rin>
+@import "piano";
+warp score = 40;
+let clicks = 0;
+fun more() { score = score + 10; clicks += 1; }
+fun less() { score = score - 10; }
+fun badge() { return pn_chart_uri("bar", ["أ","ب","ج"], [score, 30, 55], 300, 150, "dark", {}); }
+</Rin>
+<Column#Root padding=20 gap=12 bg="#FFFFFF">
+  <Text#Title size="title" text={"النتيجة: " + score} />
+  <Text#Info text={"عدد النقرات: " + clicks} />
+  <Row gap=8>
+    <Button#Plus onTap={more()}>زيادة</Button>
+    <Button#Minus onTap={less()}>إنقاص</Button>
+    <Button#Rst onTap={reset(score)}>تصفير</Button>
+  </Row>
+  <Input#Name value={score} placeholder="النتيجة" />
+  <Image#Chart src={badge()} width=300 height=150 />
+</Column>
+</script>
+</body>
+</html>
