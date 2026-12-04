@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,">
+<title>Rin فوق indsin</title>
+<script src="./rin-web.js"></script><script src="./rin-piano.js"></script>
+</head><body style="margin:0;background:#f5f5fa">
+<!-- لا وسوم indsin هنا: برنامج Rin عادي يبني الواجهة ويديرها -->
+<script type="text/rin" data-target="#app">
+@import "piano";
+let n = 0;
+let name = "";
+let ticks = 0;
+
+fun chart() { return pn_chart_uri("bar", ["أ","ب","ج"], [n, 30, 55], 300, 140, "dark", {}); }
+
+ui_mount(ui("Column", {id: "root", padding: 20, gap: 10, bg: "#FFFFFF"}, [
+    ui("Text",   {id: "title", size: "title", text: fun() { return "العدّاد: " + n; }}),
+    ui("Text",   {id: "hello", text: fun() { return name == "" ? "اكتب اسمك" : "أهلاً " + name; }}),
+    ui("Input",  {id: "name", placeholder: "اسمك", onInput: fun(ev) { name = ev.target.value; }}),
+    ui("Row", {gap: 8}, [
+        ui("Button", {id: "plus",  label: "زيادة",  onTap: fun() { n += 10; }}),
+        ui("Button", {id: "reset", label: "تصفير", onTap: fun() { n = 0; }}),
+        ui("Switch", {id: "dark",  onChange: fun() { ui_theme(ui_value("dark") ? "dark" : "light"); }})
+    ]),
+    ui("Text",   {id: "tick", size: "caption", text: fun() { return "مؤقّت: " + ticks; }}),
+    ui("Image",  {id: "chart", src: fun() { return chart(); }, width: 300, height: 140})
+]));
+ui_every(200, fun() { ticks += 1; });
+</script>
+<div id="app" style="max-width:420px;margin:0 auto"></div>
+</body></html>
