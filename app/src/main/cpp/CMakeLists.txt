@@ -33,6 +33,10 @@ add_library(
         rin_lexer.cpp
         rin_parser.cpp
         rin_make.cpp
+        # RinStudio: rin_studio::beginRun/containerNotices يستدعيهما jni_bridge.cpp، ويعتمد الثاني على rin::cproc::process.
+        # غيابهما كان يُفشل الربط: undefined symbol rin_studio::beginRun / rin_studio::containerNotices (CI: Build & sign release APK).
+        rin_studio_core.cpp
+        rin_container_processor.cpp
         rin_accel.cpp
         rin_rcjit.cpp
         rin_container_sql.cpp
