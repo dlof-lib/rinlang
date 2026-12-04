@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RinStudio · RinWeb</title>
+<script>window.RIN_AUTOLOAD = false;</script>
+<script src="rin-web.js"></script>
+<script src="rin-piano.js"></script>
+<style>
+:root{color-scheme:light dark}
+body{margin:0;font-family:system-ui,sans-serif;background:#fff;color:#1e1e2e}
+@media (prefers-color-scheme:dark){body{background:#14141c;color:#ecedf7}}
+#out{margin:0;padding:10px 12px;white-space:pre-wrap;direction:ltr;text-align:left;font:13px/1.5 monospace}
+#out:empty{display:none}#out.err{color:#e5484d}#app svg{max-width:100%;height:auto}
+</style></head><body>
+<pre id="out"></pre><div id="app"></div>
+<script>
+// تُستدعى من Kotlin (RinWebHost) بعد تحميل الصفحة:  rinRun("rin"|"indsin"|"piano", "<المصدر>")
+window.rinRun = async function (kind, src) {
+  const out = document.getElementById('out'), app = document.getElementById('app');
+  out.textContent = ''; out.className = ''; app.innerHTML = '';
+  const fail = (e) => { out.className = 'err'; out.textContent = Rin.U.dec(String(e && e.message || e)) + (e && e.line ? '  (line ' + e.line + ')' : ''); };
+  try {
+    if (kind === 'indsin') await Rin.mountIndsin(src, app);
+    else if (kind === 'piano') app.innerHTML = (await Rin.renderPiano(src)).svg;
+    else await Rin.runRin(src, { host: { target: () => app }, out: (s) => { out.textContent += Rin.U.dec(s); } });
+  } catch (e) { fail(e); }
+};
+// للاختبار في متصفح عادي:  run.html?kind=indsin&src=...
+(function () { const q = new URLSearchParams(location.search); if (q.get('src')) window.addEventListener('load', () => rinRun(q.get('kind') || 'rin', q.get('src'))); })();
+</script></body></html>
