@@ -6585,7 +6585,52 @@ ExprPtr Parser::call() {
 
 static bool startsLiteralItem(TokenType t); // تعريفها أدناه (فاصلة اختيارية في القوائم)
 
+// msg / msg! / msg? / msg+ / msg# "نص" [{meta}] [code X]  ≡  message(level, "نص", meta?, code?)   (docs/message.md)
+// سياقية فقط: لا تُفعَّل إلا إذا جاء نص مباشرة بعد `msg` (أو بعد علامة ملاصقة له)، فلا تمسّ المتغير `msg` ولا `msg + "x"`.
+ExprPtr Parser::msgShorthand() {
+    if (!check(TokenType::IDENT) || current + 1 >= tokens.size()) return nullptr;
+    const Token& t0 = peek();
+    std::string level; size_t bodyIdx = 0;
+    if (t0.lexeme == "msg#" && tokens[current + 1].type == TokenType::STRING) { level = "debug"; bodyIdx = current + 1; }
+    else if (t0.lexeme == "msg") {
+        const Token& t1 = tokens[current + 1];
+        if (t1.type == TokenType::STRING) { level = "info"; bodyIdx = current + 1; }
+        else if ((t1.type == TokenType::BANG || t1.type == TokenType::QUESTION || t1.type == TokenType::PLUS) &&
+                 t1.line == t0.line && t1.col == t0.endCol && current + 2 < tokens.size() &&
+                 tokens[current + 2].type == TokenType::STRING) {
+            level = t1.type == TokenType::BANG ? "error" : t1.type == TokenType::QUESTION ? "warning" : "success";
+            bodyIdx = current + 2;
+        }
+    }
+    if (level.empty()) return nullptr;
+    Token kw = advance();
+    while (current < bodyIdx) advance();
+    auto call = std::make_shared<CallExpr>();
+    call->callee = "message"; call->line = kw.line;
+    auto lv = std::make_shared<LiteralExpr>(); lv->kind = LiteralExpr::Kind::STRING; lv->str = level; lv->line = kw.line;
+    call->args.push_back(lv);
+    call->args.push_back(primary());           // النص (يدعم القوالب كأي نص)
+    ExprPtr meta, code;
+    for (int guard = 0; guard < 2; guard++) {
+        if (!meta && check(TokenType::LBRACE) && current + 2 < tokens.size() &&
+            (tokens[current + 1].type == TokenType::RBRACE ||
+             ((tokens[current + 1].type == TokenType::IDENT || tokens[current + 1].type == TokenType::STRING) &&
+              tokens[current + 2].type == TokenType::COLON))) { meta = primary(); continue; }
+        if (!code && check(TokenType::IDENT) && peek().lexeme == "code" && current + 1 < tokens.size() &&
+            (tokens[current + 1].type == TokenType::STRING || tokens[current + 1].type == TokenType::IDENT ||
+             tokens[current + 1].type == TokenType::NUMBER)) { advance(); code = primary(); continue; }
+        break;
+    }
+    if (meta || code) {
+        if (!meta) { auto n = std::make_shared<LiteralExpr>(); n->kind = LiteralExpr::Kind::NIL; n->line = kw.line; meta = n; }
+        call->args.push_back(meta);
+        if (code) call->args.push_back(code);
+    }
+    return call;
+}
+
 ExprPtr Parser::primary() {
+    if (ExprPtr m = msgShorthand()) return m;
     if (atLockRef()) {   // `<<main.lock["NAME"]>>` = فتح السرّ ؛ `<<main.lock[]>>` = أسماء الأسرار
         bool hasName = false, eq = false; int ln = 0;
         ExprPtr nm = lockRefName(hasName, eq, ln);
