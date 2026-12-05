@@ -1,6 +1,6 @@
 # gc — جامع نفايات بلغة Rin (+ Bytecode)
 
-مكتبة `lib/gc.og.rin`: **كومة مُدارة** (managed heap) وجامع نفايات كامل، مكتوبان بنواة `rinbc` كلها؛ فتعمل نفسها على المضيف وعلى **آلة Bytecode** بنتائج متطابقة، وتُحزَّم كمكتبة `RLIB1` عبر `libforge` (`dist/gc-1.0.0.rlib`).
+مكتبة `lib/gc.og.rin`: **كومة مُدارة** (managed heap) وجامع نفايات كامل، مكتوبان بنواة `rinbc` كلها؛ فتعمل نفسها على المضيف وعلى **آلة Bytecode** بنتائج متطابقة، وتُحزَّم كمكتبة `RLIB1` عبر `libforge` (`dist/gc-2.1.0.rlib`).
 
 ```rin
 @import "lib/gc.og.rin";
@@ -62,14 +62,29 @@ print gc_report(H);
 ## الحزمة الـ Bytecode
 
 ```
-rin tools/gc_build.rin       # يبني dist/gc-1.0.0.rlib بعد اجتياز الاختبار الذاتي على الآلة
+rin tools/gc_build.rin       # يبني dist/gc-2.1.0.rlib بعد اجتياز الاختبار الذاتي على الآلة
 ```
 
 ```rin
 @import "lib/rinbc.og.rin";
 @import "lib/libforge.og.rin";
-let lib = lf_open(lf_loadPackage("dist/gc-1.0.0.rlib"), {"budget": 400000000});
+let lib = lf_open(lf_loadPackage("dist/gc-2.1.0.rlib"), {"budget": 400000000});
 let H = lf_call(lib, "gc_new", [{"mode": "incremental"}]);
 ```
 
 الدوال الخاصة (`gc__*`) غير مُصدَّرة. الاختبارات: `rin tests/print/gc.rin` ← `gc.expected` (المضيف + اختبار عشوائي لكل نمط) و`rin tests/print/gc_vm.rin` ← `gc_vm.expected` (الحزمة على آلة Bytecode ومطابقتها بالمضيف).
+
+## 2.x — الإضافات
+
+| الميزة | الدوال |
+|---|---|
+| نطاقات | `gc_enter(H)` · `gc_leave(H)` · `gc_leaveWith(H, h)` (يهرّب h) · `gc_depth(H)` — ما يُخصَّص داخل نطاق يُجذَّر تلقائيًا ويُحرَّر عند الخروج؛ الخيار `autoRoot:true` يفعل ذلك دائمًا |
+| Ephemeron | `gc_ephemeron(H, key, value)` · `gc_ephKey` · `gc_ephValue` — القيمة تعيش بحياة المفتاح ولا تُبقيه حيًّا (دورة key↔value تُجمع). في `refcount` تُعدّ القيمة قويّة إلى أن يصفّرها الجمع بالتتبّع |
+| حاويات مُدارة | `gc_box/gc_unbox/gc_setBox` · `gca_new/push/get/set/remove/pop/len/clear` · `gcm_new/set/get/has/del/len/keys` |
+| تحليل | `gc_path(H,h)` (أقصر مسار جذر←h كحواف) · `gc_retained(H,h)` (ما يتحرّر لو زال h) · `gc_snapshot` / `gc_snapshotDiff` · `gc_topTags` · `gc_reportFull` |
+| سياسة | `policy:"auto"`: بعد كل دورة كاملة، نجاة <30% → جيلي، >70% → تزايدي (`modeSwitches` في الإحصاءات) |
+| إجهاد | `stress:true`: جمع قبل كل تخصيص (خطوة تزايدية صغيرة / شاب فكامل بالتناوب / كامل) لكشف أخطاء الجذور |
+| فحص | `gc_fuzz(mode, steps, seed)` · `gc_fuzzWith(mode, steps, seed, opts)` → `{bad, checks, ...}`؛ `bad` يجب أن تكون 0 |
+| وقت الفراغ | `gc_idle(H, budget)` |
+
+`lib/gc_oop.rin`: `Heap` (+`scope(f)` · `ephemeron` · `snapshot` · `topTags` · `Heap.fuzz`) و`Obj` و`Weak`.
