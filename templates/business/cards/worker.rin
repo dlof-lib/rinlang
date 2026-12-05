@@ -1,0 +1,42 @@
+<!-- بطاقة عامل: ملف شخصي + سيرة ذاتية. البيانات تُحقن قبلها كمتغيّر d (container.fields). -->
+<Palette seed=#0984E3 />
+<Rin>
+fun g(k) { if (has(d, k) and d[k] != nil) { return d[k]; } return ""; }
+fun cvList(k) { let cv = g("cv"); if (cv == "" or !has(cv, k)) { return []; } return cv[k]; }
+fun cvAt(k, i) { let xs = cvList(k); if (i < len(xs)) { return xs[i]; } return ""; }
+fun eduAt(i) { let e = cvAt("education", i); if (e == "") { return ""; } return str(e["degree"]) + " " + str(e["school"]) + " " + str(e["year"]); }
+fun expAt(i) { let e = cvAt("experience", i); if (e == "") { return ""; } return str(e["company"]) + " - " + str(e["years"]) + "y"; }
+fun certAt(i) { return cvAt("certificates", i); }
+fun deptHired() {
+  let a = g("department"); let b = g("hired");
+  if (a != "" and b != "") { return str(a) + " - " + str(b); }
+  return str(a) + str(b);
+}
+fun summary() { let cv = g("cv"); if (cv == "" or !has(cv, "summary")) { return ""; } return cv["summary"]; }
+</Rin>
+<Screen#card size=phone padding=16 gap=8>
+  <Text#name size=heading>{g("name")}</Text>
+  <Text#position>{g("position")}</Text>
+  <Text#status>{g("status")}</Text>
+  <Text#salary>{g("salary")}</Text>
+  <Text#salaryl>Salary</Text>
+  <Text#allow>{g("allowance")}</Text>
+  <Text#allowl>Allowance</Text>
+  <Text#contactl>Contact</Text>
+  <Text visible={g("email") != ""}>{g("email")}</Text>
+  <Text visible={g("phone") != ""}>{g("phone")}</Text>
+  <Text visible={deptHired() != ""}>{deptHired()}</Text>
+  <Text#cvl>CV</Text>
+  <Text#suml>Summary</Text>
+  <Text visible={summary() != ""}>{summary()}</Text>
+  <Text#skl>Skills</Text>
+  <Repeat times=8 as=i><Text visible={cvAt("skills", i) != ""}>{cvAt("skills", i)}</Text></Repeat>
+  <Text#lgl>Languages</Text>
+  <Repeat times=6 as=i><Text visible={cvAt("languages", i) != ""}>{cvAt("languages", i)}</Text></Repeat>
+  <Text#edl>Education</Text>
+  <Repeat times=4 as=i><Text visible={eduAt(i) != ""}>{eduAt(i)}</Text></Repeat>
+  <Text#exl>Experience</Text>
+  <Repeat times=6 as=i><Text visible={expAt(i) != ""}>{expAt(i)}</Text></Repeat>
+  <Text#cel>Certificates</Text>
+  <Repeat times=6 as=i><Text visible={certAt(i) != ""}>{certAt(i)}</Text></Repeat>
+</Screen>
