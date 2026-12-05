@@ -741,6 +741,15 @@ void Lexer::scanHashWord() {
         brkStack.push_back('S');
         return;
     }
+    // `msg#` = رسالة مستوى debug (docs/message.md): `#` ملاصقة لمعرّف `msg` وبعدها فراغ/نص → يصبح المعرّف "msg#"
+    // ويتعرّف عليه المحلل. كانت `#` هنا خطأ E0011، فلا تعارض مع أي كود صالح.
+    if (!(isalpha((unsigned char)peek()) || peek() == '_') && !tokens.empty() &&
+        tokens.back().type == TokenType::IDENT && tokens.back().lexeme == "msg" &&
+        tokens.back().line == line && tokens.back().endCol == columnOf(start)) {
+        tokens.back().lexeme = "msg#";
+        tokens.back().endCol = columnOf(start) + 1;
+        return;
+    }
     if (!(isalpha((unsigned char)peek()) || peek() == '_')) {
         diag::Diagnostic d(diag::Code::E0011_UnexpectedToken, "unexpected character `#`",
                             diag::SourceLocation::point(file, line, columnOf(start)));
@@ -862,7 +871,10 @@ void Lexer::scanToken() {
         case '$': addToken(TokenType::PRINT); break;
         // `^` = مرادف return · `&` = مرادف let (docs/shorthand.md). كلاهما كان خطأ E0011 خارج النصوص — لا تعارض.
         case '^': addToken(TokenType::RETURN); break;
-        case '&': addToken(TokenType::LET); break;
+        case '&':
+            if (match('&')) addToken(TokenType::AND);   // `&&` = and (كانت LET LET بلا معنى)
+            else addToken(TokenType::LET);
+            break;
         case '@': addToken(TokenType::AT); break;
         case '.': addToken(TokenType::DOT); break;
         // `?!` = مرادف input (إدخال المستخدم): `let n = ?!("اسمك؟ ");` ≡ `input("اسمك؟ ")` — يمرّ كاستدعاء دالة عادي
@@ -875,6 +887,8 @@ void Lexer::scanToken() {
         case '|':
             if (match('>')) {
                 addToken(TokenType::PIPE);
+            } else if (match('|')) {
+                addToken(TokenType::OR);   // `||` = or (كان E0011)
             } else {
                 diag::Diagnostic d(diag::Code::E0011_UnexpectedToken, "unexpected character `|`",
                                     diag::SourceLocation::point(file, line, columnOf(start)));
