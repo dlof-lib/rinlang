@@ -1,6 +1,10 @@
+import os as _os
+_RW = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))          # tools/rinweb
+_REPO = _os.path.dirname(_os.path.dirname(_RW))                            # جذر المستودع
+_PIANO = _os.environ.get('PIANO_ROOT', _os.path.join(_os.path.dirname(_REPO), 'piano-1_1_0'))
 import subprocess, sys, time
 from playwright.sync_api import sync_playwright
-srv = subprocess.Popen([sys.executable,'-m','http.server','8771','--directory','/home/claude/rinweb'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); time.sleep(1)
+srv = subprocess.Popen([sys.executable,'-m','http.server','8771','--directory',_RW],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); time.sleep(1)
 try:
     with sync_playwright() as p:
         b=p.chromium.launch(); pg=b.new_page(viewport={'width':460,'height':700}); logs=[]
