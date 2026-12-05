@@ -1,5 +1,5 @@
 const Rin = require('../dist/rin-web.js'); const fs = require('fs');
-Rin.R.libs.piano = Rin.U.enc(fs.readFileSync('/home/claude/w/piano-1_1_0/web/piano/piano.bundle.rin', 'utf8'));
+Rin.R.libs.piano = Rin.U.enc(fs.readFileSync((process.env.PIANO_ROOT || require('path').join(__dirname,'../../../../piano-1_1_0')) + '/web/piano/piano.bundle.rin', 'utf8'));
 const f = process.argv[2]; const code = fs.readFileSync(f, 'utf8');
 (async () => {
 await Rin.resolveImports(code, f, async (p) => fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null);
