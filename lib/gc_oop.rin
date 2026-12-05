@@ -103,7 +103,7 @@ class Heap {
     // الكائنات التي بُعثت للإنهاء؛ تُسلَّم مرة واحدة كـ Obj
     fun finalized() {
         let out = [];
-        for v in gc_takeFinalized(self.H) { push(out, Obj(self, v)); }
+        for v in gc_takeFinalized(self.H) { push(out, Obj(self, v["h"])); }
         return out;
     }
     fun ephemeron(key, value) {
