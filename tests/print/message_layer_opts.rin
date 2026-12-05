@@ -1,0 +1,18 @@
+// message.layer: خيارات auth / audit / emit
+audit_on();
+@container.api=svc
+    let baseUrl = "http://x";
+    let mock = true;
+    route method="GET" path="/items" status=200 body={"ok": true};
+    route method="POST" path="/items" status=201 body={"id": 1};
+.end/container.api
+let t = token("user:1", ["read"], {ttl: 3600});
+message.layer("svc", {audit: true, emit: true, auth: t});
+let m = message.post("svc", "/items", {"n": 1});
+print m["level"] + " " + m["code"] + " " + str(m["meta"]["request_body"]);
+print "audit=" + str(audit_count({}));
+print "emitted=" + str(len(messages({})));
+token_revoke(t);
+let m2 = message.get("svc", "/items");
+print m2["code"] + " " + m2["level"];
+print "audit-after=" + str(audit_count({}));
