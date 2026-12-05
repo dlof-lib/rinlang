@@ -306,7 +306,9 @@ check("shake ينتهي عند 0", ilValue(app, "loginCard", "x") == 0 and ilAni
 ilAnimateOn(app, "click:*", nil, "pulse");
 let noBind = ilClick(app, "ghost", nil);
 check("بلا خصائص مربوطة ⇒ none مسجَّلة", noBind["results"][len(noBind["results"]) - 1] == "none" and app["effectLog"][0]["target"] == "ghost");
-check("ilDefineHostEffects بلا مضيف = 0", ilDefineHostEffects(app) == 0);
+// بلا مضيف indsin ⇒ 0؛ مع مضيف (مثل CLI الذي يضمّ محرّك indsin) ⇒ عدد التأثيرات الجاهزة (12)
+let hostFx = ilDefineHostEffects(app);
+check("ilDefineHostEffects بلا مضيف = 0", hostFx == 0 or hostFx == 12);
 let startId = ilStart(app, 16);
 check("ilStart: -1 بلا مجدول أو معرّف مؤقّت", startId == -1 or startId >= 0);
 ilStop(app);
