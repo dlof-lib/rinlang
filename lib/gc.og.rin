@@ -15,8 +15,12 @@
 // الأنماط: auto (الافتراضي، تلقائي) · marksweep · incremental · generational · refcount (عدّ مراجع مؤجَّل + جمع دورات بالتتبّع).
 // العقد: أي مقبض يحتفظ به المبرمج بين عمليتَي تخصيص يجب أن يكون جذرًا (gc_root) أو على مكدّس الظل (gc_push) أو مثبَّتًا (gc_pin).
 // سوء الاستعمال لا يرمي: يُسجَّل في gc_lastError ويعيد الدالة nil/false.
+//
+// 2.x: نطاقات (gc_enter/gc_leave/gc_leaveWith) · ephemeron · صندوق/مصفوفة/خريطة مُدارة (gc_box/gca_*/gcm_*)
+//      تحليل الكومة (gc_path/gc_retained/gc_snapshot/gc_topTags) · سياسة تلقائية policy:"auto" · وضع إجهاد stress
+//      فحص عشوائي تفاضلي (gc_fuzz/gc_fuzzWith) · gc_idle.
 
-fun gc_version() { return "1.0.0"; }
+fun gc_version() { return "2.1.0"; }
 
 // ───────────────────────── أدوات داخلية ─────────────────────────
 fun gc__opt(opts, key, dflt) {
@@ -70,6 +74,13 @@ fun gc_new(opts) {
     H["count"] = 0;
     H["nextId"] = 1;
     H["auto"] = gc__opt(opts, "auto", true);
+    H["autoRoot"] = gc__opt(opts, "autoRoot", false);
+    H["policy"] = gc__opt(opts, "policy", "manual");
+    H["stress"] = gc__opt(opts, "stress", false);
+    H["stressN"] = 0;
+    H["scopes"] = [];
+    H["ephs"] = {};
+    H["freed0"] = 0;
     H["limit"] = gc__opt(opts, "limit", 0);
     H["minThreshold"] = gc__opt(opts, "threshold", 1024);
     H["threshold"] = H["minThreshold"];
@@ -90,7 +101,8 @@ fun gc_new(opts) {
     H["lastError"] = "";
     H["stats"] = {"collections": 0, "major": 0, "minor": 0, "steps": 0, "allocs": 0, "freed": 0, "freedBytes": 0,
                   "peakBytes": 0, "promoted": 0, "weakCleared": 0, "finalized": 0, "barriers": 0, "oom": 0,
-                  "maxPause": 0, "lastPause": 0, "rcFreed": 0, "shrinks": 0, "relocations": 0, "errors": 0};
+                  "maxPause": 0, "lastPause": 0, "rcFreed": 0, "shrinks": 0, "relocations": 0, "errors": 0,
+                  "ephCleared": 0, "modeSwitches": 0};
     return H;
 }
 
@@ -98,6 +110,9 @@ fun gc_new(opts) {
 fun gc_tune(H, opts) {
     if (opts == nil or !isMap(opts)) { return false; }
     if (has(opts, "auto")) { H["auto"] = opts["auto"]; }
+    if (has(opts, "autoRoot")) { H["autoRoot"] = opts["autoRoot"]; }
+    if (has(opts, "policy")) { H["policy"] = opts["policy"]; }
+    if (has(opts, "stress")) { H["stress"] = opts["stress"]; }
     if (has(opts, "limit")) { H["limit"] = opts["limit"]; }
     if (has(opts, "threshold")) { H["minThreshold"] = opts["threshold"]; H["threshold"] = opts["threshold"]; }
     if (has(opts, "growth")) { H["growth"] = opts["growth"]; }
@@ -140,7 +155,7 @@ fun gc__newObj(H, tag, nrefs, size, data, col) {
     let id = H["nextId"];
     H["nextId"] = id + 1;
     return {"id": id, "tag": tag, "data": data, "refs": refs, "size": size, "col": col, "gen": 0, "age": 0,
-            "pin": 0, "rc": 0, "fin": false, "weak": false, "wt": nil};
+            "pin": 0, "rc": 0, "fin": false, "weak": false, "wt": nil, "eph": false, "ek": nil, "eid": 0, "ev": nil};
 }
 
 // لون الكائن الجديد: أسود أثناء التعليم، وأثناء المسح أسود فقط إن لم يمرّ به المؤشّر بعد
@@ -170,6 +185,14 @@ fun gc__place(H, tag, nrefs, size, data) {
 
 fun gc__auto(H, size) {
     let mode = H["mode"];
+    if (H["stress"]) {
+        H["stressN"] = H["stressN"] + 1;
+        if (mode == "incremental" or mode == "auto") { gc_step(H, 2); }
+        else if (mode == "generational") {
+            if (H["stressN"] % 4 == 0) { gc_collect(H); } else { gc_minor(H); }
+        } else { gc_collect(H); }
+        return 0;
+    }
     if (mode == "marksweep") {
         if (H["bytes"] + size > H["threshold"]) { gc_collect(H); }
     } else if (mode == "incremental") {
@@ -203,13 +226,15 @@ fun gc_alloc(H, tag, nrefs, size, data) {
             return nil;
         }
     }
-    return gc__place(H, tag, floor(nrefs), size, data);
+    let nh = gc__place(H, tag, floor(nrefs), size, data);
+    if (H["autoRoot"] or len(H["scopes"]) > 0) { gc_push(H, nh); }
+    return nh;
 }
 
 // تخصيص ثم دفع المقبض فورًا إلى مكدّس الجذور (يمنع فقدان الكائن بين تخصيصين)
 fun gc_allocRooted(H, tag, nrefs, size, data) {
     let h = gc_alloc(H, tag, nrefs, size, data);
-    if (h != nil) { gc_push(H, h); }
+    if (h != nil and gc_top(H) != h) { gc_push(H, h); }
     return h;
 }
 
@@ -274,6 +299,36 @@ fun gc_release(H, m) {
     let n = 0;
     while (len(H["stack"]) > m) { gc_pop(H); n = n + 1; }
     return n;
+}
+
+// ───────────────────────── النطاقات ─────────────────────────
+// gc_enter: ما يُخصَّص بعدها يُجذَّر تلقائيًا على المكدّس. gc_leave يحرّره كله. gc_leaveWith(h) يهرّب h إلى النطاق الأعلى.
+fun gc_enter(H) {
+    push(H["scopes"], len(H["stack"]));
+    return len(H["scopes"]);
+}
+
+fun gc_depth(H) { return len(H["scopes"]); }
+
+fun gc_leave(H) {
+    if (len(H["scopes"]) == 0) { return gc__err(H, "gc_leave: لا نطاق مفتوح"); }
+    let m = pop(H["scopes"]);
+    gc_release(H, m);
+    return true;
+}
+
+fun gc_leaveWith(H, h) {
+    if (len(H["scopes"]) == 0) { gc__err(H, "gc_leaveWith: لا نطاق مفتوح"); return nil; }
+    if (h != nil and gc__obj(H, h) == nil) { gc__err(H, "gc_leaveWith: مقبض غير صالح " + str(h)); gc_leave(H); return nil; }
+    let m = pop(H["scopes"]);
+    if (h == nil) { gc_release(H, m); return nil; }
+    // ندفع h أولًا (يمنع انعدام عدّه مؤقّتًا في refcount) ثم نُفرج كل ما بين العلامة وقمّته ونعيده مكانه
+    gc_push(H, h);
+    let st = H["stack"];
+    let top = pop(st);
+    while (len(st) > m) { let x = pop(st); gc__rootEdge(H, nil, x); }
+    push(st, top);
+    return h;
 }
 
 fun gc_pin(H, h) {
@@ -483,6 +538,10 @@ fun gc__free(H, h, decChildren) {
         }
     }
     if (H["mode"] == "refcount") { gc__zctDel(H, h); }
+    if (o["eph"]) {
+        if (H["mode"] == "refcount" and o["ev"] != nil) { gc__dec(H, o["ev"]); }
+        if (has(H["ephs"], k)) { remove(H["ephs"], k); }
+    }
     if (o["weak"]) { gc__weakDetach(H, h, o); }
     if (has(H["weakOf"], k)) { gc__weakClear(H, k); }
     if (has(H["pins"], k)) { remove(H["pins"], k); }
@@ -548,6 +607,7 @@ fun gc__markRoots(H) {
 // نهاية التعليم: تصفير المراجع الضعيفة لأهداف ميتة، ثم بعث الكائنات ذات المُنهِي
 fun gc__finishMark(H) {
     let minor = H["minor"];
+    gc__ephFix(H);
     for k in keys(H["weakOf"]) {
         let t = toNumber(k);
         let to = gc__obj(H, t);
@@ -570,6 +630,88 @@ fun gc__finishMark(H) {
     }
     H["finl"] = nl;
     gc__drain(H, -1);
+    gc__ephFix(H);
+    gc__ephClear(H);
+}
+
+// ───────────────────────── Ephemeron ─────────────────────────
+// gc_ephemeron(key, value): كائن tag="ephemeron"؛ القيمة تعيش ما دام المفتاح حيًّا (والـ ephemeron نفسه حيّ)،
+// ولا يُبقي المفتاحَ حيًّا حتى لو أشارت القيمة إليه (دورة key↔value). عند موت المفتاح تُصفَّر الخانتان.
+// في refcount تُعدّ القيمة مرجعًا قويًّا إلى أن يُصفِّرها الجمع بالتتبّع (المفتاح يُتحقَّق منه بمعرّفه الفريد).
+fun gc_ephemeron(H, key, value) {
+    let ko = gc__obj(H, key);
+    let vo = gc__obj(H, value);
+    if (ko == nil or vo == nil) { gc__err(H, "gc_ephemeron: مفتاح/قيمة غير صالحة"); return nil; }
+    let e = gc__place(H, "ephemeron", 0, 2, nil);
+    let o = H["objs"][e];
+    o["eph"] = true;
+    o["ek"] = key;
+    o["eid"] = ko["id"];
+    o["ev"] = value;
+    H["ephs"][str(e)] = e;
+    if (H["mode"] == "refcount") { gc__inc(H, value); }
+    if (H["autoRoot"] or len(H["scopes"]) > 0) { gc_push(H, e); }
+    return e;
+}
+
+fun gc__ephKeyObj(H, o) {
+    if (o["ek"] == nil) { return nil; }
+    let ko = gc__obj(H, o["ek"]);
+    if (ko == nil or ko["id"] != o["eid"]) { return nil; }
+    return ko;
+}
+
+fun gc_ephKey(H, e) {
+    let o = gc__obj(H, e);
+    if (o == nil or !o["eph"]) { return nil; }
+    if (gc__ephKeyObj(H, o) == nil) { return nil; }
+    return o["ek"];
+}
+
+fun gc_ephValue(H, e) {
+    let o = gc__obj(H, e);
+    if (o == nil or !o["eph"]) { return nil; }
+    if (gc__ephKeyObj(H, o) == nil) { return nil; }
+    return o["ev"];
+}
+
+fun gc__marked(H, o) { return o["col"] != 0 or (H["minor"] and o["gen"] == 1); }
+
+// نقطة ثابتة: القيمة تُعلَّم متى عُلِّم المفتاح وعُلِّم الـ ephemeron
+fun gc__ephFix(H) {
+    if (len(H["ephs"]) == 0) { return 0; }
+    let n = 0;
+    let changed = true;
+    while (changed) {
+        changed = false;
+        for e in values(H["ephs"]) {
+            let eo = gc__obj(H, e);
+            if (eo != nil and gc__marked(H, eo) and eo["ev"] != nil) {
+                let ko = gc__ephKeyObj(H, eo);
+                if (ko != nil and gc__marked(H, ko)) {
+                    let vo = gc__obj(H, eo["ev"]);
+                    if (vo != nil and !gc__marked(H, vo)) { gc__shade(H, eo["ev"]); changed = true; n = n + 1; }
+                }
+            }
+        }
+        if (changed) { gc__drain(H, -1); }
+    }
+    return n;
+}
+
+fun gc__ephClear(H) {
+    for e in values(H["ephs"]) {
+        let eo = gc__obj(H, e);
+        if (eo != nil and gc__marked(H, eo) and eo["ek"] != nil) {
+            let ko = gc__ephKeyObj(H, eo);
+            if (ko == nil or !gc__marked(H, ko)) {
+                if (H["mode"] == "refcount" and eo["ev"] != nil) { gc__dec(H, eo["ev"]); }
+                eo["ek"] = nil;
+                eo["ev"] = nil;
+                H["stats"]["ephCleared"] = H["stats"]["ephCleared"] + 1;
+            }
+        }
+    }
 }
 
 // ───────────────────────── المسح ─────────────────────────
@@ -626,6 +768,7 @@ fun gc__begin(H) {
     H["phase"] = "mark";
     H["minor"] = false;
     H["gray"] = [];
+    H["freed0"] = H["stats"]["freedBytes"];
     gc__markRoots(H);
 }
 
@@ -641,6 +784,25 @@ fun gc__endCycle(H) {
     let g = H["growth"];
     if (g < 1.1) { g = 1.1; }
     H["threshold"] = max(H["minThreshold"], floor(H["bytes"] * g));
+    gc__policy(H);
+}
+
+// سياسة تلقائية: بعد كل دورة كاملة تُقاس نسبة النجاة؛ موت عالٍ → جيلي، بقاء عالٍ → تزايدي، وإلا يبقى النمط
+fun gc__policy(H) {
+    let m = H["mode"];
+    if (H["policy"] != "auto") { return 0; }
+    if (!(m == "marksweep" or m == "incremental" or m == "generational")) { return 0; }
+    let freed = H["stats"]["freedBytes"] - H["freed0"];
+    let tot = H["bytes"] + freed;
+    if (tot <= 0) { return 0; }
+    let surv = H["bytes"] * 100 / tot;
+    let want = m;
+    if (surv < 30) { want = "generational"; } else if (surv > 70) { want = "incremental"; }
+    if (want != m) {
+        gc_setMode(H, want);
+        H["stats"]["modeSwitches"] = H["stats"]["modeSwitches"] + 1;
+    }
+    return 1;
 }
 
 // ───────────────────────── الجمع ─────────────────────────
@@ -792,6 +954,10 @@ fun gc_recount(H) {
     for h1 in values(H["roots"]) { gc__inc(H, h1); }
     for h2 in H["stack"] { gc__inc(H, h2); }
     for h3 in H["finq"] { gc__inc(H, h3); }
+    for eh in values(H["ephs"]) {
+        let eo = gc__obj(H, eh);
+        if (eo != nil and eo["ev"] != nil) { gc__inc(H, eo["ev"]); }
+    }
     H["zct"] = {};
     H["zctN"] = 0;
     i = 1;
@@ -903,6 +1069,10 @@ fun gc_relocate(H) {
                 j = j + 1;
             }
             if (o2["wt"] != nil) { o2["wt"] = gc_fwd(fwd, o2["wt"]); }
+            if (o2["eph"]) {
+                if (o2["ek"] != nil) { o2["ek"] = gc_fwd(fwd, o2["ek"]); }
+                if (o2["ev"] != nil) { o2["ev"] = gc_fwd(fwd, o2["ev"]); }
+            }
         }
         i = i + 1;
     }
@@ -925,6 +1095,7 @@ fun gc_relocate(H) {
         if (ty != nil) { nw[str(ty)] = gc__remapList(fwd, H["weakOf"][wk]); }
     }
     H["weakOf"] = nw;
+    H["ephs"] = gc__remapMap(fwd, H["ephs"]);
     gc__rebuildGen(H);
     H["stats"]["relocations"] = H["stats"]["relocations"] + 1;
     gc_shrink(H);
@@ -955,6 +1126,15 @@ fun gc_reachable(H) {
                 seen[k] = true;
                 push(out, h);
                 for r in o["refs"] { if (r != nil) { push(work, r); } }
+            }
+        }
+        if (len(work) == 0 and len(H["ephs"]) > 0) {
+            for e in values(H["ephs"]) {
+                let eo = gc__obj(H, e);
+                if (eo != nil and has(seen, str(e)) and eo["ev"] != nil and !has(seen, str(eo["ev"]))) {
+                    let ko = gc__ephKeyObj(H, eo);
+                    if (ko != nil and has(seen, str(eo["ek"]))) { push(work, eo["ev"]); }
+                }
             }
         }
     }
@@ -1070,6 +1250,7 @@ fun gc_verify(H) {
                     if (r != nil and gc__obj(H, r) == nil) { push(errs, "مرجع معلَّق #" + str(i) + " -> " + str(r)); }
                 }
             }
+            if (o["eph"] and !doomed and o["ev"] != nil and gc__obj(H, o["ev"]) == nil) { push(errs, "ephemeron بقيمة معلَّقة: #" + str(i)); }
             if (o["pin"] > 0 and !has(H["pins"], str(i))) { push(errs, "كائن مثبَّت غير مسجَّل: #" + str(i)); }
             if (o["weak"] and o["wt"] != nil) {
                 if (gc__obj(H, o["wt"]) == nil) { push(errs, "مرجع ضعيف معلَّق: #" + str(i)); }
@@ -1109,6 +1290,10 @@ fun gc_verify(H) {
         }
         for rr in gc__rootHandles(H) {
             if (has(want, str(rr))) { want[str(rr)] = want[str(rr)] + 1; }
+        }
+        for eh2 in values(H["ephs"]) {
+            let eo2 = gc__obj(H, eh2);
+            if (eo2 != nil and eo2["ev"] != nil and has(want, str(eo2["ev"]))) { want[str(eo2["ev"])] = want[str(eo2["ev"])] + 1; }
         }
         // المثبَّتة عُدّت مرتين (عبر pin وعبر gc__rootHandles) — نطرح الثانية
         for pk in values(H["pins"]) {
@@ -1173,3 +1358,364 @@ fun gc_selftest(mode, steps, seed) {
     let s = gc_stats(X);
     return {"bad": bad, "live": s["live"], "allocs": s["allocs"], "freed": s["freed"], "collections": s["collections"], "bytes": s["bytes"]};
 }
+
+// ═════════════════════════ 2.x ═════════════════════════
+
+// ───────────────────────── صندوق ─────────────────────────
+fun gc_box(H, v) { return gc_alloc(H, "box", 0, 8, v); }
+fun gc_unbox(H, b) { return gc_data(H, b); }
+fun gc_setBox(H, b, v) { return gc_setData(H, b, v); }
+
+// ───────────────────────── مصفوفة مُدارة (كائن واحد، خاناته مراجع) ─────────────────────────
+fun gc__isTag(H, h, tag) {
+    let o = gc__obj(H, h);
+    return o != nil and o["tag"] == tag;
+}
+
+fun gc__arrResize(H, a) { gc_resize(H, a, 8 + 4 * gc_len(H, a)); }
+
+fun gca_new(H) { return gc_alloc(H, "array", 0, 8, nil); }
+
+fun gca_len(H, a) {
+    if (!gc__isTag(H, a, "array")) { gc__err(H, "gca_len: ليس مصفوفة مُدارة " + str(a)); return -1; }
+    return gc_len(H, a);
+}
+
+fun gca_push(H, a, v) {
+    if (!gc__isTag(H, a, "array")) { return gc__err(H, "gca_push: ليس مصفوفة مُدارة " + str(a)); }
+    let i = gc_append(H, a, v);
+    if (i < 0) { return false; }
+    gc__arrResize(H, a);
+    return true;
+}
+
+fun gca_get(H, a, i) {
+    if (!gc__isTag(H, a, "array")) { gc__err(H, "gca_get: ليس مصفوفة مُدارة " + str(a)); return nil; }
+    return gc_get(H, a, i);
+}
+
+fun gca_set(H, a, i, v) {
+    if (!gc__isTag(H, a, "array")) { return gc__err(H, "gca_set: ليس مصفوفة مُدارة " + str(a)); }
+    return gc_set(H, a, i, v);
+}
+
+// يحذف العنصر i ويزيح ما بعده؛ يعيد مقبض المحذوف (غير مجذَّر!) أو nil
+fun gca_remove(H, a, i) {
+    if (!gc__isTag(H, a, "array")) { gc__err(H, "gca_remove: ليس مصفوفة مُدارة " + str(a)); return nil; }
+    let o = gc__obj(H, a);
+    if (!isNumber(i) or i < 0 or i >= len(o["refs"])) { gc__err(H, "gca_remove: فهرس خارج الحدود " + str(i)); return nil; }
+    let old = o["refs"][i];
+    let rs = o["refs"];
+    let j = i;
+    while (j + 1 < len(rs)) { rs[j] = rs[j + 1]; j = j + 1; }
+    pop(rs);
+    if (old != nil and H["mode"] == "refcount") { gc__dec(H, old); }
+    gc__arrResize(H, a);
+    return old;
+}
+
+fun gca_pop(H, a) {
+    let n = gca_len(H, a);
+    if (n <= 0) { return nil; }
+    return gca_remove(H, a, n - 1);
+}
+
+fun gca_clear(H, a) {
+    while (gca_len(H, a) > 0) { gca_pop(H, a); }
+    return true;
+}
+
+// ───────────────────────── خريطة مُدارة: مفاتيح نصّية ← مقابض ─────────────────────────
+// data = {"idx": مفتاح→خانة, "free": خانات محرّرة}
+fun gcm_new(H) { return gc_alloc(H, "map", 0, 8, {"idx": {}, "free": []}); }
+
+fun gcm_set(H, m, key, v) {
+    if (!gc__isTag(H, m, "map")) { return gc__err(H, "gcm_set: ليس خريطة مُدارة " + str(m)); }
+    let d = gc_data(H, m);
+    let k = str(key);
+    if (has(d["idx"], k)) { return gc_set(H, m, d["idx"][k], v); }
+    let slot = -1;
+    if (len(d["free"]) > 0) { slot = pop(d["free"]); if (!gc_set(H, m, slot, v)) { return false; } }
+    else { slot = gc_append(H, m, v); if (slot < 0) { return false; } }
+    d["idx"][k] = slot;
+    gc_resize(H, m, 8 + 8 * len(d["idx"]));
+    return true;
+}
+
+fun gcm_get(H, m, key) {
+    if (!gc__isTag(H, m, "map")) { gc__err(H, "gcm_get: ليس خريطة مُدارة " + str(m)); return nil; }
+    let d = gc_data(H, m);
+    let k = str(key);
+    if (!has(d["idx"], k)) { return nil; }
+    return gc_get(H, m, d["idx"][k]);
+}
+
+fun gcm_has(H, m, key) {
+    if (!gc__isTag(H, m, "map")) { return false; }
+    return has(gc_data(H, m)["idx"], str(key));
+}
+
+fun gcm_del(H, m, key) {
+    if (!gc__isTag(H, m, "map")) { return gc__err(H, "gcm_del: ليس خريطة مُدارة " + str(m)); }
+    let d = gc_data(H, m);
+    let k = str(key);
+    if (!has(d["idx"], k)) { return false; }
+    let slot = d["idx"][k];
+    gc_set(H, m, slot, nil);
+    remove(d["idx"], k);
+    push(d["free"], slot);
+    gc_resize(H, m, 8 + 8 * len(d["idx"]));
+    return true;
+}
+
+fun gcm_len(H, m) {
+    if (!gc__isTag(H, m, "map")) { return -1; }
+    return len(keys(gc_data(H, m)["idx"]));
+}
+
+fun gcm_keys(H, m) {
+    if (!gc__isTag(H, m, "map")) { return nil; }
+    return keys(gc_data(H, m)["idx"]);
+}
+
+// ───────────────────────── تحليل الكومة ─────────────────────────
+// أقصر مسار من جذر إلى h كحواف [{from, slot, to}] (الجذر المباشر ← []) ، أو nil إن لم يكن واصلًا
+fun gc_path(H, target) {
+    if (gc__obj(H, target) == nil) { gc__err(H, "gc_path: مقبض غير صالح " + str(target)); return nil; }
+    let parent = {};
+    let queue = [];
+    for r in gc__rootHandles(H) {
+        if (gc__obj(H, r) != nil and !has(parent, str(r))) { parent[str(r)] = nil; push(queue, r); }
+    }
+    let qi = 0;
+    let found = false;
+    while (qi < len(queue) and !found) {
+        let h = queue[qi];
+        qi = qi + 1;
+        if (h == target) { found = true; }
+        else {
+            let o = gc__obj(H, h);
+            let i = 0;
+            while (i < len(o["refs"])) {
+                let c = o["refs"][i];
+                if (c != nil and gc__obj(H, c) != nil and !has(parent, str(c))) {
+                    parent[str(c)] = {"from": h, "slot": i, "to": c};
+                    push(queue, c);
+                }
+                i = i + 1;
+            }
+        }
+    }
+    if (!found) { return nil; }
+    let edges = [];
+    let cur = target;
+    while (parent[str(cur)] != nil) {
+        let e = parent[str(cur)];
+        push(edges, e);
+        cur = e["from"];
+    }
+    let out = [];
+    let j = len(edges) - 1;
+    while (j >= 0) { push(out, edges[j]); j = j - 1; }
+    return out;
+}
+
+// مجموعة الواصل من الجذور مع تجاهل skip (لا يُجتاز ولا يُبدأ منه)
+fun gc__reachSet(H, skip) {
+    let seen = {};
+    let work = [];
+    for r in gc__rootHandles(H) { push(work, r); }
+    while (len(work) > 0) {
+        let h = pop(work);
+        let k = str(h);
+        if (h != skip and !has(seen, k)) {
+            let o = gc__obj(H, h);
+            if (o != nil) {
+                seen[k] = true;
+                for c in o["refs"] { if (c != nil) { push(work, c); } }
+            }
+        }
+        if (len(work) == 0 and len(H["ephs"]) > 0) {
+            for e in values(H["ephs"]) {
+                let eo = gc__obj(H, e);
+                if (eo != nil and has(seen, str(e)) and eo["ev"] != nil and !has(seen, str(eo["ev"])) and eo["ev"] != skip) {
+                    let ko = gc__ephKeyObj(H, eo);
+                    if (ko != nil and has(seen, str(eo["ek"]))) { push(work, eo["ev"]); }
+                }
+            }
+        }
+    }
+    return seen;
+}
+
+// ما سيتحرّر لو زال h: {count, bytes, handles} (h نفسه يُحتسب)
+fun gc_retained(H, h) {
+    if (gc__obj(H, h) == nil) { gc__err(H, "gc_retained: مقبض غير صالح " + str(h)); return nil; }
+    let all = gc__reachSet(H, -1);
+    let some = gc__reachSet(H, h);
+    let hs = [];
+    let bytes = 0;
+    for k in keys(all) {
+        if (!has(some, k)) {
+            let t = toNumber(k);
+            push(hs, t);
+            bytes = bytes + gc__obj(H, t)["size"];
+        }
+    }
+    return {"count": len(hs), "bytes": bytes, "handles": sort(hs)};
+}
+
+// لقطة: {وسم: {count, bytes}, "_total": {...}}
+fun gc_snapshot(H) {
+    let snap = {};
+    let tc = 0;
+    let tb = 0;
+    let i = 1;
+    while (i < len(H["objs"])) {
+        let o = H["objs"][i];
+        if (o != nil) {
+            let t = o["tag"];
+            if (!has(snap, t)) { snap[t] = {"count": 0, "bytes": 0}; }
+            snap[t]["count"] = snap[t]["count"] + 1;
+            snap[t]["bytes"] = snap[t]["bytes"] + o["size"];
+            tc = tc + 1;
+            tb = tb + o["size"];
+        }
+        i = i + 1;
+    }
+    snap["_total"] = {"count": tc, "bytes": tb};
+    return snap;
+}
+
+// فرق لقطتين (b − a): الوسوم التي تغيّرت فقط + _total
+fun gc_snapshotDiff(a, b) {
+    let out = {};
+    for t in keys(b) {
+        if (t != "_total") {
+            let c0 = 0;
+            let b0 = 0;
+            if (has(a, t)) { c0 = a[t]["count"]; b0 = a[t]["bytes"]; }
+            let dc = b[t]["count"] - c0;
+            let db = b[t]["bytes"] - b0;
+            if (dc != 0 or db != 0) { out[t] = {"count": dc, "bytes": db}; }
+        }
+    }
+    for t2 in keys(a) {
+        if (t2 != "_total" and !has(b, t2)) { out[t2] = {"count": 0 - a[t2]["count"], "bytes": 0 - a[t2]["bytes"]}; }
+    }
+    let ta = {"count": 0, "bytes": 0};
+    let tb2 = {"count": 0, "bytes": 0};
+    if (has(a, "_total")) { ta = a["_total"]; }
+    if (has(b, "_total")) { tb2 = b["_total"]; }
+    out["_total"] = {"count": tb2["count"] - ta["count"], "bytes": tb2["bytes"] - ta["bytes"]};
+    return out;
+}
+
+// أعلى n وسم حسب البايتات: [{tag, count, bytes}]
+fun gc_topTags(H, n) {
+    let snap = gc_snapshot(H);
+    let rows = [];
+    for t in keys(snap) {
+        if (t != "_total") { push(rows, {"tag": t, "count": snap[t]["count"], "bytes": snap[t]["bytes"]}); }
+    }
+    let out = [];
+    while (len(rows) > 0 and len(out) < n) {
+        let bi = 0;
+        let i = 1;
+        while (i < len(rows)) {
+            if (rows[i]["bytes"] > rows[bi]["bytes"]) { bi = i; }
+            i = i + 1;
+        }
+        push(out, rows[bi]);
+        let nr = [];
+        i = 0;
+        while (i < len(rows)) { if (i != bi) { push(nr, rows[i]); } i = i + 1; }
+        rows = nr;
+    }
+    return out;
+}
+
+fun gc_reportFull(H) {
+    let lines = [gc_report(H)];
+    push(lines, "أعلى الوسوم:");
+    for r in gc_topTags(H, 5) {
+        push(lines, "  " + r["tag"] + ": " + str(r["count"]) + " كائنًا / " + str(r["bytes"]) + " بايت");
+    }
+    push(lines, "نطاقات: " + str(len(H["scopes"])) + " · ephemeron: " + str(len(H["ephs"])) + " · تبديلات النمط: " + str(H["stats"]["modeSwitches"]));
+    return join(lines, "\n");
+}
+
+// عمل في وقت الفراغ: يُكمل دورة جارية أو يجمع الجيل الشاب؛ budget=-1 يُنهي الدورة. يعيد true إن عمل شيئًا.
+fun gc_idle(H, budget) {
+    let w0 = H["work"];
+    if (H["phase"] != "idle") { gc_step(H, budget); }
+    else if (gc__isGen(H) and len(H["young"]) > 0) { gc_minor(H); }
+    else if (H["mode"] == "refcount" and H["zctN"] > 0) { gc_rcFlush(H); }
+    return H["work"] != w0;
+}
+
+// ───────────────────────── فحص عشوائي تفاضلي ─────────────────────────
+// يقارن الجامع بمرجع مستقل (gc_reachable) ويتحقق من gc_verify بعد كل خطوة. bad يجب أن تكون 0.
+fun gc_fuzzWith(mode, steps, seed, extra) {
+    let st = [seed];
+    if (st[0] < 1) { st[0] = 1; }
+    let opts = {"mode": mode, "threshold": 120, "youngLimit": 40, "stepWork": 6, "zctLimit": 8, "promoteAge": 2};
+    if (extra != nil and isMap(extra)) { for k in keys(extra) { opts[k] = extra[k]; } }
+    let X = gc_new(opts);
+    let bad = 0;
+    let checks = 0;
+    let n = 0;
+    while (n < steps) {
+        let r = gc__rand(st, 12);
+        if (r < 4) {
+            let h = gc_allocRooted(X, "n", 3, 4 + gc__rand(st, 9), n);
+            gc_root(X, "r" + str(gc__rand(st, 5)), h);
+            gc_pop(X);
+        } else if (r < 7) {
+            let live = gc_reachable(X);
+            if (len(live) > 1) {
+                gc_set(X, live[gc__rand(st, len(live))], gc__rand(st, 3), live[gc__rand(st, len(live))]);
+            }
+        } else if (r < 8) {
+            gc_unroot(X, "r" + str(gc__rand(st, 5)));
+        } else if (r < 9) {
+            let m = X["mode"];
+            if (m == "incremental") { gc_step(X, 6); }
+            else if (m == "generational") { gc_minor(X); }
+            else if (m == "auto") { if (X["phase"] == "idle") { gc_minor(X); } else { gc_step(X, 6); } }
+            else if (m == "refcount") { gc_rcFlush(X); }
+            else { gc_collect(X); }
+        } else if (r < 10) {
+            gc_collect(X);
+            checks = checks + 1;
+            if (str(gc_reachable(X)) != str(gc_liveHandles(X))) { bad = bad + 1; }
+        } else if (r < 11) {
+            let live2 = gc_reachable(X);
+            if (len(live2) > 1) {
+                let e = gc_ephemeron(X, live2[gc__rand(st, len(live2))], live2[gc__rand(st, len(live2))]);
+                if (e != nil) { gc_root(X, "e" + str(gc__rand(st, 3)), e); }
+            }
+        } else {
+            let sc = gc_enter(X);
+            let t1 = gc_alloc(X, "tmp", 1, 6, n);
+            let t2 = gc_alloc(X, "tmp", 1, 6, n);
+            gc_set(X, t1, 0, t2);
+            let live3 = gc_reachable(X);
+            if (len(live3) > 0 and gc__rand(st, 2) == 0) { gc_set(X, live3[gc__rand(st, len(live3))], 0, t1); }
+            gc_leave(X);
+        }
+        checks = checks + 1;
+        if (len(gc_verify(X)) > 0) { bad = bad + 1; }
+        n = n + 1;
+    }
+    gc_finish(X);
+    gc_collect(X);
+    checks = checks + 1;
+    if (str(gc_reachable(X)) != str(gc_liveHandles(X))) { bad = bad + 1; }
+    if (len(gc_verify(X)) > 0) { bad = bad + 1; }
+    let s = gc_stats(X);
+    return {"bad": bad, "checks": checks, "live": s["live"], "allocs": s["allocs"], "freed": s["freed"],
+            "collections": s["collections"], "bytes": s["bytes"], "mode": s["mode"]};
+}
+
+fun gc_fuzz(mode, steps, seed) { return gc_fuzzWith(mode, steps, seed, nil); }
