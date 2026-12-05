@@ -1,0 +1,16 @@
+<!-- تقرير الرواتب: d = {rows: [...], total: عدد}. -->
+<Palette seed=#0984E3 />
+<Rin>
+fun rowAt(i) { if (i < len(d["rows"])) { return d["rows"][i]; } return nil; }
+fun rid(i) { let r = rowAt(i); if (r == nil) { return ""; } return r["_id"]; }
+fun rnet(i) { let r = rowAt(i); if (r == nil) { return ""; } return r["net"]; }
+</Rin>
+<Screen#card size=phone padding=16 gap=8>
+  <Text#title size=heading>Payroll report</Text>
+  <Text#count>{len(d["rows"])} payslips</Text>
+  <Repeat times=24 as=i>
+    <Text visible={rid(i) != ""}>{rid(i)}</Text>
+    <Text visible={rid(i) != ""}>{rnet(i)}</Text>
+  </Repeat>
+  <Text>{d["total"]}</Text><Text>Total</Text>
+</Screen>
