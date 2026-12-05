@@ -119,6 +119,64 @@ fun lf__msg(e) {
 
 fun lf__fail(msg) { throw {"message": "libforge: " + msg}; }
 
+// ───────────────────────── تبعيات بـ alias ─────────────────────────
+// alias صالح: معرّف Rin (يبدأ بحرف/_ ) بلا «__»
+fun lf__validAlias(a) {
+    if (a == "" or !lf__ppIsIdStart(substr(a, 0, 1))) { return false; }
+    if (indexOf(a, "__") != -1) { return false; }
+    let i = 0;
+    while (i < len(a)) { if (!lf__ppIsIdChar(substr(a, i, 1))) { return false; } i = i + 1; }
+    return true;
+}
+
+// خريطة {اسم: alias__اسم} لكل رموز المستوى الأعلى (دوال + متغيّرات عامة) في وحدة Bytecode
+fun lf__topNames(mod, alias) {
+    let m = {};
+    let i = 0;
+    while (i < len(mod["functions"])) {
+        let n = mod["functions"][i]["name"];
+        if (type(n) == "string" and n != "" and lf__ppIsIdStart(substr(n, 0, 1))) { m[n] = alias + "__" + n; }
+        i = i + 1;
+    }
+    let g = 0;
+    while (g < len(mod["globals"])) {
+        let gn = mod["globals"][g];
+        if (type(gn) == "string" and gn != "" and lf__ppIsIdStart(substr(gn, 0, 1))) { m[gn] = alias + "__" + gn; }
+        g = g + 1;
+    }
+    return m;
+}
+
+// يعيد تسمية المعرّفات في src وفق الخريطة، خارج النصوص والتعليقات فقط
+fun lf__renameIdents(src, map) {
+    let out = [];
+    let n = len(src);
+    let i = 0;
+    while (i < n) {
+        let c = substr(src, i, 1);
+        if (c == "\"") {
+            let q = i + 1;
+            while (q < n and substr(src, q, 1) != "\"") { if (substr(src, q, 1) == "\\") { q = q + 1; } q = q + 1; }
+            push(out, substr(src, i, q + 1 - i));
+            i = q + 1;
+        } else if (c == "/" and substr(src, i + 1, 1) == "/") {
+            let e = indexOf(substr(src, i), "\n");
+            if (e == -1) { push(out, substr(src, i)); i = n; } else { push(out, substr(src, i, e)); i = i + e; }
+        } else if (c == "/" and substr(src, i + 1, 1) == "*") {
+            let e2 = indexOf(substr(src, i + 2), "*/");
+            if (e2 == -1) { push(out, substr(src, i)); i = n; } else { push(out, substr(src, i, e2 + 4)); i = i + e2 + 4; }
+        } else if (lf__ppIsIdStart(c)) {
+            let q2 = i;
+            while (q2 < n and lf__ppIsIdChar(substr(src, q2, 1))) { q2 = q2 + 1; }
+            let w = substr(src, i, q2 - i);
+            // العضو بعد نقطة (obj.name) ليس معرّفاً عاماً: لا يُعاد تسميته
+            if (has(map, w) and !(i > 0 and substr(src, i - 1, 1) == ".")) { push(out, map[w]); } else { push(out, w); }
+            i = q2;
+        } else { push(out, c); i = i + 1; }
+    }
+    return join(out, "");
+}
+
 // ───────────────────────── البناء ─────────────────────────
 // spec: {name, version, description?, license?, sources:[{path, source}], deps?:[{name, range}], exports?:[أسماء]}
 // opts: {registry, optimize, embed (افتراضي true), allowUnsupported (افتراضي false)}
@@ -130,7 +188,9 @@ fun lf_build(spec, opts) {
     let optimize = false;
     let embed = true;
     let allowUns = false;
+    let lock = nil;
     if (opts != nil) {
+        if (has(opts, "lock") and type(opts["lock"]) == "map") { lock = opts["lock"]; }
         if (has(opts, "registry")) { reg = opts["registry"]; }
         if (has(opts, "optimize") and opts["optimize"]) { optimize = true; }
         if (has(opts, "embed") and !opts["embed"]) { embed = false; }
@@ -149,6 +209,7 @@ fun lf_build(spec, opts) {
     let all = [];
     let seen = {};
     let depInfo = [];
+    let hiddenPrefixes = [];   // بادئات alias__ لتبعيات لا تدخل واجهتنا العامة (بلا reexport)
     if (has(spec, "deps")) {
         let di = 0;
         while (di < len(spec["deps"])) {
@@ -156,14 +217,31 @@ fun lf_build(spec, opts) {
             let dr = "*";
             if (has(d, "range")) { dr = d["range"]; }
             let dp = nil;
-            if (reg != nil) { dp = lf_resolve(reg, d["name"], dr); }
-            if (dp == nil) { push(errors, "تبعية غير محلولة: " + str(d["name"]) + " " + dr); }
+            let alias = "";
+            if (has(d, "as")) { alias = str(d["as"]); }
+            let aliasBad = (alias != "") and !lf__validAlias(alias);
+            if (aliasBad) { push(errors, "alias تبعية غير صالح: «" + alias + "» (معرّف بلا «__»)"); }
+            if (reg != nil and !aliasBad) { dp = lf_resolve(reg, d["name"], dr); }
+            if (aliasBad) { }
+            else if (dp == nil) { push(errors, "تبعية غير محلولة: " + str(d["name"]) + " " + dr); }
             else if (!has(dp, "sources")) { push(errors, "التبعية " + d["name"] + " بلا مصادر مضمَّنة (بُنيت بـ embed=false)"); }
             else {
-                push(depInfo, {"name": dp["manifest"]["name"], "version": dp["manifest"]["version"], "range": dr});
+                let dsha = lf_pkgSha(dp);
+                let info = {"name": dp["manifest"]["name"], "version": dp["manifest"]["version"], "range": dr, "sha256": dsha};
+                if (alias != "") { info["as"] = alias; }
+                push(depInfo, info);
+                if (lock != nil and has(lock, dp["manifest"]["name"]) and lock[dp["manifest"]["name"]] != dsha) {
+                    push(errors, "التبعية " + dp["manifest"]["name"] + "@" + dp["manifest"]["version"] + " تغيّرت بصمتها عن القفل (lock)");
+                }
+                let rename = nil;
+                if (alias != "") {
+                    rename = lf__topNames(dp["module"], alias);
+                    if (!(has(d, "reexport") and d["reexport"])) { push(hiddenPrefixes, alias + "__"); }
+                }
                 let si = 0;
                 while (si < len(dp["sources"])) {
                     let s = dp["sources"][si];
+                    if (rename != nil) { s = {"path": s["path"], "source": lf__renameIdents(s["source"], rename)}; }
                     let h = sec.sha256(s["source"]);
                     if (!has(seen, h)) { seen[h] = true; push(all, s); }
                     si = si + 1;
@@ -199,6 +277,23 @@ fun lf_build(spec, opts) {
         let line = u["module"] + ":" + str(u["line"]) + ": " + u["name"] + " — " + u["reason"];
         if (allowUns) { push(warnings, "خارج Bytecode: " + line); } else { push(errors, "خارج Bytecode: " + line); }
         ui = ui + 1;
+    }
+    // واجهة التبعيات ذات alias لا تدخل واجهتنا العامة ما لم تُطلب (reexport / exports)
+    if (!has(spec, "exports") and len(hiddenPrefixes) > 0) {
+        let pub = [];
+        let pi2 = 0;
+        while (pi2 < len(mod["exports"])) {
+            let en2 = mod["exports"][pi2];
+            let hide = false;
+            let hp = 0;
+            while (hp < len(hiddenPrefixes)) {
+                if (substr(en2, 0, len(hiddenPrefixes[hp])) == hiddenPrefixes[hp]) { hide = true; }
+                hp = hp + 1;
+            }
+            if (!hide) { push(pub, en2); }
+            pi2 = pi2 + 1;
+        }
+        mod["exports"] = pub;
     }
     // تقييد الواجهة العامة
     if (has(spec, "exports")) {
@@ -265,6 +360,35 @@ fun lf__countInstr(mod) {
 fun lf_pack(pkg) {
     let body = jsonEncode(pkg);
     return "RLIB1\n" + sec.sha256(body) + "\n" + body;
+}
+
+// إصدار libforge (يدخل في مفتاح الكاش وفي رأس أمر forge)
+fun lf_version() { return "1.0.0"; }
+
+// محارف المعرّفات للمعالج السابق (بايتية: كل بايت ≥ 128 جزء من حرف UTF-8 فيُعدّ حرف معرّف)
+fun lf__ppIsIdStart(c) {
+    if (c == "") { return false; }
+    let o = ord(c);
+    return (o >= 65 and o <= 90) or (o >= 97 and o <= 122) or o == 95 or o >= 128;
+}
+fun lf__ppIsIdChar(c) {
+    if (c == "") { return false; }
+    let o = ord(c);
+    return lf__ppIsIdStart(c) or (o >= 48 and o <= 57);
+}
+
+// بصمة الحزمة = sha256 لجسمها المشفَّر (نفس البصمة المخزَّنة في سطر RLIB1 الثاني) — docs/libforge.md
+// خريطة {اسم تبعية: بصمة} من manifest.deps — مرّرها opts.lock لبناءات لاحقة
+fun lf_lockOf(pkg) {
+    let m = {};
+    let ds = pkg["manifest"]["deps"];
+    let i = 0;
+    while (i < len(ds)) { if (has(ds[i], "sha256")) { m[ds[i]["name"]] = ds[i]["sha256"]; } i = i + 1; }
+    return m;
+}
+
+fun lf_pkgSha(pkg) {
+    return sec.sha256(jsonEncode(pkg));
 }
 
 // فحص بنية الحزمة (بلا تنفيذ). يعيد مصفوفة أخطاء، فارغة = سليمة.
