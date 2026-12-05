@@ -1,0 +1,14 @@
+<!-- قسيمة راتب (مستند من payroll). البيانات تُحقن قبلها كمتغيّر d. -->
+<Palette seed=#E17055 />
+<Rin>
+fun g(k) { if (has(d, k) and d[k] != nil) { return d[k]; } return ""; }
+</Rin>
+<Screen#card size=phone padding=16 gap=8>
+  <Text#title size=heading>Payslip {g("month")}</Text>
+  <Text#who>{g("worker")}</Text>
+  <Text#sec>Earnings and deductions</Text>
+  <Text>Base</Text><Text>{g("base")}</Text>
+  <Text>Allowance</Text><Text>{g("allowance")}</Text>
+  <Text>Deduction</Text><Text>{g("deduction")}</Text>
+  <Text>{g("net")}</Text><Text>Net</Text>
+</Screen>
