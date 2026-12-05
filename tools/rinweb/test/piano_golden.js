@@ -1,6 +1,6 @@
 // يشغّل أمثلة piano بمحرك المتصفح ويقارن كل ملف يكتبه pn_save بالنسخة المرجعية في out/
 const Rin = require('../dist/rin-web.js'); const fs = require('fs'), path = require('path');
-const ROOT = process.env.PIANO_ROOT || '/home/claude/w/piano-1_1_0';
+const ROOT = process.env.PIANO_ROOT || require('path').join(__dirname,'../../../../piano-1_1_0');
 const bundle = fs.readFileSync(path.join(ROOT, 'web/piano/piano.bundle.rin'), 'utf8');
 Rin.R.libs.piano = Rin.U.enc(bundle);
 const exDir = path.join(ROOT, 'examples/piano');
