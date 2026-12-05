@@ -1,0 +1,25 @@
+<!-- بطاقة طالب. البيانات تُحقن قبلها كمتغيّر d. -->
+<Palette seed=#00B894 />
+<Rin>
+fun g(k) { if (has(d, k) and d[k] != nil) { return d[k]; } return ""; }
+fun num(k) { let v = g(k); if (v == "") { return 0; } return v; }
+fun mkeys() { let m = g("marks"); if (m == "") { return []; } return keys(m); }
+fun mk(i) { let ks = mkeys(); if (i < len(ks)) { return ks[i]; } return ""; }
+fun mv(i) { let k = mk(i); if (k == "") { return ""; } return g("marks")[k]; }
+</Rin>
+<Screen#card size=phone padding=16 gap=8>
+  <Text#name size=heading>{g("name")}</Text>
+  <Text#level>Level {g("level")}</Text>
+  <Text#status>{g("status")}</Text>
+  <Text>{num("fees")}</Text><Text>Fees</Text>
+  <Text>{num("paid")}</Text><Text>Paid</Text>
+  <Text>{num("fees") - num("paid")}</Text><Text>Due</Text>
+  <Text visible={g("guardian") != ""}>Guardian</Text>
+  <Text visible={g("guardian") != ""}>{g("guardian")}</Text>
+  <Text visible={g("guardianPhone") != ""}>{g("guardianPhone")}</Text>
+  <Text visible={len(mkeys()) > 0}>Marks</Text>
+  <Repeat times=12 as=i>
+    <Text visible={mk(i) != ""}>{mk(i)}</Text>
+    <Text visible={mk(i) != ""}>{mv(i)}</Text>
+  </Repeat>
+</Screen>
