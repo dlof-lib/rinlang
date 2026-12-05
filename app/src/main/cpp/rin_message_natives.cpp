@@ -135,6 +135,11 @@ void Interpreter::registerNativesMessage() {
 
         if (a.size() == 1) {
             body = msgStr(a[0]);
+        } else if (a[1].type == Value::Type::MAP) {
+            // message(body, {meta}) أو message(body, {meta}, code): المستوى info (قالب {key} يُملأ من meta)
+            body = msgStr(a[0]);
+            meta = a[1];
+            if (a.size() >= 3) code = a[2];
         } else {
             level = msgStr(a[0]);
             body = msgStr(a[1]);
