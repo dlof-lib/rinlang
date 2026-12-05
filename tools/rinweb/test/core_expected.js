@@ -1,6 +1,6 @@
 // يشغّل اختبارات .rin التي لها .expected من مستودعي rinlang وpiano ويقارن المخرجات
 const Rin = require('../dist/rin-web.js'); const fs = require('fs'), path = require('path');
-const bundle = fs.readFileSync('/home/claude/w/piano-1_1_0/web/piano/piano.bundle.rin', 'utf8'); Rin.R.libs.piano = Rin.U.enc(bundle);
+const bundle = fs.readFileSync((process.env.PIANO_ROOT || require('path').join(__dirname,'../../../../piano-1_1_0')) + '/web/piano/piano.bundle.rin', 'utf8'); Rin.R.libs.piano = Rin.U.enc(bundle);
 const dirs = process.argv.slice(2); let pass = 0, fail = 0, skip = 0; const bad = [];
 function walk(d) { return fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]); }
 for (const d of dirs) for (const f of walk(d).sort()) {
