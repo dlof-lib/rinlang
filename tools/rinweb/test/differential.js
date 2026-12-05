@@ -1,6 +1,6 @@
 // المفسّر مقابل المصرِّف: ناتج متطابق على ملفات الاختبار + أمثلة piano (مقابل SVG المرجعي أيضاً)
 const Rin = require('../dist/rin-web.js'); const fs = require('fs'), path = require('path');
-const ROOT = process.env.PIANO_ROOT || '/home/claude/w/piano-1_1_0';
+const ROOT = process.env.PIANO_ROOT || require('path').join(__dirname,'../../../../piano-1_1_0');
 const bundle = fs.readFileSync(ROOT + '/web/piano/piano.bundle.rin', 'utf8'); Rin.R.libs.piano = Rin.U.enc(bundle);
 function viaInterp(src) { Rin.R.fs.clear(); const w = {}; Rin.R.onWrite = (p, d) => { w[p] = d; }; const t0 = Date.now(); const rt = Rin.runSource(src, {}); return { out: rt.output() + (rt.error ? 'ERR ' + rt.error.message : ''), w, ms: Date.now() - t0 }; }
 function viaComp(src) {
