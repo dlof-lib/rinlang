@@ -46,7 +46,7 @@ selftest-marksweep: 0 live=5 allocs=56 freed=51
 selftest-incremental: 0 live=5 allocs=56 freed=51
 selftest-generational: 0 live=5 allocs=56 freed=51
 selftest-refcount: 0 live=5 allocs=56 freed=51
-gc 1.0.0 — النمط: marksweep · الطور: idle
+gc 2.1.0 — النمط: marksweep · الطور: idle
 حيّ: 4 كائنًا / 16 بايت (الذروة 40) · العتبة 1024
 تخصيصات: 13 · محرَّر: 9 (59 بايت)
 دورات: 8 (كاملة 8 · شابة 0 · خطوات 8)
