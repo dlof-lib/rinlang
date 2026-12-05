@@ -1,3 +1,8 @@
+🌐 container.api = svc
+🌐 route [GET /items] -> 200
+🌐 route [POST /items] -> 201
+🌐 route [GET /missing] -> 404
+✅ .end/container.api (svc)
 true
 success
 200
