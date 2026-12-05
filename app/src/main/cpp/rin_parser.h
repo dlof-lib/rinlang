@@ -314,6 +314,7 @@ private:
     ExprPtr unary();
     ExprPtr call();
     ExprPtr primary();
+    ExprPtr msgShorthand(); // msg/msg!/msg?/msg+/msg# "نص" {meta} code X  (docs/message.md)
 };
 
 } // namespace rin
