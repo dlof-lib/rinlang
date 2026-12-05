@@ -1,0 +1,9 @@
+🌐 container.api = svc
+🌐 route [GET /items] -> 200
+🌐 route [POST /items] -> 201
+✅ .end/container.api (svc)
+success HTTP_201 {"n": 1}
+audit=1
+emitted=1
+AUTH_FAIL error
+audit-after=2
