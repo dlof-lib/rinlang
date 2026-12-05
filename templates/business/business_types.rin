@@ -1,0 +1,67 @@
+// templates/business/business_types.rin — فواتير · طلاب · عمّال · رواتب · ملف شخصي + CV
+// مبنيّ بالكامل على ما في اللغة: defineContainerType · onCreate/check · defineSchema · container.datalist · container.attempt
+// التوثيق: docs/container_business.md   (أُعيد بناء هذا الملف من التوثيق والاختبارات)
+
+// سجل الرواتب: datalist بمخطط (قسيمة لكل عامل لكل شهر)
+@container.datalist=payroll
+.end/container.datalist
+defineSchema("payroll", {worker: "string", month: "string", base: "number", allowance: "number", deduction: "number", net: "number"});
+
+fun biz__minChars(n) {
+    return fun(v) { return (v != nil and utf8Len(str(v)) >= n) or ("الحقل يجب ألا يقلّ عن " + str(n) + " أحرف"); };
+}
+
+fun biz__emptyCv() {
+    return {summary: "", skills: [], languages: [], education: [], experience: [], certificates: []};
+}
+
+defineContainerType("Profile", {
+    name:       {type: "string", required: true, check: biz__minChars(2)},
+    email:      "email?",
+    phone:      "string?",
+    birth:      "date?",
+    address:    "string?",
+    nationalId: "string?",
+    photo:      "string?"
+});
+
+defineContainerType("Worker", {
+    position:   {type: "string", required: true},
+    department: "string?",
+    hired:      "date?",
+    salary:     {type: "number", default: 1, min: 0.01, check: fun(v) { return v > 0 or "الراتب يجب أن يكون موجباً"; }},
+    allowance:  {type: "number", default: 0, min: 0},
+    iban:       "string?",
+    status:     {default: "active", check: #["active" "leave" "left"]},
+    cv:         {type: "map", default: biz__emptyCv()},
+    cvFile:     "string?"
+}, {extends: "Profile"});
+
+defineContainerType("Student", {
+    level:         {type: "string", required: true},
+    enrolled:      "date?",
+    guardian:      "string?",
+    guardianPhone: "string?",
+    fees:          {type: "number", default: 0, min: 0},
+    paid:          {type: "number", default: 0, min: 0},
+    status:        {default: "active", check: #["active" "graduated" "left"]},
+    marks:         {type: "map<number>", default: {}}
+}, {extends: "Profile"});
+
+defineContainerType("Invoice", {
+    number:   "string?",
+    date:     "date?",
+    customer: "string?",
+    kind:     {default: "sale", check: #["sale" "tuition"]},
+    items:    {type: "array", default: []},
+    discount: {type: "number", default: 0, min: 0},
+    tax:      {type: "number", default: 0, min: 0},
+    total:    {type: "number", default: 0, min: 0},
+    paid:     {type: "number", default: 0, min: 0},
+    status:   {default: "issued", check: #["draft" "issued" "partial" "paid" "void"]}
+}, {onCreate: fun(n) {
+    // total = (مجموع qty×price − discount) × (1 + tax)
+    let sum = 0;
+    for (let it in getField(n, "items")) { sum = sum + it["qty"] * it["price"]; }
+    setField(n, "total", (sum - getField(n, "discount")) * (1 + getField(n, "tax")));
+}});
