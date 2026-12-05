@@ -1,6 +1,10 @@
+import os as _os
+_RW = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))          # tools/rinweb
+_REPO = _os.path.dirname(_os.path.dirname(_RW))                            # جذر المستودع
+_PIANO = _os.environ.get('PIANO_ROOT', _os.path.join(_os.path.dirname(_REPO), 'piano-1_1_0'))
 import subprocess, time, sys, json, urllib.request
 from playwright.sync_api import sync_playwright
-RIN_ROOT = '/home/claude/w/rm2/rinlang-main'
+RIN_ROOT = _REPO
 html = '''<!doctype html><meta charset=utf-8><link rel=icon href=data:,>
 <script src="/dist/rin-web.js"></script><script src="/dist/rin-piano.js"></script>
 <script>Rin.config.native = '/__rin/run';</script>
@@ -21,9 +25,9 @@ piano.Poster {
 </Rin>
 <Column#r padding=8><Piano#pp scene={Poster} width=300 height=120 /></Column>
 </script>'''
-open('/home/claude/rinweb/demo/_tag.html', 'w', encoding='utf8').write(html)
+open(_os.path.join(_RW,'demo','_tag.html'), 'w', encoding='utf8').write(html)
 chmod = subprocess.run(['chmod', '+x', RIN_ROOT + '/rin-linux-x64/rin'])
-srv = subprocess.Popen(['node', 'bin/rinweb-serve.js', '--port', '8767', '--root', RIN_ROOT], cwd='/home/claude/rinweb', stdout=subprocess.PIPE, stderr=subprocess.STDOUT); time.sleep(1.2)
+srv = subprocess.Popen(['node', 'bin/rinweb-serve.js', '--port', '8767', '--root', RIN_ROOT], cwd=_RW, stdout=subprocess.PIPE, stderr=subprocess.STDOUT); time.sleep(1.2)
 try:
     print('info:', urllib.request.urlopen('http://127.0.0.1:8767/__rin/info').read().decode())
     with sync_playwright() as p:
