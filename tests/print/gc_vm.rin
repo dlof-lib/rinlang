@@ -4,7 +4,7 @@
 @import "lib/gc.og.rin";
 
 let src = readFile("lib/gc.og.rin");
-let r = lf_build({"name": "gc", "version": "1.0.0", "description": "جامع نفايات: marksweep/incremental/generational/refcount",
+let r = lf_build({"name": "gc", "version": "2.1.0", "description": "جامع نفايات: marksweep/incremental/generational/refcount",
                   "license": "MIT", "sources": [{"path": "lib/gc.og.rin", "source": src}]}, nil);
 print "build-ok: " + str(r["ok"]) + " errors=" + str(len(r["errors"])) + " unsupported=" + str(len(r["unsupported"]));
 let exp = lf_exportNames(r["pkg"]);
@@ -42,7 +42,7 @@ print "vm-cycle-freed: " + str(lf_call(lib, "gc_collect", [H]));
 print "vm-verify: " + str(len(lf_call(lib, "gc_verify", [H])));
 
 // اختبارات libforge على الحزمة
-let t = lf_test(r["pkg"], [{"fn": "gc_version", "args": [], "expect": "1.0.0"},
+let t = lf_test(r["pkg"], [{"fn": "gc_version", "args": [], "expect": "2.1.0"},
                            {"fn": "gc_fwd", "args": [[nil, 7, 9], 2], "expect": 9},
                            {"fn": "gc__obj", "args": [nil, 1], "throws": true},
                            {"fn": "gc_fwd", "args": [[nil, 7], 5], "expect": nil}], nil);
