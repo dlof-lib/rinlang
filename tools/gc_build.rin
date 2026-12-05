@@ -4,7 +4,7 @@
 @import "lib/libforge.og.rin";
 
 let src = readFile("lib/gc.og.rin");
-let r = lf_build({"name": "gc", "version": "1.0.0",
+let r = lf_build({"name": "gc", "version": "2.1.0",
                   "description": "جامع نفايات: marksweep · incremental · generational · refcount (مكتوب بنواة Rin)",
                   "license": "MIT", "sources": [{"path": "lib/gc.og.rin", "source": src}]}, {"optimize": true});
 print lf_reportText(r);
@@ -18,7 +18,7 @@ else {
         bad = bad + t["bad"];
     }
     if (bad == 0) {
-        lf_savePackage(r["pkg"], "dist/gc-1.0.0.rlib");
-        print "كُتبت dist/gc-1.0.0.rlib";
+        lf_savePackage(r["pkg"], "dist/gc-2.1.0.rlib");
+        print "كُتبت dist/gc-2.1.0.rlib";
     } else { print "فشل الاختبار الذاتي — لم تُكتب الحزمة"; }
 }
