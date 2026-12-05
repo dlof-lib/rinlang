@@ -719,9 +719,16 @@ void Interpreter::registerNativesPrintLayout() {
     using namespace printlayout;
     // مُولَّد من المحلل: __pfx(sep, pretty, <40 سمة بترتيب kAttrs>, قيم...)
     natives["__pfx"] = [](std::vector<Value>& a, int line) -> Value {
-        if (a.size() < 42) throw diagErr(diag::Code::E0007_InvalidArguments, line, "'__pfx' استدعاء داخلي غير صالح");
+        // المحلل يرسل 50 خانة سمات (40 مدعومة + 10 سمات «الصحيفة»: article/toc/stats/notes/byline/parindent/excerpt/
+        // newspaper/quote/heading غير منفَّذة بعد). كانت الإزاحة 42 فتنزاح كل القيم وتطبع nil — الآن 52.
+        constexpr size_t kParserSlots = 50, kFirstValue = 2 + kParserSlots;
+        if (a.size() < kFirstValue) throw diagErr(diag::Code::E0007_InvalidArguments, line, "'__pfx' استدعاء داخلي غير صالح");
+        static const char* kPending[10] = {"article", "toc", "stats", "notes", "byline", "parindent", "excerpt", "newspaper", "quote", "heading"};
+        for (size_t i = 0; i < 10; i++)
+            if (a[2 + 40 + i].type != Value::Type::NIL)
+                throw diagErr(diag::Code::E0007_InvalidArguments, line, std::string("'print': السمة '") + kPending[i] + "' غير منفَّذة بعد في هذه النسخة");
         Cfg c = buildCfg(a[0], a[1], a.data() + 2, "'print'", line);
-        std::vector<Value> vals(a.begin() + 42, a.end());
+        std::vector<Value> vals(a.begin() + kFirstValue, a.end());
         return Value::string(render(vals, c, line));
     };
     // layoutText(value, {indent, gap, pad, before, after, visible, squeeze, trim, fmt, case, wrap, cut, mark, hl, hlwrap, box, title, cols, colgap, page, place, sep, pretty})
