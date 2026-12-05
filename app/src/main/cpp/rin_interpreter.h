@@ -1566,6 +1566,7 @@ private:
     void registerNativesIntentNav(); // rin_intent_nav.cpp — Intent.core/send/... و Navigation.re/back/... (docs/intent_navigation.md)
     void registerNativesCapToken(); // rin_cap_token_natives.cpp — token_* (docs/token-system.md)
     void registerNativesAudit();    // rin_audit_natives.cpp — audit_* (docs/permission-audit.md)
+    void registerNativesMessageLayer(); // rin_message_layer.cpp — message.layer/from_callapi/unwrap/get/post…
     void registerNativesMessage();  // rin_message_natives.cpp — message/as_message/is_message… (docs/message.md)
     void registerNativesEnv();   // rin_env.cpp — Env.load/get/require/... لربط Rin بملف .env (docs/env.md)
     void registerNativesExtra13(); // rin_extra_natives13.cpp — bytes.*/dur.*/firstOf/lastOf/findKeyIf/utf8Trim… (docs/EXTRA13.md)
