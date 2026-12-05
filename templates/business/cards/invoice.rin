@@ -1,0 +1,25 @@
+<!-- بطاقة فاتورة. البيانات تُحقن قبلها كمتغيّر d. -->
+<Palette seed=#6C5CE7 />
+<Rin>
+fun g(k) { if (has(d, k) and d[k] != nil) { return d[k]; } return ""; }
+fun num(k) { let v = g(k); if (v == "") { return 0; } return v; }
+fun fmt(x) { return round(x * 100) / 100; }
+fun itemsOf() { let it = g("items"); if (it == "") { return []; } return it; }
+fun itDesc(i) { let xs = itemsOf(); if (i < len(xs)) { return xs[i]["desc"]; } return ""; }
+fun itQty(i) { let xs = itemsOf(); return str(xs[i]["qty"]) + " x " + str(xs[i]["price"]); }
+fun itTot(i) { let xs = itemsOf(); return fmt(xs[i]["qty"] * xs[i]["price"]); }
+</Rin>
+<Screen#card size=phone padding=16 gap=8>
+  <Text#title size=heading>Invoice {g("number")}</Text>
+  <Text#who>{g("customer")} - {g("date")}</Text>
+  <Text#status>{g("status")}</Text>
+  <Text#itemsl>Items</Text>
+  <Repeat times=12 as=i>
+    <Text visible={itDesc(i) != ""}>{itDesc(i)}</Text>
+    <Text visible={itDesc(i) != ""}>{itQty(i)}</Text>
+    <Text visible={itDesc(i) != ""}>{itTot(i)}</Text>
+  </Repeat>
+  <Text>{fmt(num("total"))}</Text><Text>Total</Text>
+  <Text>{fmt(num("paid"))}</Text><Text>Paid</Text>
+  <Text>{fmt(num("total") - num("paid"))}</Text><Text>Balance</Text>
+</Screen>
