@@ -16,7 +16,11 @@ enum class ProjectType(val id: String) {
     /** مشروع HTML: index.html + style.css + container.rin، يعمل داخل WebView مربوطاً بـ Rin ([HtmlRunActivity]). */
     HTML("html"),
     /** مشروع HTML + JavaScript: index.html + style.css + script.js، يعمل داخل WebView كصفحة عادية بلا ملف Rin. */
-    HTML_JS("html_js");
+    HTML_JS("html_js"),
+    /** تطبيق لينكس (Panda rin): بناء فقط — يُصدَّر حزمة .deb ولا يُشغَّل داخل RinStudio أبداً. [PandaProject] */
+    LINUX_APP("linux_app"),
+    /** تطبيق طرفية (Panda rin): يعمل في طرفية RinStudio (`panda run <name>`) ويُصدَّر .deb أيضاً. [PandaProject] */
+    TERMINAL_APP("terminal_app");
 
     companion object {
         /** يحوّل معرّفاً نصياً (كما يُقرأ من project.og.urin) إلى [ProjectType]، أو FREE لأي قيمة غير معروفة/غائبة. */
