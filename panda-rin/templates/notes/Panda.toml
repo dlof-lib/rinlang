@@ -1,0 +1,18 @@
+[package]
+name = "{{name}}"
+version = "0.1.0"
+description = "{{title}} — دفتر ملاحظات يحفظ بياناته"
+authors = ["{{author}}"]
+license = "MIT"
+entry = "src/main.rin"
+kind = "terminal"
+
+[build]
+mode = "standalone"
+include = ["src", "assets"]
+
+[desktop]
+enable = true
+name = "{{title}}"
+categories = "Utility;TextEditor;"
+icon = "assets/icon.svg"
