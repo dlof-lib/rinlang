@@ -1,0 +1,52 @@
+// =============================================================================
+//  Panda rin — 65_term.rin : تشغيل التطبيق بطريقة طرفية RinStudio (panda term)
+// =============================================================================
+// طرفية RinStudio لا تملك وقت تشغيل Panda، فتُعرِّف واجهة app_* بملف تمهيد (app/src/main/assets/panda/panda_app_shim.rin — نسخة واحدة يشاركها RinStudio)
+// ثم تشغّل ملف الدخول. هذا الأمر يفعل الشيء نفسه على لينكس بمفسّر rin، لتجرّب تطبيق الطرفية قبل رفعه.
+
+// يبني نص التمهيد: يستبدل السطر الأول (let __panda = ...) باسم التطبيق وإصداره ووسائطه
+fun term_prelude(shim, name, version, args) {
+    let items = [];
+    for (let i = 0; i < len(args); i = i + 1) { push(items, rin_str(args[i])); }
+    let head = "let __panda = {name: " + rin_str(name) + ", version: " + rin_str(version) +
+               ", args: [" + join(items, ", ") + "], exit: 0};";
+    let lines = split(shim, "\n");
+    if (len(lines) > 0 && starts_with(lines[0], "let __panda =")) { lines[0] = head; }
+    else { lines = concat([head], lines); }
+    return join(lines, "\n");
+}
+
+// مجلد الشيم: في المستودع هو أصول RinStudio نفسها (بلا نسخة مكرّرة)؛ في الحزمة المثبّتة يضعه selfpack في runtime/
+fun shim_dir() {
+    let installed = panda_home() + "/runtime";
+    if (panda_is_file(installed + "/panda_app_shim.rin")) { return installed; }
+    return panda_home() + "/../app/src/main/assets/panda";
+}
+
+fun find_rin_interpreter() {
+    let e = panda_getenv("PANDA_RIN", "");
+    if (e != "" && panda_is_file(e)) { return e; }
+    let w = panda_which("rin");
+    if (w != nil) { return w; }
+    return "";
+}
+
+fun cmd_term(args) {
+    let root = find_project_root();
+    let m = manifest_load(root);
+    need_target(m, "terminal");
+    check_project(m);
+    let shim_path = shim_dir() + "/panda_app_shim.rin";
+    if (!panda_is_file(shim_path)) { die("ملف الواجهة غير موجود: " + shim_path); }
+    let rin = find_rin_interpreter();
+    if (rin == "") { die("لم أجد المفسّر rin — ثبّته أو حدّد PANDA_RIN=/مسار/rin"); }
+    let prelude = term_prelude(panda_read(shim_path), m["name"], m["version"], args);
+    let entry = panda_read(join_path(root, m["entry"]));
+    // ملف واحد في جذر المشروع كي تُحلّ import المسبوقة بجذر المشروع (مثل "src/x.rin")
+    let runner = root + "/.panda-term.rin";
+    panda_write(runner, prelude + "\n" + entry + "\n", "644");
+    step("Running", m["name"] + " (طريقة طرفية RinStudio)");
+    let r = panda_exec([rin, runner], {cwd: root, capture: false});
+    panda_rm(runner);
+    if (r["code"] != 0) { panda_set_exit(r["code"]); exit(r["code"]); }
+}
