@@ -1,0 +1,144 @@
+// =============================================================================
+//  Panda rin — 40_build.rin
+//  البناء: فحص الصياغة → تطبيق تنفيذي (standalone أو native)
+// =============================================================================
+
+// يفحص كل ملفات .rin في مجلدات include وملف الدخول. يتوقف عند أول خطأ.
+fun check_project(m) {
+    let seen = {};
+    let list = [];
+    push(list, m["entry"]);
+    seen[m["entry"]] = true;
+    for (let i = 0; i < len(m["include"]); i = i + 1) {
+        let p = join_path(m["root"], m["include"][i]);
+        if (panda_is_dir(p)) {
+            let fs = files_with_ext(p, ".rin");
+            for (let j = 0; j < len(fs); j = j + 1) {
+                let rel = m["include"][i] + "/" + fs[j];
+                if (!has(seen, rel)) { seen[rel] = true; push(list, rel); }
+            }
+        } else if (panda_is_file(p) && ends_with(p, ".rin")) {
+            if (!has(seen, m["include"][i])) { seen[m["include"][i]] = true; push(list, m["include"][i]); }
+        }
+    }
+    let bad = 0;
+    for (let i = 0; i < len(list); i = i + 1) {
+        let r = panda_check(panda_read(join_path(m["root"], list[i])), list[i]);
+        if (!r["ok"]) {
+            panda_eprint(r["report"] + "\n");
+            bad = bad + 1;
+        }
+    }
+    if (bad > 0) { die(toString(bad) + " ملف(ات) فيها أخطاء صياغة — لم يُبنَ شيء"); }
+    step("Checked", toString(len(list)) + " ملف rin");
+    return list;
+}
+
+fun find_rinc() {
+    let env = panda_getenv("PANDA_RINC", "");
+    if (env != "" && panda_is_file(env)) { return env; }
+    let cands = [
+        panda_home() + "/../../lib/panda-rin/rinc",
+        panda_dirname(panda_runtime()) + "/rinc",
+        panda_dirname(panda_runtime()) + "/../lib/panda-rin/rinc",
+        "/usr/lib/panda-rin/rinc"
+    ];
+    for (let i = 0; i < len(cands); i = i + 1) {
+        let a = panda_abspath(cands[i]);
+        if (panda_is_file(a)) { return a; }
+    }
+    let w = panda_which("rinc");
+    if (w != nil) { return w; }
+    return "";
+}
+
+// يبني الملف التنفيذي إلى out. datadir = مجلد البيانات الذي سيبحث فيه التطبيق وقت التشغيل.
+// يُرجع الوضع الفعلي المستعمل ("standalone" أو "native").
+fun build_executable(m, out, datadir, mode, strict) {
+    let entry_path = join_path(m["root"], m["entry"]);
+    if (mode == "native") {
+        let rinc = find_rinc();
+        let reason = "";
+        if (rinc == "") { reason = "لم أجد rinc"; }
+        else if (panda_which("gcc") == nil && panda_which("cc") == nil && panda_which("clang") == nil) { reason = "لا يوجد مترجم C (gcc/cc/clang)"; }
+        else {
+            panda_mkdir(panda_dirname(out));
+            let r = panda_exec([rinc, entry_path, "-o", out, "--no-embed-fallback"], {cwd: m["root"]});
+            if (r["ok"] && panda_is_file(out)) { return "native"; }
+            reason = "rinc رفض البرنامج (ميزات/استيراد غير مدعومة في native):\n" + trim(r["out"] + r["err"]);
+        }
+        if (strict) { die("فشل البناء native: " + reason); }
+        warn("تعذّر native — أعود إلى standalone. السبب: " + reason);
+    }
+    let err = panda_embed(out, {
+        name: m["name"], version: m["version"], datadir: datadir,
+        entry: m["entry"], source: panda_read(entry_path)
+    });
+    if (err != "") { die("فشل إنشاء التطبيق: " + err); }
+    return "standalone";
+}
+
+// panda build [--mode standalone|native] [--strict]
+fun cmd_build(args) {
+    let root = find_project_root();
+    let m = manifest_load(root);
+    let mode = m["mode"];
+    let strict = false;
+    for (let i = 0; i < len(args); i = i + 1) {
+        if (args[i] == "--mode") {
+            if (i + 1 >= len(args)) { die("--mode يحتاج قيمة"); }
+            mode = args[i + 1];
+            i = i + 1;
+        } else if (args[i] == "--strict") { strict = true; }
+        else if (args[i] == "--release" || args[i] == "-r") { }
+        else { die("خيار غير معروف: " + args[i]); }
+    }
+    if (mode == "script") { die("وضع script خاص بـ panda deb (حزمة بلا ملف تنفيذي، تعتمد على panda-rin)"); }
+    if (mode != "standalone" && mode != "native") { die("--mode يجب أن يكون standalone أو native"); }
+    step("Building", m["name"] + " v" + m["version"] + " (" + mode + ")");
+    check_project(m);
+    let out = m["root"] + "/target/" + m["name"];
+    let used = build_executable(m, out, m["root"], mode, strict);
+    step("Finished", "target/" + m["name"] + "  [" + used + ", " + human_size(panda_file_size(out)) + "]");
+    return out;
+}
+
+// تحذيرات المانيفست (لا تمنع البناء): أيقونة مفقودة، ملف الدخول خارج include، تصنيفات بلا ';' ...
+fun lint_manifest(m) {
+    let n = 0;
+    let covered = false;
+    for (let i = 0; i < len(m["include"]); i = i + 1) {
+        let inc = m["include"][i];
+        if (inc == m["entry"] || starts_with(m["entry"], inc + "/")) { covered = true; }
+    }
+    if (!covered) { warn("ملف الدخول '" + m["entry"] + "' ليس ضمن build.include — سيُضاف تلقائياً إلى الحزمة"); n = n + 1; }
+    if (m["desktop"]["enable"]) {
+        let ic = m["desktop"]["icon"];
+        if (ic == "") { warn("desktop.icon غير محدد — سيظهر التطبيق بلا أيقونة"); n = n + 1; }
+        else if (!panda_is_file(join_path(m["root"], ic))) { warn("desktop.icon غير موجود: " + ic); n = n + 1; }
+        if (!ends_with(m["desktop"]["categories"], ";")) { warn("desktop.categories يجب أن ينتهي بـ ';' (مثل Utility;)"); n = n + 1; }
+    }
+    if (m["license"] == "unknown") { warn("package.license غير محدد"); n = n + 1; }
+    return n;
+}
+
+fun cmd_check(args) {
+    let m = manifest_load(find_project_root());
+    check_project(m);
+    let w = lint_manifest(m);
+    if (w > 0) { say(toString(w) + " تحذير(ات) في Panda.toml"); }
+    step("OK", m["name"] + " لا أخطاء صياغة");
+}
+
+fun cmd_run(args) {
+    let out = cmd_build([]);
+    step("Running", "target/" + panda_basename(out));
+    let r = panda_exec(concat([out], args), {capture: false});
+    if (r["code"] != 0) { panda_set_exit(r["code"]); exit(r["code"]); }
+}
+
+fun cmd_clean(args) {
+    let root = find_project_root();
+    let t = root + "/target";
+    if (panda_exists(t)) { panda_rm(t); step("Removed", "target/"); } else { say("لا شيء لتنظيفه"); }
+}
