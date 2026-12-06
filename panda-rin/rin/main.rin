@@ -1,0 +1,29 @@
+// =============================================================================
+//  Panda rin — main.rin : توزيع الأوامر
+// =============================================================================
+
+let ARGV = panda_args();
+let CMD = "help";
+if (len(ARGV) > 0) { CMD = ARGV[0]; }
+let REST = [];
+for (let i = 1; i < len(ARGV); i = i + 1) { push(REST, ARGV[i]); }
+
+if (CMD == "new") { cmd_new(REST); }
+else if (CMD == "init") { cmd_init(REST); }
+else if (CMD == "check") { cmd_check(REST); }
+else if (CMD == "build") { cmd_build(REST); }
+else if (CMD == "run") { cmd_run(REST); }
+else if (CMD == "deb" || CMD == "package") { cmd_deb(REST); }
+else if (CMD == "term") { cmd_term(REST); }
+else if (CMD == "templates") { cmd_templates(REST); }
+else if (CMD == "clean") { cmd_clean(REST); }
+else if (CMD == "info") { cmd_info(REST); }
+else if (CMD == "doctor") { cmd_doctor(REST); }
+else if (CMD == "selfpack") { cmd_selfpack(REST); }
+else if (CMD == "version" || CMD == "--version" || CMD == "-V") { say("Panda rin " + panda_version()); }
+else if (CMD == "help" || CMD == "--help" || CMD == "-h") { cmd_help(REST); }
+else {
+    panda_eprint("أمر غير معروف: " + CMD + "\n");
+    cmd_help([]);
+    panda_set_exit(2);
+}
