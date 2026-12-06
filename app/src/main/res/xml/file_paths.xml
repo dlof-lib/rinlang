@@ -21,4 +21,6 @@
     <cache-path name="indsin_shots" path="indsin_shots/" />
     <!-- ضغط ومشاركة ([ZipTools.shareAsZip]): أرشيفات مؤقتة في cacheDir/share_zips/ -->
     <cache-path name="share_zips" path="share_zips/" />
+    <!-- حزم .deb الناتجة عن "Export Linux app" ([LinuxExportActivity]) في cacheDir/linux_export/ -->
+    <cache-path name="linux_export" path="linux_export/" />
 </paths>
