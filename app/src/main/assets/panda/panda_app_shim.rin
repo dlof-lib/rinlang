@@ -1,0 +1,38 @@
+let __panda = {name: "app", version: "0.0.0", args: [], exit: 0};
+// panda_app_shim.rin — واجهة app_* لتطبيقات Panda خارج وقت تشغيل Panda (طرفية RinStudio و`panda term`).
+// يُولَّد منه ملف تمهيد لكل تشغيل: السطر الأول (let __panda = ...) يُستبدل باسم التطبيق وإصداره ووسائطه.
+// نسخة مطابقة في app/src/main/assets/panda/ (يتحقق tests/run.sh من تطابقهما). البيانات تحت .panda/data داخل المشروع.
+
+fun __panda_safe(rel) {
+    if (!isString(rel) || len(rel) == 0) { return false; }
+    if (substr(rel, 0, 1) == "/") { return false; }
+    let parts = split(rel, "/");
+    for (let i = 0; i < len(parts); i = i + 1) { if (parts[i] == "..") { return false; } }
+    return true;
+}
+fun app_name() { return __panda["name"]; }
+fun app_version() { return __panda["version"]; }
+fun app_args() { return __panda["args"]; }
+fun app_data_dir() { return ".panda/data"; }
+fun app_config_dir() { return ".panda/config"; }
+fun app_asset(rel) {
+    if (!__panda_safe(rel)) { throw "app_asset: unsafe path '" + rel + "'"; }
+    return rel;
+}
+fun app_asset_read(rel) {
+    if (!__panda_safe(rel)) { throw "app_asset_read: unsafe path '" + rel + "'"; }
+    if (!fileExists(rel)) { return nil; }
+    return readFile(rel);
+}
+fun app_write(rel, txt) {
+    if (!__panda_safe(rel)) { throw "app_write: unsafe path '" + rel + "'"; }
+    writeFile(".panda/data/" + rel, txt);
+    return true;
+}
+fun app_read(rel) {
+    if (!__panda_safe(rel)) { throw "app_read: unsafe path '" + rel + "'"; }
+    if (!fileExists(".panda/data/" + rel)) { return nil; }
+    return readFile(".panda/data/" + rel);
+}
+fun app_exists(rel) { return __panda_safe(rel) && fileExists(".panda/data/" + rel); }
+fun app_set_exit(n) { __panda["exit"] = n; }
