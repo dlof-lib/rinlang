@@ -1,0 +1,176 @@
+// =============================================================================
+//  Panda rin — 20_manifest.rin
+//  قراءة Panda.toml والتحقق منه وملء القيم الافتراضية.
+// =============================================================================
+
+// اسم حزمة Debian: أحرف صغيرة/أرقام/+ - . ، يبدأ بحرف أو رقم، طوله >= 2
+fun valid_pkg_name(n) {
+    if (len(n) < 2) { return false; }
+    if (!is_alnum_lower(n[0])) { return false; }
+    for (let i = 0; i < len(n); i = i + 1) {
+        let c = n[i];
+        if (!(is_alnum_lower(c) || c == "+" || c == "-" || c == ".")) { return false; }
+    }
+    return true;
+}
+
+// إصدار Debian: يبدأ برقم، ويحوي فقط [A-Za-z0-9.+~:-]
+fun valid_version(v) {
+    if (len(v) == 0 || !is_digit(v[0])) { return false; }
+    for (let i = 0; i < len(v); i = i + 1) {
+        let c = v[i];
+        let ok = is_digit(c) || in_range(c, "a", "z") || in_range(c, "A", "Z") || c == "." || c == "+" || c == "~" || c == ":" || c == "-";
+        if (!ok) { return false; }
+    }
+    return true;
+}
+
+fun need_string(sec, key, where) {
+    if (!has(sec, key)) { return ""; }
+    if (!isString(sec[key])) { die(where + " يجب أن يكون نصاً"); }
+    return sec[key];
+}
+
+fun need_list(sec, key, where) {
+    if (!has(sec, key)) { return []; }
+    if (!isArray(sec[key])) { die(where + " يجب أن يكون مصفوفة نصوص"); }
+    for (let i = 0; i < len(sec[key]); i = i + 1) {
+        if (!isString(sec[key][i])) { die(where + " يجب أن تحوي نصوصاً فقط"); }
+    }
+    return sec[key];
+}
+
+// الاسم المعروض: my-cool-app → My Cool App
+fun title_case(name) {
+    let words = split(replace(replace(name, "_", "-"), ".", "-"), "-");
+    let out = [];
+    for (let i = 0; i < len(words); i = i + 1) {
+        let w = words[i];
+        if (w == "") { continue; }
+        push(out, upper(substr(w, 0, 1)) + substr(w, 1, len(w) - 1));
+    }
+    return join(out, " ");
+}
+
+// يحمّل ويتحقق. root = مجلد المشروع (فيه Panda.toml). يُرجع خريطة مانيفست كاملة.
+fun manifest_load(root) {
+    let path = join_path(root, "Panda.toml");
+    if (!panda_is_file(path)) { die("لا يوجد Panda.toml في " + root + "  (أنشئ مشروعاً بـ: panda new <name>)"); }
+    let doc = toml_parse(panda_read(path), "Panda.toml");
+    if (!has(doc, "package")) { die("Panda.toml: القسم [package] مفقود"); }
+    let pk = doc["package"];
+    let bd = get_or(doc, "build", {});
+    let dbs = get_or(doc, "deb", {});
+    let dk = get_or(doc, "desktop", {});
+
+    let m = {};
+    m["root"] = panda_abspath(root);
+    m["name"] = need_string(pk, "name", "package.name");
+    if (m["name"] == "") { die("Panda.toml: package.name مفقود"); }
+    if (!valid_pkg_name(m["name"])) {
+        die("Panda.toml: package.name '" + m["name"] + "' غير صالح — استعمل أحرفاً صغيرة وأرقاماً و - + . فقط (طول >= 2)");
+    }
+    m["version"] = need_string(pk, "version", "package.version");
+    if (m["version"] == "") { m["version"] = "0.1.0"; }
+    if (!valid_version(m["version"])) { die("Panda.toml: package.version '" + m["version"] + "' ليس إصدار Debian صالحاً"); }
+    m["description"] = need_string(pk, "description", "package.description");
+    if (m["description"] == "") { m["description"] = "Linux application built with Panda rin"; }
+    m["long_description"] = need_string(pk, "long_description", "package.long_description");
+    m["authors"] = need_list(pk, "authors", "package.authors");
+    m["license"] = need_string(pk, "license", "package.license");
+    if (m["license"] == "") { m["license"] = "unknown"; }
+    m["homepage"] = need_string(pk, "homepage", "package.homepage");
+    m["section"] = need_string(pk, "section", "package.section");
+    if (m["section"] == "") { m["section"] = "utils"; }
+    m["entry"] = need_string(pk, "entry", "package.entry");
+    if (m["entry"] == "") { m["entry"] = "src/main.rin"; }
+    m["kind"] = need_string(pk, "kind", "package.kind");
+    if (m["kind"] == "") { m["kind"] = "terminal"; }
+    if (m["kind"] != "terminal" && m["kind"] != "cli") { die("Panda.toml: package.kind يجب أن يكون terminal أو cli"); }
+
+    let maint = need_string(pk, "maintainer", "package.maintainer");
+    if (maint == "" && len(m["authors"]) > 0) { maint = m["authors"][0]; }
+    if (maint == "") {
+        let who = panda_getenv("DEBFULLNAME", "");
+        let mail = panda_getenv("DEBEMAIL", "");
+        if (who != "" && mail != "") { maint = who + " <" + mail + ">"; }
+    }
+    if (maint == "") {
+        maint = "Panda rin user <user@localhost>";
+        warn("لم يُحدَّد maintainer — أضف package.maintainer أو authors في Panda.toml (استُعمل افتراضي)");
+    }
+    if (!contains(maint, "<") || !contains(maint, ">")) {
+        maint = maint + " <user@localhost>";
+        warn("maintainer بلا بريد إلكتروني — أضفت <user@localhost>");
+    }
+    m["maintainer"] = maint;
+
+    m["mode"] = need_string(bd, "mode", "build.mode");
+    if (m["mode"] == "") { m["mode"] = "standalone"; }
+    if (m["mode"] != "standalone" && m["mode"] != "native" && m["mode"] != "script") { die("Panda.toml: build.mode يجب أن يكون standalone أو native أو script"); }
+    m["include"] = need_list(bd, "include", "build.include");
+    if (!has(bd, "include")) { m["include"] = ["src", "assets"]; }
+
+    m["depends"] = need_list(dbs, "depends", "deb.depends");
+    m["recommends"] = need_list(dbs, "recommends", "deb.recommends");
+    m["suggests"] = need_list(dbs, "suggests", "deb.suggests");
+    m["priority"] = need_string(dbs, "priority", "deb.priority");
+    if (m["priority"] == "") { m["priority"] = "optional"; }
+    m["arch"] = need_string(dbs, "arch", "deb.arch");
+    m["extra_files"] = need_list(dbs, "files", "deb.files");   // "مصدر:وجهة" لملفات إضافية
+
+    let d = {};
+    d["enable"] = true;
+    if (has(dk, "enable")) { d["enable"] = dk["enable"] == true; }
+    d["name"] = need_string(dk, "name", "desktop.name");
+    if (d["name"] == "") { d["name"] = title_case(m["name"]); }
+    d["comment"] = need_string(dk, "comment", "desktop.comment");
+    if (d["comment"] == "") { d["comment"] = m["description"]; }
+    d["categories"] = need_string(dk, "categories", "desktop.categories");
+    if (d["categories"] == "") { d["categories"] = "Utility;"; }
+    d["terminal"] = m["kind"] == "terminal";
+    if (has(dk, "terminal")) { d["terminal"] = dk["terminal"] == true; }
+    d["icon"] = need_string(dk, "icon", "desktop.icon");
+    d["keywords"] = need_string(dk, "keywords", "desktop.keywords");
+    m["desktop"] = d;
+
+    // .PANDALIKE إلزامي: يحدد ما يُسمح به لهذا المشروع (deb / terminal)
+    let pl_path = join_path(m["root"], PANDALIKE);
+    if (!panda_is_file(pl_path)) {
+        die("ينقص الملف الإلزامي " + PANDALIKE + " في " + root + "  (شغّل: panda init   لإنشائه)");
+    }
+    let pl = pandalike_parse(panda_read(pl_path));
+    if (get_or(pl, "format", "") != "1") { die(PANDALIKE + ": format يجب أن يكون 1 (وجدت '" + get_or(pl, "format", "") + "')"); }
+    let tg = [];
+    let raw = split(get_or(pl, "targets", ""), ",");
+    for (let i = 0; i < len(raw); i = i + 1) {
+        let t = strip(raw[i]);
+        if (t == "") { continue; }
+        if (t != "deb" && t != "terminal") { die(PANDALIKE + ": هدف غير معروف '" + t + "' (المتاح: deb, terminal)"); }
+        if (!list_has(tg, t)) { push(tg, t); }
+    }
+    if (len(tg) == 0) { die(PANDALIKE + ": targets فارغ — اكتب deb و/أو terminal"); }
+    m["targets"] = tg;
+
+    if (!panda_is_file(join_path(m["root"], m["entry"]))) {
+        die("نقطة الدخول غير موجودة: " + m["entry"] + "  (package.entry)");
+    }
+    return m;
+}
+
+fun need_target(m, t) {
+    if (!list_has(m["targets"], t)) {
+        die("هذا المشروع لا يسمح بالهدف '" + t + "' (" + PANDALIKE + ": targets=" + join(m["targets"], ",") + ")");
+    }
+}
+
+// يبحث عن مجلد المشروع صعوداً من المجلد الحالي (أول مجلد فيه Panda.toml)
+fun find_project_root() {
+    let cur = panda_cwd();
+    while (true) {
+        if (panda_is_file(cur + "/Panda.toml")) { return cur; }
+        if (cur == "/" || cur == "") { break; }
+        cur = panda_dirname(cur);
+    }
+    die("لست داخل مشروع Panda (لا يوجد Panda.toml في هذا المجلد أو أعلى منه)");
+}
