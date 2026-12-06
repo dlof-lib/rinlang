@@ -1059,6 +1059,8 @@ class ProjectsActivity : RinBaseActivity() {
         ProjectType.ILLUST -> R.string.project_type_illust
         ProjectType.HTML -> R.string.project_type_html
         ProjectType.HTML_JS -> R.string.project_type_html_js
+        ProjectType.LINUX_APP -> R.string.project_type_linux_app
+        ProjectType.TERMINAL_APP -> R.string.project_type_terminal_app
     })
 
     /** تثبيت/إلغاء تثبيت مشروع: المثبّت يظهر أولاً بشارة دبوس على بطاقته. */
@@ -1323,6 +1325,8 @@ private class ProjectsAdapter(
         ProjectType.ILLUST -> context.getString(R.string.project_type_illust)
         ProjectType.HTML -> context.getString(R.string.project_type_html)
         ProjectType.HTML_JS -> context.getString(R.string.project_type_html_js)
+        ProjectType.LINUX_APP -> context.getString(R.string.project_type_linux_app)
+        ProjectType.TERMINAL_APP -> context.getString(R.string.project_type_terminal_app)
     }
 
     /** أيقونة + لون هوية شارة نوع المشروع، بنفس الأيقونات المستخدمة في حوار "مشروع جديد". */
@@ -1334,5 +1338,7 @@ private class ProjectsAdapter(
         ProjectType.ILLUST -> R.drawable.ic_illust_file to R.color.project_type_illust_color
         ProjectType.HTML -> R.drawable.ic_type_html to R.color.project_type_html_color
         ProjectType.HTML_JS -> R.drawable.ic_type_html to R.color.project_type_html_js_color
+        ProjectType.LINUX_APP -> R.drawable.ic_type_linux to R.color.project_type_linux_app_color
+        ProjectType.TERMINAL_APP -> R.drawable.ic_type_terminal_app to R.color.project_type_terminal_app_color
     }
 }
