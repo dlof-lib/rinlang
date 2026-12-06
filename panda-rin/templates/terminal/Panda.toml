@@ -1,0 +1,22 @@
+# Panda.toml — ملف مشروع Panda rin
+[package]
+name = "{{name}}"
+version = "0.1.0"
+description = "{{title}} — تطبيق طرفية مكتوب بلغة rin (يعمل في طرفية RinStudio وعلى لينكس)"
+authors = ["{{author}}"]
+license = "MIT"
+entry = "src/main.rin"
+kind = "terminal"          # terminal: يُفتح في الطرفية من قائمة التطبيقات | cli: أداة سطر أوامر فقط
+
+[build]
+mode = "standalone"        # standalone: يعمل في أي نظام | native: عبر rinc إلى C (يحتاج gcc)
+include = ["src", "assets"]  # ما يُثبَّت في /usr/share/{{name}}/
+
+[desktop]
+enable = true
+name = "{{title}}"
+categories = "Utility;"
+icon = "assets/icon.svg"
+
+[deb]
+depends = []
