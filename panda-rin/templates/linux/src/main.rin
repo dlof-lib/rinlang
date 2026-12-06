@@ -1,0 +1,6 @@
+// {{title}} — تطبيق لينكس. يُبنى حزمة .deb؛ RinStudio لا يشغّله (بناء فقط).
+print app_name() + " v" + app_version();
+let a = app_args();
+if (len(a) == 0) { print "لا وسائط. جرّب: " + app_name() + " مرحبا"; }
+else { for (let i = 0; i < len(a); i = i + 1) { print (i + 1) + ": " + a[i]; } }
+app_write("last-run.txt", "تم التشغيل\n");
