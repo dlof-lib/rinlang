@@ -1,0 +1,75 @@
+// =============================================================================
+//  Panda rin — 30_scaffold.rin
+//  panda new <name> [--template hello|cli|notes]   |   panda init
+// =============================================================================
+
+fun templates_dir() { return panda_home() + "/templates"; }
+
+fun list_templates() { return panda_list(templates_dir()); }
+
+fun default_author() {
+    let who = panda_getenv("DEBFULLNAME", "");
+    let mail = panda_getenv("DEBEMAIL", "");
+    if (who != "" && mail != "") { return who + " <" + mail + ">"; }
+    let u = panda_getenv("USER", "dev");
+    return u + " <" + u + "@localhost>";
+}
+
+// ينسخ قالباً إلى dest مع استبدال {{name}} {{title}} {{author}}؛ gitignore.tmpl ← .gitignore
+fun scaffold(tpl, dest, name) {
+    let src = templates_dir() + "/" + tpl;
+    if (!panda_is_dir(src)) {
+        die("قالب غير معروف '" + tpl + "' — المتاح: " + join(list_templates(), ", "));
+    }
+    let vars = {name: name, title: title_case(name), author: default_author()};
+    let files = panda_walk(src);
+    for (let i = 0; i < len(files); i = i + 1) {
+        let rel = files[i];
+        let out_rel = rel;
+        if (rel == "gitignore.tmpl") { out_rel = ".gitignore"; }
+        let target = dest + "/" + out_rel;
+        if (panda_exists(target)) { die("الملف موجود مسبقاً: " + target); }
+        if (ends_with(rel, ".svg")) {
+            panda_copy(src + "/" + rel, target);
+        } else {
+            panda_write(target, render_template(panda_read(src + "/" + rel), vars), "644");
+        }
+        step("Created", out_rel);
+    }
+}
+
+fun cmd_new(args) {
+    let name = "";
+    let tpl = "hello";
+    let i = 0;
+    while (i < len(args)) {
+        if (args[i] == "--template" || args[i] == "-t") {
+            if (i + 1 >= len(args)) { die("--template يحتاج اسم قالب"); }
+            tpl = args[i + 1];
+            i = i + 2;
+        } else if (starts_with(args[i], "-")) {
+            die("خيار غير معروف: " + args[i]);
+        } else { name = args[i]; i = i + 1; }
+    }
+    if (name == "") { die("الاستعمال: panda new <name> [--template " + join(list_templates(), "|") + "]"); }
+    if (!valid_pkg_name(name)) { die("اسم غير صالح '" + name + "' — أحرف صغيرة وأرقام و - + . فقط"); }
+    if (panda_exists(name)) { die("المجلد '" + name + "' موجود مسبقاً"); }
+    scaffold(tpl, name, name);
+    say("");
+    say("تم إنشاء مشروع '" + name + "' بقالب " + tpl + ". جرّب:");
+    say("    cd " + name + " && panda run");
+}
+
+fun cmd_init(args) {
+    if (panda_exists("Panda.toml")) {
+        // مشروع قديم (0.1/0.2) بلا .PANDALIKE: أنشئه فقط
+        if (panda_exists(PANDALIKE)) { die("هذا المجلد مشروع Panda بالفعل (Panda.toml و " + PANDALIKE + " موجودان)"); }
+        panda_write(PANDALIKE, pandalike_text(["deb", "terminal"]), "644");
+        step("Created", PANDALIKE + "  (targets=deb,terminal)");
+        return nil;
+    }
+    let name = panda_basename(panda_cwd());
+    name = lower(replace(replace(name, " ", "-"), "_", "-"));
+    if (!valid_pkg_name(name)) { die("اسم المجلد '" + name + "' لا يصلح اسم حزمة — استعمل panda new"); }
+    scaffold("hello", ".", name);
+}
