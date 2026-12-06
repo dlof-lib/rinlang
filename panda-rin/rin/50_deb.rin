@@ -1,0 +1,250 @@
+// =============================================================================
+//  Panda rin — 50_deb.rin
+//  تجميع حزم Debian. الكتابة الفعلية (ar/tar/gzip/md5sums) تتم في نواة C++ عبر panda_deb.
+// =============================================================================
+
+fun lib_to_package(so) {
+    let tbl = {
+        "libc.so.6": "libc6", "libm.so.6": "libc6", "libdl.so.2": "libc6", "libpthread.so.0": "libc6",
+        "librt.so.1": "libc6", "ld-linux-x86-64.so.2": "libc6", "ld-linux-aarch64.so.1": "libc6", "ld-linux-armhf.so.3": "libc6", "ld-linux.so.2": "libc6", "libutil.so.1": "libc6", "libresolv.so.2": "libc6",
+        "libstdc++.so.6": "libstdc++6", "libgcc_s.so.1": "libgcc-s1", "libz.so.1": "zlib1g"
+    };
+    if (has(tbl, so)) { return tbl[so]; }
+    return "";
+}
+
+// يفحص ELF الملفات التنفيذية ويستنتج Depends الدقيقة (libc6 (>= أعلى رمز glibc مستعمل)، ...)
+fun compute_depends(binaries) {
+    let pkgs = [];
+    let glibc = "";
+    for (let i = 0; i < len(binaries); i = i + 1) {
+        let info = panda_elf_info(binaries[i]);
+        if (!info["ok"]) { continue; }
+        for (let j = 0; j < len(info["needed"]); j = j + 1) {
+            let so = info["needed"][j];
+            let p = lib_to_package(so);
+            if (p == "") { warn("مكتبة غير معروفة التعيين إلى حزمة: " + so + " — أضفها يدوياً في [deb] depends"); }
+            else if (!list_has(pkgs, p)) { push(pkgs, p); }
+        }
+        if (info["glibc"] != "" && (glibc == "" || version_gt(info["glibc"], glibc))) { glibc = info["glibc"]; }
+    }
+    let out = [];
+    for (let i = 0; i < len(pkgs); i = i + 1) {
+        if (pkgs[i] == "libc6" && glibc != "") { push(out, "libc6 (>= " + glibc + ")"); }
+        else { push(out, pkgs[i]); }
+    }
+    return out;
+}
+
+// مقارنة إصدارين "2.38" > "2.34"
+fun version_gt(a, b) {
+    let x = split(a, ".");
+    let y = split(b, ".");
+    let n = len(x);
+    if (len(y) > n) { n = len(y); }
+    for (let i = 0; i < n; i = i + 1) {
+        let p = 0;
+        let q = 0;
+        if (i < len(x)) { p = toNumber(x[i]); }
+        if (i < len(y)) { q = toNumber(y[i]); }
+        if (p > q) { return true; }
+        if (p < q) { return false; }
+    }
+    return false;
+}
+
+fun merge_unique(a, b) {
+    let out = [];
+    for (let i = 0; i < len(a); i = i + 1) { if (!list_has(out, a[i])) { push(out, a[i]); } }
+    for (let i = 0; i < len(b); i = i + 1) { if (!list_has(out, b[i])) { push(out, b[i]); } }
+    return out;
+}
+
+// pkg: {name, version, arch, maintainer, description, long_description, homepage, section, priority,
+//       depends[], recommends[], suggests[]}
+// files: مصفوفة مداخل panda_deb   scripts: خريطة   binaries: ملفات ELF لاستنتاج الاعتماديات
+fun make_deb(pkg, files, scripts, binaries, out_dir) {
+    let ctl = {};
+    ctl["Package"] = pkg["name"];
+    ctl["Version"] = pkg["version"];
+    ctl["Architecture"] = pkg["arch"];
+    ctl["Maintainer"] = pkg["maintainer"];
+    let deps = merge_unique(compute_depends(binaries), pkg["depends"]);
+    if (len(deps) > 0) { ctl["Depends"] = join(deps, ", "); }
+    if (len(pkg["recommends"]) > 0) { ctl["Recommends"] = join(pkg["recommends"], ", "); }
+    if (len(pkg["suggests"]) > 0) { ctl["Suggests"] = join(pkg["suggests"], ", "); }
+    ctl["Section"] = pkg["section"];
+    ctl["Priority"] = pkg["priority"];
+    if (pkg["homepage"] != "") { ctl["Homepage"] = pkg["homepage"]; }
+    let desc = pkg["description"];
+    if (pkg["long_description"] != "") { desc = desc + "\n" + trim(pkg["long_description"]); }
+    ctl["Description"] = desc;
+
+    panda_mkdir(out_dir);
+    let out = out_dir + "/" + pkg["name"] + "_" + pkg["version"] + "_" + pkg["arch"] + ".deb";
+    let err = panda_deb(out, {control: ctl, files: files, scripts: scripts});
+    if (err != "") { die("فشل بناء deb: " + err); }
+    return out;
+}
+
+// ملفات الوثائق القياسية: copyright و changelog.Debian.gz
+fun doc_files(pkg) {
+    let d = "/usr/share/doc/" + pkg["name"];
+    let cr = "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n" +
+             "Upstream-Name: " + pkg["name"] + "\n\n" +
+             "Files: *\nCopyright: " + pkg["copyright_holder"] + "\nLicense: " + pkg["license"] + "\n";
+    let cl = pkg["name"] + " (" + pkg["version"] + ") unstable; urgency=low\n\n  * Built with Panda rin " + panda_version() +
+             ".\n\n -- " + pkg["maintainer"] + "  " + rfc2822(panda_now()) + "\n";
+    return [
+        {dest: d + "/copyright", content: cr, mode: "644"},
+        {dest: d + "/changelog.Debian", content: cl, mode: "644", gzip: true}
+    ];
+}
+
+fun desktop_entry(m) {
+    let d = m["desktop"];
+    let s = "[Desktop Entry]\nType=Application\nName=" + d["name"] + "\nComment=" + d["comment"] + "\nExec=" + m["name"] + "\n";
+    if (d["icon"] != "") { s = s + "Icon=" + m["name"] + "\n"; }
+    s = s + "Terminal=" + toString(d["terminal"]) + "\nCategories=" + d["categories"] + "\n";
+    if (d["keywords"] != "") { s = s + "Keywords=" + d["keywords"] + "\n"; }
+    return s;
+}
+
+// مجلد → مداخل ملفات تحت dest_base
+fun tree_entries(src_dir, dest_base) {
+    let out = [];
+    let fs = panda_walk(src_dir);
+    for (let i = 0; i < len(fs); i = i + 1) {
+        if (panda_basename(fs[i]) == ".DS_Store") { continue; }
+        push(out, {dest: dest_base + "/" + fs[i], src: src_dir + "/" + fs[i], mode: "644"});
+    }
+    return out;
+}
+
+fun desktop_scripts() {
+    let post = "#!/bin/sh\nset -e\nif [ \"$1\" = \"configure\" ]; then\n" +
+               "  command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q /usr/share/applications || true\n" +
+               "  command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true\n" +
+               "fi\nexit 0\n";
+    let rm = "#!/bin/sh\nset -e\n" +
+             "command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q /usr/share/applications || true\nexit 0\n";
+    return {postinst: post, postrm: rm};
+}
+
+// وضع script: حزمة deb مستقلة عن المعمارية (Architecture: all). لا ملف تنفيذي داخلها؛ /usr/bin/<name> سكربت
+// يشغّل `panda app-run /usr/share/<name>` (الحزمة تعتمد على panda-rin). هكذا تُبنى الحزمة على أي جهاز،
+// حتى بلا panda، وتعمل على أي معمارية (وهذا ما يفعله RinStudio).
+fun launcher_script(m) {
+    return "#!/bin/sh\nexec panda app-run /usr/share/" + m["name"] + " \"$@\"\n";
+}
+
+fun app_conf(m) {
+    return "name=" + m["name"] + "\nversion=" + m["version"] + "\nentry=" + m["entry"] + "\n";
+}
+
+// panda deb [--mode standalone|native|script] [--out DIR] [--strict]
+fun cmd_deb(args) {
+    let root = find_project_root();
+    let m = manifest_load(root);
+    need_target(m, "deb");
+    let mode = m["mode"];
+    let strict = false;
+    let dry = false;
+    let out_dir = root + "/target/deb";
+    for (let i = 0; i < len(args); i = i + 1) {
+        if (args[i] == "--mode" && i + 1 < len(args)) { mode = args[i + 1]; i = i + 1; }
+        else if (args[i] == "--out" && i + 1 < len(args)) { out_dir = panda_abspath(args[i + 1]); i = i + 1; }
+        else if (args[i] == "--strict") { strict = true; }
+        else if (args[i] == "--dry-run" || args[i] == "-n") { dry = true; }
+        else { die("خيار غير معروف: " + args[i]); }
+    }
+    if (mode != "standalone" && mode != "native" && mode != "script") { die("--mode يجب أن يكون standalone أو native أو script"); }
+    let arch = m["arch"];
+    if (arch == "") { arch = panda_arch(); }
+    if (mode == "script") { arch = "all"; }
+    if (arch != panda_arch() && arch != "all") {
+        die("deb.arch='" + arch + "' لا يطابق معمارية هذا الجهاز (" + panda_arch() + ") — بناء عابر للمعماريات غير مدعوم في 0.1");
+    }
+    step("Packaging", m["name"] + " v" + m["version"] + " → deb (" + arch + ")");
+    check_project(m);
+
+    let datadir = "/usr/share/" + m["name"];
+    let stage = root + "/target/deb-stage";
+    if (dry && mode != "script") { die("--dry-run يعمل مع --mode script فقط (لا بناء ثنائيات في المعاينة)"); }
+    panda_rm(stage);
+    let exe = stage + "/" + m["name"];
+    let files = [];
+    let binaries = [];
+    let include = m["include"];
+    if (mode == "script") {
+        push(files, {dest: "/usr/bin/" + m["name"], content: launcher_script(m), mode: "755"});
+        push(files, {dest: datadir + "/panda-app.conf", content: app_conf(m), mode: "644"});
+        // ملف الدخول يجب أن يكون ضمن ما يُثبَّت، وإلا لا يجد app-run شيئاً يشغّله
+        let covered = false;
+        for (let i = 0; i < len(include); i = i + 1) {
+            if (include[i] == m["entry"] || starts_with(m["entry"], include[i] + "/")) { covered = true; }
+        }
+        if (!covered) { include = concat(include, [m["entry"]]); }
+        step("Built", "وضع script (بلا ملف تنفيذي، Architecture: all)");
+    } else {
+        let used = build_executable(m, exe, datadir, mode, strict);
+        step("Built", "ملف تنفيذي [" + used + ", " + human_size(panda_file_size(exe)) + "]");
+        push(files, {dest: "/usr/bin/" + m["name"], src: exe, mode: "755"});
+        push(binaries, exe);
+    }
+    for (let i = 0; i < len(include); i = i + 1) {
+        let inc = include[i];
+        let p = join_path(root, inc);
+        if (panda_is_dir(p)) { files = concat(files, tree_entries(p, datadir + "/" + inc)); }
+        else if (panda_is_file(p)) { push(files, {dest: datadir + "/" + inc, src: p, mode: "644"}); }
+        else if (inc != "assets") { warn("build.include: '" + inc + "' غير موجود — تجاهلته"); }
+    }
+    push(files, {dest: datadir + "/" + PANDALIKE, src: root + "/" + PANDALIKE, mode: "644"});
+    for (let i = 0; i < len(m["extra_files"]); i = i + 1) {
+        let parts = split(m["extra_files"][i], ":");
+        if (len(parts) != 2 || !starts_with(parts[1], "/")) { die("deb.files: الصيغة 'مصدر:/وجهة/مطلقة' — وجدت '" + m["extra_files"][i] + "'"); }
+        let sp = join_path(root, parts[0]);
+        if (!panda_is_file(sp)) { die("deb.files: الملف غير موجود: " + parts[0]); }
+        let md = "644";
+        if (starts_with(parts[1], "/usr/bin/") || starts_with(parts[1], "/usr/sbin/")) { md = "755"; }
+        push(files, {dest: parts[1], src: sp, mode: md});
+    }
+
+    let scripts = {};
+    if (m["desktop"]["enable"]) {
+        push(files, {dest: "/usr/share/applications/" + m["name"] + ".desktop", content: desktop_entry(m), mode: "644"});
+        let icon = m["desktop"]["icon"];
+        if (icon != "") {
+            let ip = join_path(root, icon);
+            if (!panda_is_file(ip)) { die("desktop.icon غير موجود: " + icon); }
+            if (ends_with(icon, ".svg")) { push(files, {dest: "/usr/share/icons/hicolor/scalable/apps/" + m["name"] + ".svg", src: ip, mode: "644"}); }
+            else if (ends_with(icon, ".png")) { push(files, {dest: "/usr/share/pixmaps/" + m["name"] + ".png", src: ip, mode: "644"}); }
+            else { die("desktop.icon يجب أن يكون .svg أو .png"); }
+        }
+        scripts = desktop_scripts();
+    }
+    let holder = m["maintainer"];
+    if (len(m["authors"]) > 0) { holder = join(m["authors"], ", "); }
+    let pkg = {
+        name: m["name"], version: m["version"], arch: arch, maintainer: m["maintainer"],
+        description: m["description"], long_description: m["long_description"], homepage: m["homepage"],
+        section: m["section"], priority: m["priority"], depends: m["depends"], recommends: m["recommends"],
+        suggests: m["suggests"], license: m["license"], copyright_holder: holder
+    };
+    if (mode == "script") { pkg["depends"] = merge_unique(["panda-rin (>= " + panda_version() + ")"], m["depends"]); }
+    files = concat(files, doc_files(pkg));
+    if (panda_is_file(root + "/README.md")) {
+        push(files, {dest: "/usr/share/doc/" + m["name"] + "/README.md", src: root + "/README.md", mode: "644"});
+    }
+    if (dry) {
+        say("ملفات الحزمة (" + toString(len(files)) + ") — لم يُكتب شيء:");
+        for (let i = 0; i < len(files); i = i + 1) { say("  " + files[i]["dest"]); }
+        say("Depends: " + join(merge_unique(compute_depends(binaries), pkg["depends"]), ", "));
+        return nil;
+    }
+    let deb = make_deb(pkg, files, scripts, binaries, out_dir);
+    panda_rm(stage);
+    step("Finished", deb + "  [" + human_size(panda_file_size(deb)) + "]");
+    say("");
+    say("ثبّتها بـ:  sudo apt install " + deb);
+}
