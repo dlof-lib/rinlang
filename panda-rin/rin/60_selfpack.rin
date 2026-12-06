@@ -1,0 +1,79 @@
+// =============================================================================
+//  Panda rin — 60_selfpack.rin
+//  panda selfpack [--out DIR]  — يحزّم Panda rin نفسه كـ panda-rin_<ver>_<arch>.deb
+//  (يُشغَّل من نسخة المصدر بعد make؛ تستعمله make deb)
+// =============================================================================
+
+fun man_page() {
+    return ".TH PANDA 1 \"\" \"Panda rin " + panda_version() + "\" \"User Commands\"\n" +
+".SH NAME\npanda \\- build Linux applications written in the rin language and package them as .deb\n" +
+".SH SYNOPSIS\n.B panda\n.I command\n[options]\n" +
+".SH COMMANDS\n" +
+".TP\n.B new NAME [--template hello|cli|notes]\nCreate a new project.\n" +
+".TP\n.B init\nCreate Panda.toml in the current directory.\n" +
+".TP\n.B check\nSyntax-check every .rin file of the project.\n" +
+".TP\n.B build [--mode standalone|native] [--strict]\nBuild target/NAME.\n" +
+".TP\n.B templates\nList project templates.\n" +
+".TP\n.B app-run DATADIR [ARGS...]\nInternal: run an installed script-mode app (used by /usr/bin launchers).\n" +
+".TP\n.B run [ARGS...]\nBuild and run.\n" +
+".TP\n.B deb [--mode M] [--out DIR] [--strict]\nBuild a .deb package (target/deb/). Mode script builds an architecture-independent package that depends on panda-rin; --dry-run lists its files.\n" +
+".TP\n.B clean\nRemove target/.\n" +
+".TP\n.B info\nShow the parsed manifest.\n" +
+".TP\n.B doctor\nCheck the environment.\n" +
+".SH FILES\n.TP\n.I Panda.toml\nProject manifest.\n" +
+".SH SEE ALSO\n/usr/share/doc/panda-rin/README.md\n";
+}
+
+fun cmd_selfpack(args) {
+    let out_dir = panda_cwd() + "/dist";
+    for (let i = 0; i < len(args); i = i + 1) {
+        if (args[i] == "--out" && i + 1 < len(args)) { out_dir = panda_abspath(args[i + 1]); i = i + 1; }
+        else { die("خيار غير معروف: " + args[i]); }
+    }
+    let home = panda_home();
+    let rt = panda_runtime();
+    if (!panda_is_file(home + "/rin/main.rin")) {
+        warn("هذا ليس مجلد المصدر (لا rin/main.rin) — سأحزّم الملفات المثبتة كما هي");
+    }
+    step("Packaging", "panda-rin v" + panda_version());
+    let files = [{dest: "/usr/bin/panda", src: rt, mode: "755"}];
+    let rin_files = panda_list(home + "/rin");
+    for (let i = 0; i < len(rin_files); i = i + 1) {
+        if (ends_with(rin_files[i], ".rin")) {
+            push(files, {dest: "/usr/share/panda-rin/rin/" + rin_files[i], src: home + "/rin/" + rin_files[i], mode: "644"});
+        }
+    }
+    files = concat(files, tree_entries(home + "/templates", "/usr/share/panda-rin/templates"));
+    files = concat(files, tree_entries(shim_dir(), "/usr/share/panda-rin/runtime"));
+    push(files, {dest: "/usr/share/panda-rin/VERSION", content: panda_version() + "\n", mode: "644"});
+    let bins = [rt];
+    let rinc = panda_dirname(rt) + "/rinc";
+    if (panda_is_file(rinc)) {
+        push(files, {dest: "/usr/lib/panda-rin/rinc", src: rinc, mode: "755"});
+        push(bins, rinc);
+    } else { warn("لا يوجد rinc بجانب panda — وضع native لن يكون متاحاً في الحزمة (شغّل make)"); }
+    push(files, {dest: "/usr/share/man/man1/panda.1", content: man_page(), mode: "644", gzip: true});
+    let docs = ["README.md", "README.ar.md", "CHANGELOG.md", "LICENSE.rinlang"];
+    for (let i = 0; i < len(docs); i = i + 1) {
+        let p = home + "/" + docs[i];
+        if (!panda_is_file(p)) { p = home + "/engine/" + docs[i]; }
+        if (panda_is_file(p)) { push(files, {dest: "/usr/share/doc/panda-rin/" + docs[i], src: p, mode: "644"}); }
+    }
+    let who = panda_getenv("DEBFULLNAME", "");
+    let mail = panda_getenv("DEBEMAIL", "");
+    let maint = "Panda rin maintainers <panda-rin@localhost>";
+    if (who != "" && mail != "") { maint = who + " <" + mail + ">"; }
+    let pkg = {
+        name: "panda-rin", version: panda_version(), arch: panda_arch(), maintainer: maint,
+        description: "build tool that turns rin programs into Linux apps and .deb packages",
+        long_description: "Panda rin builds Linux applications written in the rin language.\n" +
+            "It checks the sources, produces a self-contained executable (or a native one through rinc),\n" +
+            "and packages it as a Debian .deb with a desktop entry, icon, docs and correct dependencies.\n" +
+            "The tool itself is written in rin (command logic) and C++ (embedded rin engine, ar/tar/gzip deb writer).",
+        homepage: "", section: "devel", priority: "optional", depends: [], recommends: ["gcc | c-compiler"], suggests: [],
+        license: "MIT", copyright_holder: "Panda rin contributors; rin language engine by its authors"
+    };
+    files = concat(files, doc_files(pkg));
+    let deb = make_deb(pkg, files, {}, bins, out_dir);
+    step("Finished", deb + "  [" + human_size(panda_file_size(deb)) + "]");
+}
