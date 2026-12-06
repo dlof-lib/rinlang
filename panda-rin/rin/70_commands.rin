@@ -1,0 +1,67 @@
+// =============================================================================
+//  Panda rin — 70_commands.rin : info / doctor / help / version
+// =============================================================================
+
+fun cmd_info(args) {
+    let m = manifest_load(find_project_root());
+    say("name        : " + m["name"]);
+    say("version     : " + m["version"]);
+    say("description : " + m["description"]);
+    say("maintainer  : " + m["maintainer"]);
+    say("license     : " + m["license"]);
+    say("entry       : " + m["entry"]);
+    say("kind / mode : " + m["kind"] + " / " + m["mode"]);
+    say("include     : " + join(m["include"], ", "));
+    say("desktop     : " + toString(m["desktop"]["enable"]));
+    say("targets     : " + join(m["targets"], ", ") + "   (" + PANDALIKE + ")");
+    say("arch        : " + panda_arch());
+}
+
+fun cmd_templates(args) {
+    let t = list_templates();
+    for (let i = 0; i < len(t); i = i + 1) { say(t[i]); }
+}
+
+fun cmd_doctor(args) {
+    say("Panda rin " + panda_version() + "  (" + panda_arch() + ")");
+    say("home        : " + panda_home());
+    say("runtime     : " + panda_runtime() + "  [" + human_size(panda_file_size(panda_runtime())) + "]");
+    let rinc = find_rinc();
+    if (rinc != "") { say(paint("32", "ok") + "   rinc  : " + rinc); }
+    else { say(paint("33", "--") + "   rinc  : غير موجود (وضع native غير متاح)"); }
+    let cc = panda_which("gcc");
+    if (cc == nil) { cc = panda_which("cc"); }
+    if (cc != nil) { say(paint("32", "ok") + "   cc    : " + cc); }
+    else { say(paint("33", "--") + "   cc    : غير موجود (native يحتاجه؛ standalone لا)"); }
+    let dp = panda_which("dpkg-deb");
+    if (dp != nil) { say(paint("32", "ok") + "   dpkg-deb : " + dp + "  (اختياري — Panda يكتب deb بنفسه)"); }
+    else { say(paint("33", "--") + "   dpkg-deb : غير موجود (لا مشكلة)"); }
+    say(paint("32", "ok") + "   app-run : مدعوم (حزم --mode script تعتمد على panda-rin >= " + panda_version() + ")");
+    let ri = find_rin_interpreter();
+    if (ri != "") { say(paint("32", "ok") + "   rin    : " + ri + "  (panda term)"); }
+    else { say(paint("33", "--") + "   rin    : غير موجود (panda term يحتاجه)"); }
+    let ll = panda_which("lintian");
+    if (ll != nil) { say(paint("32", "ok") + "   lintian  : " + ll); }
+}
+
+fun cmd_help(args) {
+    say("Panda rin " + panda_version() + " — أداة بناء تطبيقات لينكس بلغة rin، وتحزيمها deb");
+    say("");
+    say("الاستعمال:  panda <أمر> [خيارات]");
+    say("");
+    say("  new <name> [--template hello|cli|notes|terminal|linux]   مشروع جديد");
+    say("  init                                      حوّل المجلد الحالي إلى مشروع (أو أنشئ .PANDALIKE الناقص)");
+    say("  check                                     افحص صياغة كل ملفات rin");
+    say("  build [--mode standalone|native]          ابنِ target/<name>");
+    say("  run [وسائط...]                            ابنِ وشغّل");
+    say("  deb [--out DIR] [--mode M] [--strict]     أنشئ حزمة .deb  (M = standalone|native|script)");
+    say("                                            --dry-run: اعرض ملفات حزمة script بلا كتابة");
+    say("  term [وسائط...]                           شغّل كما تفعل طرفية RinStudio (هدف terminal)");
+    say("  app-run <datadir> [وسائط]                 (داخلي) شغّل تطبيقاً مثبّتاً بوضع script");
+    say("  templates                                 اعرض القوالب المتاحة");
+    say("  clean                                     احذف target/");
+    say("  info                                      اعرض المانيفست");
+    say("  doctor                                    افحص البيئة");
+    say("  selfpack [--out DIR]                      (للمطورين) حزّم Panda نفسه");
+    say("  version | help");
+}
