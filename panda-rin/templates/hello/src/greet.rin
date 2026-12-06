@@ -1,0 +1,3 @@
+export fun greeting(who) {
+    return "مرحباً يا " + who + " من {{title}}!";
+}
