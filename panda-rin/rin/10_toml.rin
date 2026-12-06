@@ -1,0 +1,164 @@
+// =============================================================================
+//  Panda rin — 10_toml.rin
+//  محلّل TOML مصغَّر مكتوب بـ rin: أقسام [a.b]، نصوص "..." و '...' و """...""",
+//  أرقام، true/false، ومصفوفات (متعددة الأسطر). يُرجع خريطة: { "section": { key: value } }
+//  المفاتيح العلوية (قبل أي قسم) تحت القسم "".
+// =============================================================================
+
+// يقطع تعليق # الواقع خارج النصوص
+fun toml_strip_comment(line) {
+    let quote = "";
+    for (let i = 0; i < len(line); i = i + 1) {
+        let c = line[i];
+        if (quote != "") {
+            if (c == "\\" && quote == "\"") { i = i + 1; }
+            else if (c == quote) { quote = ""; }
+        } else {
+            if (c == "\"" || c == "'") { quote = c; }
+            else if (c == "#") { return substr(line, 0, i); }
+        }
+    }
+    return line;
+}
+
+// يفك الهروب داخل نص بين علامتي اقتباس مزدوجتين
+fun toml_unescape(body) {
+    let out = "";
+    for (let i = 0; i < len(body); i = i + 1) {
+        let c = body[i];
+        if (c == "\\" && i + 1 < len(body)) {
+            i = i + 1;
+            let n = body[i];
+            if (n == "n") { out = out + "\n"; }
+            else if (n == "t") { out = out + "\t"; }
+            else if (n == "\"") { out = out + "\""; }
+            else if (n == "\\") { out = out + "\\"; }
+            else { out = out + n; }
+        } else { out = out + c; }
+    }
+    return out;
+}
+
+// يقسّم محتوى مصفوفة عند الفواصل خارج النصوص
+fun toml_split_items(inner) {
+    let items = [];
+    let cur = "";
+    let quote = "";
+    for (let i = 0; i < len(inner); i = i + 1) {
+        let c = inner[i];
+        if (quote != "") {
+            cur = cur + c;
+            if (c == "\\" && quote == "\"" && i + 1 < len(inner)) { i = i + 1; cur = cur + inner[i]; }
+            else if (c == quote) { quote = ""; }
+        } else {
+            if (c == "\"" || c == "'") { quote = c; cur = cur + c; }
+            else if (c == ",") { push(items, cur); cur = ""; }
+            else { cur = cur + c; }
+        }
+    }
+    if (strip(cur) != "") { push(items, cur); }
+    return items;
+}
+
+fun toml_is_number(s) {
+    if (len(s) == 0) { return false; }
+    let dots = 0;
+    for (let i = 0; i < len(s); i = i + 1) {
+        let c = s[i];
+        if (c == "-" && i == 0 && len(s) > 1) { continue; }
+        if (c == "." ) { dots = dots + 1; if (dots > 1) { return false; } continue; }
+        if (!is_digit(c)) { return false; }
+    }
+    return true;
+}
+
+// قيمة TOML واحدة (نص خام بعد "=")
+fun toml_value(raw, where) {
+    let v = strip(raw);
+    if (v == "") { die(where + ": قيمة فارغة"); }
+    if (starts_with(v, "\"") && ends_with(v, "\"") && len(v) >= 2) { return toml_unescape(substr(v, 1, len(v) - 2)); }
+    if (starts_with(v, "'") && ends_with(v, "'") && len(v) >= 2) { return substr(v, 1, len(v) - 2); }
+    if (v == "true") { return true; }
+    if (v == "false") { return false; }
+    if (starts_with(v, "[") && ends_with(v, "]")) {
+        let out = [];
+        let parts = toml_split_items(substr(v, 1, len(v) - 2));
+        for (let i = 0; i < len(parts); i = i + 1) { push(out, toml_value(parts[i], where)); }
+        return out;
+    }
+    if (toml_is_number(v)) { return toNumber(v); }
+    die(where + ": قيمة غير مفهومة: " + v);
+}
+
+// عدد الأقواس [ ] المفتوحة غير المغلقة خارج النصوص (لمصفوفات متعددة الأسطر)
+fun toml_bracket_depth(s) {
+    let depth = 0;
+    let quote = "";
+    for (let i = 0; i < len(s); i = i + 1) {
+        let c = s[i];
+        if (quote != "") {
+            if (c == "\\" && quote == "\"") { i = i + 1; }
+            else if (c == quote) { quote = ""; }
+        } else {
+            if (c == "\"" || c == "'") { quote = c; }
+            else if (c == "[") { depth = depth + 1; }
+            else if (c == "]") { depth = depth - 1; }
+        }
+    }
+    return depth;
+}
+
+fun toml_parse(src_text, fname) {
+    let doc = {};
+    doc[""] = {};
+    let cur = "";
+    let lines = split(replace(src_text, "\r", ""), "\n");
+    let i = 0;
+    while (i < len(lines)) {
+        let where = fname + ":" + toString(i + 1);
+        let line = strip(toml_strip_comment(lines[i]));
+        i = i + 1;
+        if (line == "") { continue; }
+        if (starts_with(line, "[") && ends_with(line, "]") && !contains(line, "=")) {
+            cur = strip(substr(line, 1, len(line) - 2));
+            if (cur == "") { die(where + ": اسم قسم فارغ"); }
+            if (!has(doc, cur)) { doc[cur] = {}; }
+            continue;
+        }
+        let eq = indexOf(line, "=");
+        if (eq < 1) { die(where + ": توقعت key = value"); }
+        let key = strip(substr(line, 0, eq));
+        let rest = strip(substr(line, eq + 1, len(line) - eq - 1));
+        // نص متعدد الأسطر """..."""
+        if (starts_with(rest, "\"\"\"")) {
+            let body = substr(rest, 3, len(rest) - 3);
+            if (ends_with(body, "\"\"\"") && len(body) >= 3) {
+                doc[cur][key] = substr(body, 0, len(body) - 3);
+                continue;
+            }
+            let acc = body;
+            let closed = false;
+            while (i < len(lines) && !closed) {
+                let ln = replace(lines[i], "\r", "");
+                i = i + 1;
+                if (contains(ln, "\"\"\"")) {
+                    let at = indexOf(ln, "\"\"\"");
+                    acc = acc + "\n" + substr(ln, 0, at);
+                    closed = true;
+                } else { acc = acc + "\n" + ln; }
+            }
+            if (!closed) { die(where + ": نص \"\"\" غير مغلق"); }
+            if (starts_with(acc, "\n")) { acc = substr(acc, 1, len(acc) - 1); }
+            doc[cur][key] = acc;
+            continue;
+        }
+        // مصفوفة متعددة الأسطر
+        while (starts_with(rest, "[") && toml_bracket_depth(rest) > 0) {
+            if (i >= len(lines)) { die(where + ": مصفوفة غير مغلقة"); }
+            rest = rest + " " + strip(toml_strip_comment(lines[i]));
+            i = i + 1;
+        }
+        doc[cur][key] = toml_value(rest, where);
+    }
+    return doc;
+}
