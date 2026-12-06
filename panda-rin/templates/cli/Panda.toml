@@ -1,0 +1,15 @@
+[package]
+name = "{{name}}"
+version = "0.1.0"
+description = "{{title}} — أداة سطر أوامر بلغة rin"
+authors = ["{{author}}"]
+license = "MIT"
+entry = "src/main.rin"
+kind = "cli"
+
+[build]
+mode = "standalone"
+include = ["src", "assets"]
+
+[desktop]
+enable = false
