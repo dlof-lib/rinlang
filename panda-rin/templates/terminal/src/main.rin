@@ -1,0 +1,29 @@
+// {{title}} — تطبيق طرفية: عدّاد يُحفظ بين التشغيلات. يعمل كما هو في طرفية RinStudio وعلى لينكس.
+// الوسائط:  app_args()   الحفظ: app_write/app_read   (نفس الواجهة في الموضعين)
+let FILE = "counter.txt";
+
+fun load() {
+    if (!app_exists(FILE)) { return 0; }
+    let n = toNumber(trim(app_read(FILE)));
+    if (n == nil) { return 0; }
+    return n;
+}
+
+let count = load();
+let args = app_args();
+if (len(args) > 0 && args[0] == "reset") { count = 0; app_write(FILE, "0\n"); print "تم التصفير"; }
+else if (len(args) > 0 && args[0] == "show") { print app_name() + ": " + count; }
+else {
+    let running = true;
+    while (running) {
+        print "";
+        print "== {{title}} v" + app_version() + " ==  العدّاد: " + count;
+        print "[+] زيادة   [-] إنقاص   [r] تصفير   [q] خروج";
+        let c = trim(input("> "));
+        if (c == "+") { count = count + 1; }
+        else if (c == "-") { count = count - 1; }
+        else if (c == "r") { count = 0; }
+        else if (c == "q") { running = false; }
+        app_write(FILE, count + "\n");
+    }
+}
