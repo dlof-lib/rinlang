@@ -1,0 +1,5 @@
+# .PANDALIKE — علامة مشروع Panda (إلزامية؛ يقرؤها Panda وRinStudio). لا تحذفها.
+# format  : إصدار الصيغة
+# targets : deb = يُصدَّر حزمة .deb لينكس | terminal = يعمل داخل طرفية RinStudio
+format=1
+targets=terminal,deb
