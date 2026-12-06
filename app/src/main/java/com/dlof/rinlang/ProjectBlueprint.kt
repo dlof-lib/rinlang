@@ -41,7 +41,7 @@ data class ProjectBlueprint(
         val manifest: Boolean = true
     )
 
-    val isWeb: Boolean get() = typeId == "html" || typeId == "html_js"
+    val isWeb: Boolean get() = typeId == "html" || typeId == "html_js" || typeId == "linux_app" || typeId == "terminal_app"   // لا src/utils.rin ولا import في main.rin
     private val en: Boolean get() = lang == "en"
 
     /** هل يتضمن المشروع وحدة src/utils.rin؟ (غير مجدية لمشاريع الويب). */
