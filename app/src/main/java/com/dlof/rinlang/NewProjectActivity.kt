@@ -57,6 +57,10 @@ class NewProjectActivity : RinBaseActivity() {
         TypeMeta(ProjectType.UI, R.string.project_type_ui, R.string.project_type_ui_desc, R.drawable.ic_type_ui, R.color.project_type_ui_color),
         TypeMeta(ProjectType.ILLUST, R.string.project_type_illust, R.string.project_type_illust_desc, R.drawable.ic_illust_file, R.color.project_type_illust_color)
     )
+    private val pandaTypes = listOf(
+        TypeMeta(ProjectType.LINUX_APP, R.string.project_type_linux_app, R.string.project_type_linux_app_desc, R.drawable.ic_type_linux, R.color.project_type_linux_app_color),
+        TypeMeta(ProjectType.TERMINAL_APP, R.string.project_type_terminal_app, R.string.project_type_terminal_app_desc, R.drawable.ic_type_terminal_app, R.color.project_type_terminal_app_color)
+    )
     private val webTypes = listOf(
         TypeMeta(ProjectType.HTML, R.string.project_type_html, R.string.project_type_html_desc, R.drawable.ic_type_html, R.color.project_type_html_color),
         TypeMeta(ProjectType.HTML_JS, R.string.project_type_html_js, R.string.project_type_html_js_desc, R.drawable.ic_type_html, R.color.project_type_html_js_color)
@@ -65,6 +69,11 @@ class NewProjectActivity : RinBaseActivity() {
     // ---- الحالة ----
     private var stepIndex = 0
     private var type = ProjectType.FREE
+
+    /** أنواع بلا مكتبات ولا indsin ولا src/tests: الويب (HTML) وPanda (تطبيق لينكس / تطبيق طرفية). */
+    private val noLibsType: Boolean
+        get() = type == ProjectType.HTML || type == ProjectType.HTML_JS ||
+            type == ProjectType.LINUX_APP || type == ProjectType.TERMINAL_APP
     private var name = ""
     private var description = ""
     private var author = ""
@@ -119,7 +128,7 @@ class NewProjectActivity : RinBaseActivity() {
     private lateinit var btnNext: TextView
 
     private val steps: List<Step>
-        get() = if (type == ProjectType.HTML || type == ProjectType.HTML_JS)
+        get() = if (noLibsType)
             listOf(Step.TEMPLATE, Step.DETAILS, Step.REVIEW)
         else listOf(Step.TEMPLATE, Step.DETAILS, Step.LIBS, Step.REVIEW)
 
@@ -305,6 +314,8 @@ class NewProjectActivity : RinBaseActivity() {
         for (m in rinTypes) addTypeCard(m)
         addHeading(getString(R.string.create_section_web))
         for (m in webTypes) addTypeCard(m)
+        addHeading(getString(R.string.create_section_linux))
+        for (m in pandaTypes) addTypeCard(m)
     }
 
     private fun addTypeCard(m: TypeMeta) {
@@ -373,7 +384,7 @@ class NewProjectActivity : RinBaseActivity() {
             }
             else -> {}
         }
-        if (type != ProjectType.HTML && type != ProjectType.HTML_JS) {
+        if (!noLibsType) {
             addHeading(getString(R.string.indsin_template_label))
             page.addView(chipRow(listOf(
                 getString(R.string.indsin_template_calculator) to "calculator",
@@ -485,7 +496,7 @@ class NewProjectActivity : RinBaseActivity() {
     // ------------------------------------------------------------------ 4) المراجعة
 
     private fun libraryImportPaths(): List<String> {
-        if (type == ProjectType.HTML || type == ProjectType.HTML_JS) return emptyList()
+        if (noLibsType) return emptyList()
         return BuiltinLibraries.all.filter { it.displayName in selectedLibs }.map { it.importPath }
     }
 
@@ -496,11 +507,11 @@ class NewProjectActivity : RinBaseActivity() {
     )
 
     private fun renderReview() {
-        val meta = (rinTypes + webTypes).first { it.type == type }
+        val meta = (rinTypes + webTypes + pandaTypes).first { it.type == type }
         val summary = TextView(this).apply {
             textSize = 15f; setTextColor(cText)
             text = "${name.trim()}  ·  v${version.trim().ifEmpty { "0.1.0" }}\n${getString(meta.title)}" +
-                (if (type != ProjectType.HTML && type != ProjectType.HTML_JS) "\n" + getString(R.string.wiz_libs_selected_fmt, selectedLibs.size) else "")
+                (if (!noLibsType) "\n" + getString(R.string.wiz_libs_selected_fmt, selectedLibs.size) else "")
             setPadding(dp(14), dp(12), dp(14), dp(12)); background = roundBg(Color.TRANSPARENT, cLine, 12)
         }
         page.addView(summary)
@@ -518,7 +529,7 @@ class NewProjectActivity : RinBaseActivity() {
                 setOnCheckedChangeListener { _, v -> set(v); refreshTree() }
             })
         }
-        val web = type == ProjectType.HTML || type == ProjectType.HTML_JS
+        val web = noLibsType
         toggle(getString(R.string.wiz_layout_readme), layout.readme) { layout = layout.copy(readme = it) }
         toggle(getString(R.string.wiz_layout_gitignore), layout.gitignore) { layout = layout.copy(gitignore = it) }
         if (!web) {
