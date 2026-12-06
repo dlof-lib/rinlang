@@ -1,0 +1,9 @@
+// {{title}} — أول تطبيق Panda rin
+import { greeting } from "src/greet.rin";
+
+print greeting("العالم");
+print "الإصدار: " + app_version();
+let a = app_args();
+if (len(a) > 0) {
+    print "وسائط: " + join(a, ", ");
+}
