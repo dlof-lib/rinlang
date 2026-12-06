@@ -113,6 +113,12 @@
             android:exported="false"
             android:theme="@style/Theme.RinLang.Pipeline" />
 
+        <!-- شاشة "Export Linux app (.deb)": تبني حزمة deb من مشروع Panda (بناء فقط) — انظر PandaProject -->
+        <activity
+            android:name=".LinuxExportActivity"
+            android:exported="false"
+            android:theme="@style/Theme.RinLang.Pipeline" />
+
         <!-- شاشة "تطبيقات Rin": سجل كل عمليات تصدير APK الناجحة (انظر RinAppsRegistry) -->
         <activity
             android:name=".RinAppsActivity"
