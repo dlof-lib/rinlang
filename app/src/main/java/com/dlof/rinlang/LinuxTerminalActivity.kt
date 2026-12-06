@@ -140,6 +140,14 @@ class LinuxTerminalActivity : RinBaseActivity() {
         refreshPrompt()
         if (LinuxTerminalPrefs.banner(this)) banner()
         startupFile()
+        // زر Run في مشروع «تطبيق طرفية»: ينفّذ `panda run "<name>"` بعد انتهاء rinrc
+        intent.getStringExtra(EXTRA_INITIAL_LINE)?.let { first ->
+            fun tryRun(n: Int) {
+                if (isFinishing) return
+                if (RinNativeTerminal.isBusy() && n < 40) ui.postDelayed({ tryRun(n + 1) }, 150) else runLine(first)
+            }
+            ui.postDelayed({ tryRun(0) }, 400)
+        }
         field.requestFocus()
         ui.postDelayed({ showKeyboard() }, 250)
     }
@@ -509,6 +517,9 @@ class LinuxTerminalActivity : RinBaseActivity() {
                 "exit", "logout", ":exit", ":quit", "quit" -> { finish(); return }
             }
             trackCd(t)
+            // Panda rin: panda list | panda run <name> [args] — تطبيقات الطرفية
+            val pandaPlan = PandaTerminalApps.plan(this, t, cwd)
+            if (pandaPlan != null) { runPandaPlan(pandaPlan); return }
         }
         val toSend = if (continuing) line else translate(line)
 
@@ -525,6 +536,33 @@ class LinuxTerminalActivity : RinBaseActivity() {
             refreshPrompt()
         }
         if (!ok) append("\u001b[31m" + getString(R.string.terminal_native_busy) + "\u001b[0m\n")
+    }
+
+    /** ينفّذ خطة [PandaTerminalApps]: رسالة تُعرَض، أو أسطر تُرسَل للجلسة بالتتابع (cd ← تمهيد ← تشغيل ← عودة). */
+    private fun runPandaPlan(plan: PandaTerminalApps.Plan) {
+        when (plan) {
+            is PandaTerminalApps.Plan.Message -> {
+                append((if (plan.error) "\u001b[31m" else "") + plan.text + (if (plan.error) "\u001b[0m" else "") + "\n")
+                refreshPrompt()
+            }
+            is PandaTerminalApps.Plan.Lines -> {
+                if (!RinNativeTerminal.isAvailable()) {
+                    append("\u001b[31m" + getString(R.string.terminal_native_unavailable) + "\u001b[0m\n")
+                    return
+                }
+                RinNativeTerminal.columns = measureColumns()
+                fun step(i: Int) {
+                    if (i >= plan.lines.size || isFinishing) { flush(); refreshPrompt(); return }
+                    val ok = RinNativeTerminal.submitWithStatus(plan.lines[i]) { status ->
+                        flush()
+                        if (status == 3) { finish(); return@submitWithStatus }
+                        step(i + 1)
+                    }
+                    if (!ok) ui.postDelayed({ step(i) }, 150)
+                }
+                step(0)
+            }
+        }
     }
 
     /** أسماء أوامر لينكس الشائعة ← أوامر الجلسة (`:` أو `$`) كي تعمل كما يتوقع من يعرف bash. */
@@ -687,6 +725,9 @@ class LinuxTerminalActivity : RinBaseActivity() {
 
     companion object {
         private const val MAX_CHARS = 200_000
+
+        /** سطر يُنفَّذ تلقائياً عند فتح الشاشة (زر Run لمشروع «تطبيق طرفية»). */
+        const val EXTRA_INITIAL_LINE = "extra_initial_line"
 
         fun open(context: Context) {
             context.startActivity(Intent(context, LinuxTerminalActivity::class.java))
