@@ -1,0 +1,37 @@
+// {{title}} — ملاحظات تُحفظ في ~/.local/share/{{name}}/notes.txt عبر app_write/app_read
+let FILE = "notes.txt";
+
+fun load() {
+    if (!app_exists(FILE)) { return []; }
+    let raw = app_read(FILE);
+    let out = [];
+    let lines = split(raw, "\n");
+    for (let i = 0; i < len(lines); i = i + 1) {
+        if (trim(lines[i]) != "") { push(out, lines[i]); }
+    }
+    return out;
+}
+
+fun persist(items) { app_write(FILE, join(items, "\n") + "\n"); }
+
+let items = load();
+let running = true;
+while (running) {
+    print "";
+    print "== {{title}} (" + len(items) + " ملاحظة) ==";
+    for (let i = 0; i < len(items); i = i + 1) { print (i + 1) + ". " + items[i]; }
+    print "[a] إضافة   [d] حذف   [q] خروج";
+    let c = trim(input("> "));
+    if (c == "a") {
+        let t = trim(input("نص الملاحظة: "));
+        if (t != "") { push(items, t); persist(items); }
+    } else if (c == "d") {
+        let n = toNumber(trim(input("رقم الملاحظة: ")));
+        if (n >= 1 && n <= len(items)) {
+            let keep = [];
+            for (let i = 0; i < len(items); i = i + 1) { if (i != n - 1) { push(keep, items[i]); } }
+            items = keep;
+            persist(items);
+        }
+    } else if (c == "q") { running = false; }
+}
