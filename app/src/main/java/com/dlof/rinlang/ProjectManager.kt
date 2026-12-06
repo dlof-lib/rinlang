@@ -319,6 +319,10 @@ object ProjectManager {
             "// مشروع: $name\n" +
                 "// نوع المشروع: Illust (لغة رسم/SVG مبنية فوق Rin)\n" +
                 "print \"مرحباً من مشروع $name\";\n"
+
+        // يُستبدل فوراً في createProject عبر PandaProject.scaffold (main.rin رمزي؛ التطبيق في src/main.rin).
+        ProjectType.LINUX_APP, ProjectType.TERMINAL_APP ->
+            "// مشروع Panda: $name — التطبيق في src/main.rin\n"
     }
 
     /**
@@ -444,6 +448,11 @@ object ProjectManager {
             File(dir, "index.html").writeText(htmlIndexTemplate(trimmed))
             File(dir, "style.css").writeText(htmlStyleTemplate())
             File(dir, "container.rin").writeText(htmlContainerTemplate(trimmed))
+            return Project(trimmed, dir, dir.lastModified(), type)
+        }
+        if (type == ProjectType.LINUX_APP || type == ProjectType.TERMINAL_APP) {
+            // هيكل Panda: Panda.toml + .PANDALIKE + src/main.rin (بلا indsin/)
+            PandaProject.scaffold(dir, trimmed, type)
             return Project(trimmed, dir, dir.lastModified(), type)
         }
         // indsin جزء أساسي من أي مشروع Rin حديث (لا مجرد مجلد اختياري): كل مشروع جديد يبدأ
