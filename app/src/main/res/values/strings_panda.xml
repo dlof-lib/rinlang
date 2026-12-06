@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Panda rin: نوعا مشروع «تطبيق لينكس/طرفية» وتصدير .deb -->
+<resources>
+    <string name="project_type_linux_app">تطبيق لينكس</string>
+    <string name="project_type_linux_app_desc">يُبنى حزمة .deb لينكس — بناء فقط، لا يُشغَّل هنا</string>
+    <string name="project_type_terminal_app">تطبيق طرفية</string>
+    <string name="project_type_terminal_app_desc">يعمل في طرفية RinStudio (panda run) ويُصدَّر .deb</string>
+    <string name="create_section_linux">تطبيقات لينكس (Panda)</string>
+    <string name="more_row_linux_export_title">تصدير تطبيق لينكس (.deb)</string>
+    <string name="more_row_linux_export_subtitle">ابنِ حزمة .deb من مشروع Panda — بناء فقط</string>
+    <string name="linux_export_title">تصدير تطبيق لينكس (.deb)</string>
+    <string name="linux_export_note">بناء فقط — لا يُشغَّل شيء داخل RinStudio. على لينكس ثبّتها بـ: sudo apt install ./الملف.deb (تحتاج حزمة panda-rin).</string>
+    <string name="linux_export_empty">لا توجد مشاريع Panda تسمح بالهدف deb. أنشئ مشروع «تطبيق لينكس» أو «تطبيق طرفية».</string>
+    <string name="linux_export_pick">اختر المشروع</string>
+    <string name="linux_export_build">ابنِ حزمة .deb</string>
+    <string name="linux_export_building">جارٍ البناء…</string>
+    <string name="linux_export_share">مشاركة / حفظ الحزمة</string>
+    <string name="linux_export_done">تم: %1$s (%2$s)</string>
+    <string name="linux_export_files">%1$d ملف في الحزمة</string>
+    <string name="linux_export_failed">فشل البناء: %1$s</string>
+    <string name="linux_run_blocked">تطبيقات لينكس للبناء فقط — صدّرها من More ← تصدير تطبيق لينكس (.deb)</string>
+</resources>
