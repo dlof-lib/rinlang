@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Panda rin: نوعا مشروع «تطبيق لينكس/طرفية» وتصدير .deb -->
+<resources>
+    <string name="project_type_linux_app">Linux app</string>
+    <string name="project_type_linux_app_desc">Builds a Linux .deb — build only, never runs here</string>
+    <string name="project_type_terminal_app">Terminal app</string>
+    <string name="project_type_terminal_app_desc">Runs in the RinStudio terminal (panda run) and exports a .deb</string>
+    <string name="create_section_linux">Linux apps (Panda)</string>
+    <string name="more_row_linux_export_title">Export Linux app (.deb)</string>
+    <string name="more_row_linux_export_subtitle">Build a .deb from a Panda project — build only</string>
+    <string name="linux_export_title">Export Linux app (.deb)</string>
+    <string name="linux_export_note">Build only — nothing is run inside RinStudio. On Linux install with: sudo apt install ./file.deb (needs the panda-rin package).</string>
+    <string name="linux_export_empty">No Panda projects allow the deb target. Create a "Linux app" or "Terminal app" project.</string>
+    <string name="linux_export_pick">Pick a project</string>
+    <string name="linux_export_build">Build .deb</string>
+    <string name="linux_export_building">Building…</string>
+    <string name="linux_export_share">Share / save package</string>
+    <string name="linux_export_done">Done: %1$s (%2$s)</string>
+    <string name="linux_export_files">%1$d files in the package</string>
+    <string name="linux_export_failed">Build failed: %1$s</string>
+    <string name="linux_run_blocked">Linux apps are build-only — export them from More ← Export Linux app (.deb)</string>
+</resources>
