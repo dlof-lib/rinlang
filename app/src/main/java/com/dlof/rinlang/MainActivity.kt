@@ -1596,7 +1596,25 @@ class MainActivity : RinBaseActivity() {
         return true
     }
 
+    /** Panda: «تطبيق لينكس» للبناء فقط (لا تشغيل)، و«تطبيق طرفية» يُشغَّل في الطرفية بـ panda run. */
+    private fun runPandaProjectIfApplicable(): Boolean {
+        val p = currentProject ?: return false
+        when (p.type) {
+            ProjectType.LINUX_APP -> {
+                Toast.makeText(this, getString(R.string.linux_run_blocked), Toast.LENGTH_LONG).show()
+                return true
+            }
+            ProjectType.TERMINAL_APP -> {
+                startActivity(Intent(this, LinuxTerminalActivity::class.java)
+                    .putExtra(LinuxTerminalActivity.EXTRA_INITIAL_LINE, "panda run \"${p.name}\""))
+                return true
+            }
+            else -> return false
+        }
+    }
+
     private fun runProgram() {
+        if (runPandaProjectIfApplicable()) return
         if (openFilePreviewIfApplicable()) return
         if (runHtmlProjectIfApplicable()) return
         val source = editCode.text.toString()
