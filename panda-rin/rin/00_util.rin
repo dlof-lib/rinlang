@@ -1,0 +1,163 @@
+// =============================================================================
+//  Panda rin — 00_util.rin
+//  أدوات عامة: مخرجات ملوّنة، دوال نصوص، أخطاء. مكتوب بلغة rin.
+//  (تُحمَّل سكربتات المجلد rin/ بالترتيب الأبجدي على مفسّر واحد، فالدوال العامة تبقى متاحة للملفات اللاحقة)
+// =============================================================================
+
+let USE_COLOR = panda_isatty() && panda_getenv("NO_COLOR", "") == "";
+
+fun paint(code, s) {
+    if (USE_COLOR) { return chr(27) + "[" + code + "m" + s + chr(27) + "[0m"; }
+    return s;
+}
+
+fun say(s) { panda_print(s + "\n"); }
+
+// سطر تقدّم بنمط cargo:  "   Compiling  اسم"
+fun step(label, msg) {
+    let pad = "";
+    let n = 12 - len(label);
+    for (let i = 0; i < n; i = i + 1) { pad = pad + " "; }
+    panda_print(paint("1;32", pad + label) + " " + msg + "\n");
+}
+
+fun note(msg) { panda_print(paint("1;36", "        note:") + " " + msg + "\n"); }
+fun warn(msg) { panda_eprint(paint("1;33", "warning:") + " " + msg + "\n"); }
+
+// إنهاء بخطأ: يطبع الرسالة ويخرج برمز غير صفري
+fun die(msg) {
+    panda_eprint(paint("1;31", "error:") + " " + msg + "\n");
+    panda_set_exit(1);
+    exit(1);
+}
+
+// ---------------------------------------------------------------- نصوص
+fun starts_with(s, p) {
+    if (len(p) > len(s)) { return false; }
+    return substr(s, 0, len(p)) == p;
+}
+
+fun ends_with(s, p) {
+    if (len(p) > len(s)) { return false; }
+    return substr(s, len(s) - len(p), len(p)) == p;
+}
+
+fun repeat_str(s, n) {
+    let out = "";
+    for (let i = 0; i < n; i = i + 1) { out = out + s; }
+    return out;
+}
+
+fun pad_right(s, n) {
+    let out = s;
+    while (len(out) < n) { out = out + " "; }
+    return out;
+}
+
+fun is_digit(c) { return ord(c) >= 48 && ord(c) <= 57; }
+
+// c بين a و b (محارف مفردة): تستعمل المقارنة العددية عبر ord
+fun in_range(c, a, b) { return ord(c) >= ord(a) && ord(c) <= ord(b); }
+
+fun is_lower(c) { return in_range(c, "a", "z"); }
+fun is_alnum_lower(c) { return in_range(c, "a", "z") || in_range(c, "0", "9"); }
+
+// حذف مسافات البداية والنهاية
+fun strip(s) { return trim(s); }
+
+fun list_has(arr, v) {
+    for (let i = 0; i < len(arr); i = i + 1) { if (arr[i] == v) { return true; } }
+    return false;
+}
+
+fun get_or(m, key, dflt) {
+    if (has(m, key)) { return m[key]; }
+    return dflt;
+}
+
+fun join_path(a, b) {
+    if (a == "" || a == ".") { return b; }
+    if (ends_with(a, "/")) { return a + b; }
+    return a + "/" + b;
+}
+
+// استبدال {{key}} في قالب من خريطة قيم
+fun render_template(tpl, kv) {
+    let out = tpl;
+    let ks = keys(kv);
+    for (let i = 0; i < len(ks); i = i + 1) {
+        out = replace(out, "{{" + ks[i] + "}}", toString(kv[ks[i]]));
+    }
+    return out;
+}
+
+// أسماء الملفات تحت مجلد (نسبية) ويصفّي بامتداد
+fun files_with_ext(root, ext) {
+    let all = panda_walk(root);
+    let out = [];
+    for (let i = 0; i < len(all); i = i + 1) {
+        if (ends_with(all[i], ext)) { push(out, all[i]); }
+    }
+    return out;
+}
+
+fun human_size(n) {
+    if (n < 1024) { return toString(n) + " B"; }
+    if (n < 1048576) { return toString(round(n / 1024 * 10) / 10) + " KiB"; }
+    return toString(round(n / 1048576 * 10) / 10) + " MiB";
+}
+
+// تاريخ RFC 2822 لسجل التغييرات (changelog) من وقت يونكس — حساب مدني بحت بلا اعتماد على date
+fun rfc2822(epoch) {
+    let days = floor(epoch / 86400);
+    let secs = epoch - days * 86400;
+    let hh = floor(secs / 3600);
+    let mm = floor((secs - hh * 3600) / 60);
+    let ss = secs - hh * 3600 - mm * 60;
+    let wd = (days + 4) % 7;   // 1970-01-01 كان خميساً
+    let z = days + 719468;
+    let era = floor(z / 146097);
+    let doe = z - era * 146097;
+    let yoe = floor((doe - floor(doe / 1460) + floor(doe / 36524) - floor(doe / 146096)) / 365);
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + floor(yoe / 4) - floor(yoe / 100));
+    let mp = floor((5 * doy + 2) / 153);
+    let d = doy - floor((153 * mp + 2) / 5) + 1;
+    let m = mp + 3;
+    if (m > 12) { m = m - 12; }
+    if (m <= 2) { y = y + 1; }
+    let wdn = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    let mn = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    fun p2(x) { if (x < 10) { return "0" + toString(x); } return toString(x); }
+    return wdn[wd] + ", " + p2(d) + " " + mn[m - 1] + " " + toString(y) + " " + p2(hh) + ":" + p2(mm) + ":" + p2(ss) + " +0000";
+}
+
+
+// ---------------------------------------------------------------- .PANDALIKE
+// ملف إلزامي في جذر كل مشروع Panda: key=value وأسطر # تعليق. الحقول: format (=1) و targets (deb,terminal).
+let PANDALIKE = ".PANDALIKE";
+
+fun pandalike_text(targets) {
+    return "# .PANDALIKE — علامة مشروع Panda (إلزامية؛ يقرؤها Panda وRinStudio). لا تحذفها.\n" +
+           "# format  : إصدار الصيغة\n" +
+           "# targets : deb = يُصدَّر حزمة .deb لينكس | terminal = يعمل داخل طرفية RinStudio\n" +
+           "format=1\ntargets=" + join(targets, ",") + "\n";
+}
+
+fun pandalike_parse(txt) {
+    let out = {};
+    let lines = split(replace(txt, "\r", ""), "\n");
+    for (let i = 0; i < len(lines); i = i + 1) {
+        let ln = strip(lines[i]);
+        if (ln == "" || starts_with(ln, "#")) { continue; }
+        let eq = indexOf(ln, "=");
+        if (eq < 1) { continue; }
+        out[strip(substr(ln, 0, eq))] = strip(substr(ln, eq + 1, len(ln) - eq - 1));
+    }
+    return out;
+}
+
+// نص literal آمن داخل شيفرة rin
+fun rin_str(s) {
+    return "\"" + replace(replace(replace(replace(s, "\\", "\\\\"), "\"", "\\\""), "\n", "\\n"), "\r", "") + "\"";
+}
