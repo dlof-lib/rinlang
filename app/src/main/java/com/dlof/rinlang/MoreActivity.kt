@@ -45,6 +45,11 @@ class MoreActivity : RinBaseActivity() {
             startActivity(Intent(this, PipelineRunnerActivity::class.java))
         }
 
+        // 3.6 Export Linux app (.deb) — بناء فقط (Panda)
+        findViewById<View>(R.id.rowLinuxExport).setOnClickListener {
+            startActivity(Intent(this, LinuxExportActivity::class.java))
+        }
+
         // 3.5 تصدير APK
         findViewById<View>(R.id.rowApkExport).setOnClickListener {
             openProjectScoped(ApkExportActivity::class.java, ApkExportActivity.EXTRA_PROJECT_NAME)
