@@ -1,0 +1,24 @@
+// {{title}} — أداة سطر أوامر: {{name}} <أمر> [وسائط]
+let args = app_args();
+
+fun usage() {
+    print "الاستعمال: {{name}} <echo|sum|version> [وسائط...]";
+    exit(2);
+}
+
+if (len(args) == 0) { usage(); }
+let cmd = args[0];
+if (cmd == "echo") {
+    let rest = [];
+    for (let i = 1; i < len(args); i = i + 1) { push(rest, args[i]); }
+    print join(rest, " ");
+} else if (cmd == "sum") {
+    let total = 0;
+    for (let i = 1; i < len(args); i = i + 1) { total = total + toNumber(args[i]); }
+    print total;
+} else if (cmd == "version") {
+    print app_name() + " " + app_version();
+} else {
+    print "أمر غير معروف: " + cmd;
+    exit(1);
+}
