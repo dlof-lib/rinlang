@@ -1,0 +1,299 @@
+// ============================================================================
+//  50_install.rin — الجلب من الإنترنت/GitHub، التحقق (sha256 + توقيع)، التثبيت في lib/، وملف القفل
+// ============================================================================
+
+fun ckCacheDir(root) { return ckJoin(root, ".cakea/cache"); }
+
+// ----------------------------------------------------------------- سياسة الشبكة
+fun ckCheckUrl(url, rem) {
+    if (rem["enabled"] == false) { fail("الجلب البعيد معطّل (remote.enabled = false): " + url); }
+    if (ckStarts(url, "https://")) {
+        if (rem["allow_https"] == false) { fail("https غير مسموح (remote.allow_https = false): " + url); }
+        return true;
+    }
+    if (ckStarts(url, "http://")) {
+        if (rem["allow_http"] == true || ckIsLocalUrl(url)) { return true; }
+        fail("http:// غير مسموح (remote.allow_http = false) — استخدم https:// : " + url);
+    }
+    fail("بروتوكول غير مدعوم (https فقط): " + url);
+}
+
+// ينزّل إلى مسار ويتحقق من الحجم؛ يُرجع sha256
+fun ckDownload(url, dest, rem) {
+    ckCheckUrl(url, rem);
+    let r = net.download(url, dest);
+    if (!r["ok"] || (r["status"] != 200)) {
+        let why = r["error"];
+        if (why == "" || why == nil) { why = "HTTP " + toString(r["status"]); }
+        fail("فشل التنزيل: " + url + " — " + toString(why));
+    }
+    if (fileSize(dest) > rem["max_bytes"]) { deleteFile(dest); fail("الملف أكبر من remote.max_bytes: " + url); }
+    return sec.sha256(readFile(dest));
+}
+
+fun ckFetchText(url, rem) {
+    ckCheckUrl(url, rem);
+    let r = net.get(url);
+    if (!r["ok"] || r["status"] != 200) { fail("فشل الجلب: " + url + " — " + toString(r["error"] == "" ? "HTTP " + toString(r["status"]) : r["error"])); }
+    return r["body"];
+}
+
+fun ckKeyOf(s) { return sec.sha256(s); }
+
+// ----------------------------------------------------------------- الثقة والتوقيع
+fun ckTrustKeys(root) {
+    let keys = {};
+    let env = Env.get("CAKEA_TRUST_KEYS", "");
+    let items = split(env, ",");
+    for (let i = 0; i < len(items); i = i + 1) {
+        let kv = trim(items[i]);
+        let at = indexOf(kv, "=");
+        if (at > 0) { keys[substr(kv, 0, at)] = substr(kv, at + 1, len(kv) - at - 1); }
+    }
+    let f = ckJoin(root, ".cakea/trust.keys");
+    if (fileExists(f)) {
+        let ls = split(readFile(f), "\n");
+        for (let i = 0; i < len(ls); i = i + 1) {
+            let kv = trim(ls[i]);
+            if (kv == "" || ckStarts(kv, "#")) { continue; }
+            let at = indexOf(kv, "=");
+            if (at > 0) { keys[trim(substr(kv, 0, at))] = trim(substr(kv, at + 1, len(kv) - at - 1)); }
+        }
+    }
+    return keys;
+}
+
+// يُرجع {"ok", "signed", "key_id", "error"}
+fun ckVerifySignature(pkgPath, manifestText, root, allowedIds) {
+    if (!zip.exists(pkgPath, CK_SIGNATURE)) { return {"ok": false, "signed": false, "error": "الحزمة غير موقَّعة"}; }
+    let sg = json.parse(zip.read(pkgPath, CK_SIGNATURE));
+    if (type(sg) != "map" || ckGet(sg, "alg", "") != "hmac-sha256") { return {"ok": false, "signed": true, "error": "خوارزمية توقيع غير مدعومة"}; }
+    let kid = toString(ckGet(sg, "key_id", ""));
+    if (len(allowedIds) > 0 && !ckContainsItem(allowedIds, kid)) { return {"ok": false, "signed": true, "key_id": kid, "error": "المفتاح '" + kid + "' ليس ضمن security.trusted_keys"}; }
+    let keys = ckTrustKeys(root);
+    if (!has(keys, kid)) { return {"ok": false, "signed": true, "key_id": kid, "error": "لا يوجد مفتاح موثوق بالمعرّف '" + kid + "' (CAKEA_TRUST_KEYS أو .cakea/trust.keys)"}; }
+    if (sec.hmacSha256(keys[kid], manifestText) != ckGet(sg, "sig", "")) { return {"ok": false, "signed": true, "key_id": kid, "error": "التوقيع لا يطابق المحتوى"}; }
+    return {"ok": true, "signed": true, "key_id": kid, "error": ""};
+}
+
+// ----------------------------------------------------------------- فحص وتثبيت ملف .cakepkg
+// يتحقق من سلامة الحزمة ويُرجع manifest (map). expectName/range اختياريان.
+fun ckInspectPkg(pkgPath, expectName, range, sec2, root, fromSource) {
+    let tst = zip.test(pkgPath);
+    if (!tst["ok"]) { fail("الأرشيف تالف: " + pkgPath); }
+    if (!zip.exists(pkgPath, CK_MANIFEST)) { fail("ليست حزمة Cakea (لا يوجد " + CK_MANIFEST + "): " + pkgPath); }
+    let mtext = zip.read(pkgPath, CK_MANIFEST);
+    let man = json.parse(mtext);
+    if (type(man) != "map" || !has(man, "name") || !has(man, "version") || !has(man, "files")) { fail("manifest غير صالح في " + pkgPath); }
+    if (!ckValidName(man["name"]) || !semver.valid(man["version"])) { fail("اسم/إصدار غير صالح في manifest"); }
+    if (expectName != "" && man["name"] != expectName) { fail("اسم الحزمة '" + man["name"] + "' لا يطابق المتوقع '" + expectName + "'"); }
+    if (range != "" && range != "*" && !semver.satisfies(man["version"], range)) {
+        fail("الإصدار " + man["version"] + " من " + man["name"] + " لا يطابق القيد " + range);
+    }
+    // سلامة كل ملف مقابل manifest
+    if (sec2["verify_checksum"]) {
+        for (let i = 0; i < len(man["files"]); i = i + 1) {
+            let fi = man["files"][i];
+            if (!ckSafeRel(fi["path"])) { fail("مسار غير آمن في manifest: " + fi["path"]); }
+            if (!zip.exists(pkgPath, fi["path"])) { fail("ملف مفقود من الحزمة: " + fi["path"]); }
+            if (sec.sha256(zip.read(pkgPath, fi["path"])) != fi["sha256"]) { fail("فشل التحقق من sha256 للملف " + fi["path"] + " في " + man["name"]); }
+        }
+    }
+    man["_signed"] = false;
+    if (sec2["verify_signature"] && !fromSource) {
+        let v = ckVerifySignature(pkgPath, mtext, root, ckAsList(sec2["trusted_keys"]));
+        if (!v["ok"]) { fail("فشل التحقق من توقيع " + man["name"] + ": " + v["error"]); }
+        man["_signed"] = true;
+    } else if (zip.exists(pkgPath, CK_SIGNATURE)) {
+        let v = ckVerifySignature(pkgPath, mtext, root, ckAsList(sec2["trusted_keys"]));
+        man["_signed"] = v["ok"];
+    }
+    return man;
+}
+
+// يستخرج الحزمة إلى lib/<name>.og.rin (استبدال كامل لأي نسخة سابقة)
+fun ckExtractPkg(pkgPath, root, name) {
+    let dest = ckJoin(root, "lib/" + name + ".og.rin");
+    ckRemoveTree(dest);
+    let r = zip.extract(pkgPath, dest);
+    if (!r["ok"]) { fail("فشل فك الحزمة: " + pkgPath); }
+    return dest;
+}
+
+// ----------------------------------------------------------------- مصادر التبعيات
+fun ckGithubUrl(d) {
+    let ref = d["ref"];
+    if (ref == "") { ref = "HEAD"; }
+    return Env.get("CAKEA_GITHUB_BASE", "https://github.com") + "/" + d["repo"] + "/archive/" + ref + ".zip";
+}
+
+// يبني حزمة من شجرة مصدر (مجلد فيه Cakeafile) إلى cache ويُرجع مسار .cakepkg
+fun ckBuildFromSource(srcDir, root, key) {
+    let outDir = ckJoin(ckCacheDir(root), "build/" + key);
+    let was = CK_QUIET;
+    CK_QUIET = true;
+    let res = ckBuild(srcDir, {"outDir": outDir, "format": "cakepkg", "sign": false});
+    CK_QUIET = was;
+    return res["path"];
+}
+
+fun ckDefaultRegistry(project) {
+    let r = Env.get("CAKEA_REGISTRY", "");
+    if (r != "") { return r; }
+    return toString(ckGet(project["doc"]["publish"], "registry", ""));
+}
+
+fun ckRegistryUrl(base, name) {
+    let b = base;
+    while (ckEnds(b, "/")) { b = substr(b, 0, len(b) - 1); }
+    return b + "/" + name + ".json";
+}
+
+// يحلّ تبعية إلى {"pkg": مسار .cakepkg محلي, "source": نص المصدر, "archiveSha": sha للتنزيل}
+fun ckFetchDep(project, name, d, lockEntry) {
+    let root = project["root"];
+    let rem = project["doc"]["remote"];
+    let cache = ckCacheDir(root);
+    let pin = ckGet(d, "sha256", "");
+    if (pin == "" && lockEntry != nil && ckGet(lockEntry, "source", "") != "") { pin = ckGet(lockEntry, "archive", ""); }
+    if (d["kind"] == "path") {
+        let p = ckNormPath(ckJoin(root, d["path"]));
+        if (ckEnds(p, CK_PKG_EXT)) { return {"pkg": p, "source": "path:" + d["path"], "archive": ""}; }
+        return {"pkg": ckBuildFromSource(p, root, "path-" + name), "source": "path:" + d["path"], "archive": "", "built": true};
+    }
+    if (d["kind"] == "url") {
+        let dest = ckJoin(cache, "dl/" + name + "-" + substr(sec.sha256(d["url"]), 0, 12) + ".bin");
+        let h = ckDownload(d["url"], dest, rem);
+        if (pin != "" && h != pin) { fail("sha256 لا يطابق التثبيت لـ " + name + "\n  المتوقع: " + pin + "\n  الفعلي:  " + h); }
+        if (pin == "" && project["doc"]["security"]["verify_checksum"]) {
+            ckWarn(name + ": رابط بلا #sha256= — لا يوجد تثبيت مسبق (سيُكتب sha256 في Cakea.lock)");
+        }
+        return {"pkg": dest, "source": d["url"], "archive": h};
+    }
+    if (d["kind"] == "github") {
+        let url = ckGithubUrl(d);
+        let key = "gh-" + substr(sec.sha256(url), 0, 12);
+        let dest = ckJoin(cache, "dl/" + key + ".zip");
+        let h = ckDownload(url, dest, rem);
+        if (pin != "" && h != pin) { fail("sha256 لأرشيف GitHub لا يطابق التثبيت لـ " + name + "\n  المتوقع: " + pin + "\n  الفعلي:  " + h); }
+        let sdir = ckJoin(cache, "src/" + key);
+        ckRemoveTree(sdir);
+        let ex = zip.extract(dest, sdir, {"strip": 1});
+        if (!ex["ok"]) { fail("فشل فك أرشيف GitHub"); }
+        let base = sdir;
+        if (ckGet(d, "subdir", "") != "") {
+            if (!ckSafeRel(d["subdir"])) { fail("subdir غير آمن: " + d["subdir"]); }
+            base = ckJoin(sdir, d["subdir"]);
+        }
+        if (ckFindCakeafile(base) == nil) { fail("المستودع " + d["repo"] + " لا يحوي lib/.Cakeafile (أو .Cakeafile) — ليس مشروع Cakea"); }
+        let src = "github:" + d["repo"] + (d["ref"] != "" ? "@" + d["ref"] : "");
+        return {"pkg": ckBuildFromSource(base, root, key), "source": src, "archive": h, "built": true};
+    }
+    // registry
+    let base = ckGet(d, "registry", "");
+    if (base == "") { base = ckDefaultRegistry(project); }
+    if (base == "") {
+        fail("لا يمكن حلّ '" + name + "' بقيد إصدار بلا سجلّ: عيّن publish.registry أو CAKEA_REGISTRY، أو اكتب التبعية كـ github:المستخدم/المستودع أو رابط https");
+    }
+    let idx = json.parse(ckFetchText(ckRegistryUrl(base, name), rem));
+    if (type(idx) != "map" || !has(idx, "versions")) { fail("فهرس السجلّ لـ " + name + " غير صالح"); }
+    let want = d["range"];
+    if (lockEntry != nil && ckGet(lockEntry, "version", "") != "" && has(idx["versions"], lockEntry["version"]) && semver.satisfies(lockEntry["version"], want)) {
+        want = lockEntry["version"];
+    }
+    let best = semver.maxSatisfying(keys(idx["versions"]), want);
+    if (best == nil) { fail("لا يوجد إصدار من " + name + " يطابق " + d["range"] + " في السجلّ (المتاح: " + join(keys(idx["versions"]), ", ") + ")"); }
+    let ent = idx["versions"][best];
+    let url = toString(ent["url"]);
+    if (!ckStarts(url, "http")) { url = ckRegistryUrl(base, name) ; url = ckDirName(url) + "/" + toString(ent["url"]); }
+    let dest = ckJoin(cache, "dl/" + name + "-" + best + ".cakepkg");
+    let h = ckDownload(url, dest, rem);
+    let want256 = lower(toString(ckGet(ent, "sha256", "")));
+    if (want256 == "") { fail("السجلّ لا يوفّر sha256 لـ " + name + "@" + best + " — مرفوض"); }
+    if (h != want256) { fail("sha256 لا يطابق السجلّ لـ " + name + "@" + best + "\n  المتوقع: " + want256 + "\n  الفعلي:  " + h); }
+    return {"pkg": dest, "source": "registry:" + base, "archive": h};
+}
+
+// ----------------------------------------------------------------- ملف القفل
+fun ckReadLock(root) {
+    let f = ckJoin(root, CK_LOCKFILE);
+    if (!fileExists(f)) { return {}; }
+    let doc = ckTomlParse(readFile(f), CK_LOCKFILE);
+    let out = {};
+    let arr = ckGet(doc, "package", []);
+    for (let i = 0; i < len(arr); i = i + 1) { out[arr[i]["name"]] = arr[i]; }
+    return out;
+}
+
+fun ckWriteLock(root, installed) {
+    let names = ckSortedKeys(installed);
+    let arr = [];
+    for (let i = 0; i < len(names); i = i + 1) {
+        let e = installed[names[i]];
+        push(arr, {"name": names[i], "version": e["version"], "source": e["source"], "archive": e["archive"], "package": e["sha256"], "signed": e["signed"]});
+    }
+    let head = "# Cakea.lock — يُولَّد تلقائياً بواسطة " + CK_BUILDER + " " + CK_VERSION + " ولا يُعدَّل يدوياً\n";
+    writeFile(ckJoin(root, CK_LOCKFILE), head + ckTomlStringify({"package": arr}, nil));
+}
+
+// ----------------------------------------------------------------- التثبيت الكامل
+// opts: locked (يرفض أي اختلاف عن القفل) ، only (اسم تبعية واحدة)
+// يُرجع {"ok", "installed": {name: {...}}}
+fun ckInstall(dir, opts) {
+    let project = ckLoadProject(dir);
+    if (!project["ok"]) { fail("Cakeafile غير صالح:\n  - " + join(project["errors"], "\n  - ")); }
+    let root = project["root"];
+    let doc = project["doc"];
+    let lock = ckReadLock(root);
+    let locked = ckGet(opts, "locked", false);
+    let direct = {};
+    let dn = ckSortedKeys(doc["dependencies"]);
+    for (let i = 0; i < len(dn); i = i + 1) { direct[dn[i]] = ckParseDep(dn[i], doc["dependencies"][dn[i]]); }
+    let queue = [];
+    for (let i = 0; i < len(dn); i = i + 1) {
+        if (!has(opts, "only") || opts["only"] == dn[i]) { push(queue, {"name": dn[i], "dep": direct[dn[i]], "by": ""}); }
+    }
+    let installed = {};
+    let guard = 0;
+    let qi = 0;
+    while (qi < len(queue)) {
+        guard = guard + 1;
+        if (guard > 500) { fail("سلسلة تبعيات مفرطة (دورة محتملة)"); }
+        let job = queue[qi];
+        qi = qi + 1;
+        let name = job["name"];
+        if (has(installed, name)) {
+            let prev = installed[name];
+            if (job["dep"]["range"] != "*" && !semver.satisfies(prev["version"], job["dep"]["range"])) {
+                fail("تعارض إصدارات لـ " + name + ": المثبَّت " + prev["version"] + " لا يطابق " + job["dep"]["range"] + " المطلوب من " + job["by"]);
+            }
+            continue;
+        }
+        if (locked && !has(lock, name)) { fail("--locked: التبعية '" + name + "' غير موجودة في " + CK_LOCKFILE); }
+        let le = nil;
+        if (has(lock, name)) { le = lock[name]; }
+        ckStep("Fetching", name + " " + job["dep"]["range"] + " [" + job["dep"]["kind"] + "]");
+        let got = ckFetchDep(project, name, job["dep"], le);
+        let pkgSha = sec.sha256(readFile(got["pkg"]));
+        if (locked && has(lock, name) && lock[name]["package"] != pkgSha) { fail("--locked: sha256 الحزمة " + name + " تغيّر عن القفل"); }
+        let man = ckInspectPkg(got["pkg"], name, job["dep"]["range"], doc["security"], root, ckGet(got, "built", false));
+        ckExtractPkg(got["pkg"], root, name);
+        ckStep("Installed", name + " v" + man["version"] + (man["_signed"] ? " (موقَّعة)" : ""));
+        installed[name] = {"version": man["version"], "source": got["source"], "archive": got["archive"], "sha256": pkgSha, "signed": man["_signed"]};
+        let sub = ckSortedKeys(ckGet(man, "dependencies", {}));
+        for (let k = 0; k < len(sub); k = k + 1) {
+            let sd = {};
+            if (has(direct, sub[k])) { sd = direct[sub[k]]; }
+            else { sd = {"kind": "registry", "range": man["dependencies"][sub[k]]}; }
+            push(queue, {"name": sub[k], "dep": sd, "by": name});
+        }
+    }
+    // القفل: ندمج الجديد مع الباقي (التثبيت الجزئي لا يمحو بقية القفل)
+    let merged = {};
+    let ln = keys(lock);
+    for (let i = 0; i < len(ln); i = i + 1) { merged[ln[i]] = {"version": lock[ln[i]]["version"], "source": lock[ln[i]]["source"], "archive": lock[ln[i]]["archive"], "sha256": lock[ln[i]]["package"], "signed": ckGet(lock[ln[i]], "signed", false)}; }
+    let inn = keys(installed);
+    for (let i = 0; i < len(inn); i = i + 1) { merged[inn[i]] = installed[inn[i]]; }
+    if (!locked && len(merged) > 0) { ckWriteLock(root, merged); }
+    return {"ok": true, "installed": installed};
+}
