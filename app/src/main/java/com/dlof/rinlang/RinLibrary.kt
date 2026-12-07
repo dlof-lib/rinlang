@@ -58,7 +58,7 @@ object BuiltinLibraries {
         "indsinicons", "indsinlive", "inputkit", "rinxg", "previewkit", "twinkling-stars" -> LibCategory.UI
         "oglang", "ringo", "langkit", "astwalk", "envkit", "lexkit", "parsekit", "runkit", "bob" -> LibCategory.LANGUAGE
         "movingmask", "physics" -> LibCategory.GAMES
-        "syskit", "ghpublish", "passkit", "passkitlang", "passkitcrypt", "passkitdb" -> LibCategory.SYSTEM
+        "syskit", "cakea", "ghpublish", "passkit", "passkitlang", "passkitcrypt", "passkitdb" -> LibCategory.SYSTEM
         else -> LibCategory.DATA
     }
 
@@ -241,6 +241,11 @@ object BuiltinLibraries {
             "lib/syskit.og.rin", "syskit",
             "عدّة نظام: معلومات المحرّك، مسارات ملفات، ملفات آمنة، إعدادات دائمة (JSON)، سجلّ، وفحوصات",
             "sysInfo • pathJoin • pathNormalize • fileRead • fileReadLines • sysConfigLoad • sysConfigSave • sysLogInfo • sysAssert • sysCheckAll"
+        ),
+        BuiltinLibraryInfo(
+            "lib/cakea.og.rin", "cakea",
+            "Cakea_Cake255: أداة بناء حزم ومكتبات Rin/indsin/piano (.cakepkg) وتثبيتها من الإنترنت وGitHub مع sha256 وتوقيع وقفل",
+            "ckBuild • ckInstall • ckLoadProject • ckValidate • ckParseCakeafile • ckRun • ckTomlParse • ckMinifyRin"
         ),
         BuiltinLibraryInfo(
             "lib/requirekit.og.rin", "requirekit",
