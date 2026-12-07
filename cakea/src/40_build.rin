@@ -1,0 +1,251 @@
+// ============================================================================
+//  40_build.rin — بناء الحزمة: تجهيز الملفات، التصغير، manifest، disconom.toml، التوقيع، .cakepkg
+// ============================================================================
+
+let CK_ZIP_TIME = 946684800;     // ختم زمني ثابت داخل الأرشيف ⇒ حزمة حتمية (نفس المدخلات = نفس sha256)
+
+fun ckAuthors(pkg) {
+    if (has(pkg, "authors") && type(pkg["authors"]) == "array") { return pkg["authors"]; }
+    if (has(pkg, "author") && toString(pkg["author"]) != "") { return [toString(pkg["author"])]; }
+    return [];
+}
+
+// مسار الملف داخل الحزمة: ما تحت source.directory يُقتطع منه البادئة، وغيره يبقى كما هو
+fun ckPkgPath(project, rel) {
+    let dir = ckNormPath(project["doc"]["source"]["directory"]);
+    let under = ckRelTo(dir, rel);
+    if (under != nil && under != "") { return under; }
+    return rel;
+}
+
+// يقرأ المفتاح الموقِّع من البيئة: CAKEA_SIGN_KEY (مع CAKEA_SIGN_ID اختياري)
+fun ckSignKey() {
+    let k = Env.get("CAKEA_SIGN_KEY", "");
+    if (k == "") { return nil; }
+    return {"id": Env.get("CAKEA_SIGN_ID", "default"), "key": k};
+}
+
+// توقيع HMAC-SHA256 على نص manifest (سرّ مشترك — لا يوجد تشفير لا متماثل في المحرك)
+fun ckSignManifest(manifestText, sk) {
+    return json.stringify({"alg": "hmac-sha256", "key_id": sk["id"], "sig": sec.hmacSha256(sk["key"], manifestText)});
+}
+
+// يبني الحزمة في الذاكرة: {"name","version","entries": {path: content}, "manifest": map, "warnings", "stats"}
+fun ckStage(project, opts) {
+    let doc = project["doc"];
+    let pkg = doc["package"];
+    let bld = doc["build"];
+    let optimize = bld["optimize"];
+    if (has(opts, "optimize")) { optimize = opts["optimize"]; }
+    let warns = [];
+    let col = ckCollectFiles(project);
+    for (let i = 0; i < len(col["warnings"]); i = i + 1) { push(warns, col["warnings"][i]); }
+    if (len(col["files"]) == 0) { fail("لا توجد ملفات مطابقة لـ source.include — تحقق من الأنماط"); }
+
+    let entries = {};
+    let infos = [];
+    let rinParts = [];
+    let saved = 0;
+    for (let i = 0; i < len(col["files"]); i = i + 1) {
+        let rel = col["files"][i];
+        let dest = ckPkgPath(project, rel);
+        if (!ckSafeRel(dest)) { fail("مسار غير آمن داخل الحزمة: " + dest); }
+        if (has(entries, dest)) { fail("تعارض مسارين على الوجهة نفسها داخل الحزمة: " + dest); }
+        let content = readFile(ckJoin(project["root"], rel));
+        let lg = ckLangOf(rel);
+        if (optimize && ckMinifiable(rel)) {
+            let m = ckMinifyRin(content);
+            if (m == nil) { push(warns, "تعذّر تصغير " + rel + " بأمان — أُبقي كما هو"); }
+            else if (ckBracketSig(content) != ckBracketSig(m)) { push(warns, "فحص السلامة فشل لتصغير " + rel + " — أُبقي كما هو"); }
+            else { saved = saved + len(content) - len(m); content = m; }
+        }
+        entries[dest] = content;
+        push(infos, {"path": dest, "lang": lg, "size": len(content), "sha256": sec.sha256(content)});
+        let e = ckExt(rel);
+        if (lg == "rin" && (e == ".rin" || e == ".zpp")) { push(rinParts, dest); }
+    }
+
+    // README
+    if (doc["export"]["include_readme"]) {
+        let rd = "";
+        if (has(pkg, "readme") && fileExists(ckJoin(project["root"], toString(pkg["readme"])))) { rd = toString(pkg["readme"]); }
+        else if (fileExists(ckJoin(project["root"], "README.md"))) { rd = "README.md"; }
+        if (rd != "" && !has(entries, "README.md")) {
+            let c = readFile(ckJoin(project["root"], rd));
+            entries["README.md"] = c;
+            push(infos, {"path": "README.md", "lang": "", "size": len(c), "sha256": sec.sha256(c)});
+        }
+    }
+
+    // ترتيب الأجزاء: ملف الدخول أولاً ثم source.order ثم الباقي أبجدياً
+    let entryPkg = "";
+    if (has(doc["source"], "entry")) { entryPkg = ckPkgPath(project, ckNormPath(doc["source"]["entry"])); }
+    let ordered = [];
+    if (entryPkg != "" && ckContainsItem(rinParts, entryPkg)) { push(ordered, entryPkg); }
+    let custom = ckAsList(doc["source"]["order"]);
+    for (let i = 0; i < len(custom); i = i + 1) {
+        if (ckContainsItem(rinParts, custom[i]) && !ckContainsItem(ordered, custom[i])) { push(ordered, custom[i]); }
+    }
+    let restParts = sort(rinParts);
+    for (let i = 0; i < len(restParts); i = i + 1) { if (!ckContainsItem(ordered, restParts[i])) { push(ordered, restParts[i]); } }
+    if (len(ordered) == 0 && pkg["type"] != "app") { push(warns, "لا توجد أجزاء Rin — الحزمة موارد فقط ولا تُستورد بـ @import"); }
+
+    // تبعيات
+    let depsOut = {};
+    let dn = ckSortedKeys(doc["dependencies"]);
+    for (let i = 0; i < len(dn); i = i + 1) {
+        let d = ckParseDep(dn[i], doc["dependencies"][dn[i]]);
+        depsOut[dn[i]] = d["range"];
+    }
+
+    // disconom.toml (حتى تُحمَّل الحزمة المثبّتة كمكتبة Disconom حقيقية عبر @import "اسم")
+    let dis = {"disconom": 2, "name": pkg["name"], "version": pkg["version"], "rin": ">=1.0.0",
+               "description": pkg["description"], "x-cakea": CK_VERSION};
+    let au = ckAuthors(pkg);
+    if (len(au) > 0) { dis["authors"] = au; }
+    if (pkg["license"] != "") { dis["license"] = pkg["license"]; }
+    if (len(ordered) > 0) { dis["main"] = ordered[0]; dis["parts"] = ordered; }
+    if (len(dn) > 0) { dis["dependencies"] = depsOut; }
+    entries["disconom.toml"] = ckTomlStringify(dis, ["disconom", "name", "version", "rin", "description", "authors", "license", "main", "parts", "x-cakea"]);
+
+    // manifest
+    infos = ckSortByPath(infos);
+    let langs = {};
+    for (let i = 0; i < len(infos); i = i + 1) {
+        if (infos[i]["lang"] != "") { langs[infos[i]["lang"]] = ckGet(langs, infos[i]["lang"], 0) + 1; }
+    }
+    let man = {"cakea": CK_VERSION, "builder": CK_BUILDER,
+               "name": pkg["name"], "version": pkg["version"], "description": pkg["description"],
+               "authors": au, "license": pkg["license"], "type": pkg["type"],
+               "language": doc["language"]["primary"], "languages": langs,
+               "entry": entryPkg, "parts": ordered, "dependencies": depsOut,
+               "optimized": optimize, "files": infos};
+    if (ckGet(doc["repository"], "type", "none") != "none") {
+        man["repository"] = {"type": doc["repository"]["type"], "url": ckGet(doc["repository"], "url", ""), "branch": doc["repository"]["branch"]};
+    }
+    if (doc["export"]["manifest"]) { entries[CK_MANIFEST] = json.stringify(man, 2) + "\n"; }
+    return {"name": pkg["name"], "version": pkg["version"], "entries": entries, "manifest": man,
+            "warnings": warns, "stats": {"files": len(infos), "saved": saved, "optimized": optimize}};
+}
+
+fun ckSortByPath(infos) {
+    let paths = [];
+    let by = {};
+    for (let i = 0; i < len(infos); i = i + 1) { push(paths, infos[i]["path"]); by[infos[i]["path"]] = infos[i]; }
+    paths = sort(paths);
+    let out = [];
+    for (let i = 0; i < len(paths); i = i + 1) { push(out, by[paths[i]]); }
+    return out;
+}
+
+// يكتب ملفات المرحلة إلى مجلد
+fun ckWriteEntries(entries, dir) {
+    let names = ckSortedKeys(entries);
+    for (let i = 0; i < len(names); i = i + 1) { writeFile(ckJoin(dir, names[i]), entries[names[i]]); }
+}
+
+// البناء الكامل. opts: format, optimize, sign (bool, افتراضي true إن وُجد مفتاح), outDir
+// يُرجع {"ok","name","version","format","path","sha256","signed","warnings","stats"}
+fun ckBuild(dir, opts) {
+    let project = ckLoadProject(dir);
+    if (!project["ok"]) { fail("Cakeafile غير صالح:\n  - " + join(project["errors"], "\n  - ")); }
+    let doc = project["doc"];
+    let fmt = doc["build"]["format"];
+    if (has(opts, "format")) { fmt = opts["format"]; }
+    if (!ckContainsItem(CK_FORMATS, fmt)) { fail("صيغة بناء غير معروفة: " + fmt); }
+    if (doc["export"]["package"] == false && fmt == "cakepkg") { fail("export.package = false — لا يمكن إنتاج cakepkg"); }
+    let outBase = ckJoin(project["root"], doc["build"]["output"]);
+    if (has(opts, "outDir")) { outBase = opts["outDir"]; }
+    let name = doc["package"]["name"];
+    let ver = doc["package"]["version"];
+    ckStep("Building", name + " v" + ver + " (" + fmt + ")");
+    let st = ckStage(project, opts);
+    let warns = project["warnings"];
+    for (let i = 0; i < len(st["warnings"]); i = i + 1) { push(warns, st["warnings"][i]); }
+
+    // compile = true: فحص صارم لشيفرة Rin بالمحلّل الحقيقي (rinlib.check) على نسخة مرحلية
+    let compile = doc["build"]["compile"];
+    if (has(opts, "compile")) { compile = opts["compile"]; }
+    if (compile) {
+        let tmp = ckJoin(project["root"], ".cakea/stage/" + name);
+        ckWriteEntries(st["entries"], tmp);
+        let chk = rinlib.check(tmp);
+        if (!chk["ok"]) {
+            let msgs = [];
+            for (let i = 0; i < len(chk["errors"]); i = i + 1) { push(msgs, toString(chk["errors"][i])); }
+            fail("فحص الشيفرة فشل (build.compile = true):\n  - " + join(msgs, "\n  - "));
+        }
+        ckStep("Checked", "الأجزاء سليمة (rinlib.check)");
+    }
+
+    let signed = false;
+    let sk = ckSignKey();
+    let wantSign = true;
+    if (has(opts, "sign")) { wantSign = opts["sign"]; }
+    let sigText = "";
+    if (wantSign && sk != nil && has(st["entries"], CK_MANIFEST)) {
+        sigText = ckSignManifest(st["entries"][CK_MANIFEST], sk);
+        st["entries"][CK_SIGNATURE] = sigText + "\n";
+        signed = true;
+    } else if (doc["security"]["verify_signature"] && wantSign) {
+        push(warns, "security.verify_signature = true لكن لا يوجد CAKEA_SIGN_KEY — بُنيت الحزمة بلا توقيع");
+    }
+
+    let result = {"ok": true, "name": name, "version": ver, "format": fmt, "signed": signed,
+                  "warnings": warns, "stats": st["stats"], "sha256": ""};
+    if (fmt == "cakepkg") {
+        let path = ckJoin(outBase, name + "-" + ver + CK_PKG_EXT);
+        zip.create(path, st["entries"], {"time": CK_ZIP_TIME, "level": 9});
+        result["path"] = path;
+        result["sha256"] = sec.sha256(readFile(path));
+        writeFile(path + ".sha256", result["sha256"] + "  " + ckBaseName(path) + "\n");
+    } else if (fmt == "folder") {
+        let path = ckJoin(outBase, name + ".og.rin");
+        ckRemoveTree(path);
+        ckWriteEntries(st["entries"], path);
+        result["path"] = path;
+    } else {
+        // single: ملف .og.rin واحد (أجزاء Rin مجمَّعة) يُستورد بـ @import "https://...#sha256=..."
+        let parts = st["manifest"]["parts"];
+        if (len(parts) == 0) { fail("صيغة single تحتاج أجزاء Rin"); }
+        let chunks = ["// " + name + " v" + ver + " — built by " + CK_BUILDER + " " + CK_VERSION];
+        for (let i = 0; i < len(parts); i = i + 1) {
+            push(chunks, "// ---- " + parts[i]);
+            push(chunks, st["entries"][parts[i]]);
+        }
+        let body = join(chunks, "\n") + "\n";
+        let path = ckJoin(outBase, name + ".og.rin");
+        writeFile(path, body);
+        result["path"] = path;
+        result["sha256"] = sec.sha256(body);
+        writeFile(path + ".sha256", result["sha256"] + "  " + ckBaseName(path) + "\n");
+        if (len(st["manifest"]["dependencies"]) > 0) { push(warns, "صيغة single لا تحمل التبعيات — ثبّتها بنفسك"); }
+    }
+    ckStep("Finished", result["path"]);
+    return result;
+}
+
+// حذف شجرة مجلد (آمن: لا يلمس إلا ما تحت المسار المعطى)
+fun ckRemoveTree(dir) {
+    if (dir == "" || dir == "/" || dir == "." || dir == "..") { fail("رفض حذف المسار: " + dir); }
+    let ents = fs.scanDir(dir);
+    if (ents == nil) { return nil; }
+    for (let i = 0; i < len(ents); i = i + 1) {
+        let p = ckJoin(dir, ents[i]["name"]);
+        if (ents[i]["isDir"]) { ckRemoveTree(p); } else { deleteFile(p); }
+    }
+    deleteFile(dir);      // ::remove يحذف المجلد الفارغ أيضاً
+    return nil;
+}
+
+// نسخ شجرة ملفات (للتبعيات داخل بيئة الاختبار)
+fun ckCopyTree(src, dst) {
+    let ents = fs.scanDir(src);
+    if (ents == nil) { return nil; }
+    for (let i = 0; i < len(ents); i = i + 1) {
+        let nm = ents[i]["name"];
+        if (ents[i]["isDir"]) { ckCopyTree(ckJoin(src, nm), ckJoin(dst, nm)); }
+        else { writeFile(ckJoin(dst, nm), readFile(ckJoin(src, nm))); }
+    }
+    return nil;
+}
