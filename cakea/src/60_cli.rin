@@ -1,0 +1,409 @@
+// ============================================================================
+//  60_cli.rin — الأوامر وواجهة سطر الأوامر
+//  cakea new|init|check|build|install|add|remove|update|info|list|url|clean|test|publish|version|help
+// ============================================================================
+
+let CK_HELP = "Cakea_Cake255 " + CK_VERSION + " — أداة بناء حزم ومكتبات Rin/indsin/piano وتثبيتها من الإنترنت وGitHub
+
+الاستخدام:  cakea <أمر> [خيارات]        (الافتراضي: المشروع في المجلد الحالي، أو --dir <مسار>)
+
+  new <اسم>               ينشئ مشروع مكتبة جديداً (lib/.Cakeafile + src/ + tests/)
+  init                    ينشئ lib/.Cakeafile في المجلد الحالي
+  check                   يتحقق من Cakeafile ويعرض الأخطاء والتحذيرات
+  build [--format F]      يبني الحزمة (F = cakepkg | folder | single) [--optimize] [--compile] [--no-sign]
+  install [--locked]      يثبّت [dependencies] في lib/ ويكتب Cakea.lock
+  add <مصدر> [--name N]   يضيف تبعية ويثبّتها. المصدر: اسم@^1.0 | github:user/repo@v1 | https://…cakepkg#sha256=… | path:../x
+  remove <اسم>            يحذف التبعية من Cakeafile ومن lib/
+  update [اسم]            يعيد الحلّ متجاهلاً القفل
+  info                    معلومات الحزمة والتبعيات
+  list                    الحزم المثبّتة في lib/
+  url <ملف.og.rin>        يطبع سطر @import مثبّتاً بـ sha256 لملف مبني بصيغة single
+  clean                   يحذف مجلد الإخراج و .cakea/
+  test                    يجهّز مشغّل الاختبارات tests.enabled (يُنفَّذ بواسطة سكربت cakea)
+  publish --to <مجلد>     ينشر الحزمة في سجلّ ساكن (مجلد) ويحدّث فهرس <اسم>.json
+  version | help
+";
+
+// ----------------------------------------------------------------- تحليل الوسائط
+// يُرجع {"cmd", "pos": [...], "flags": {name: value|true}}
+fun ckParseArgs(argv) {
+    let flags = {};
+    let pos = [];
+    let cmd = "";
+    let i = 0;
+    let withValue = ["dir", "format", "name", "to", "registry"];
+    while (i < len(argv)) {
+        let a = argv[i];
+        if (ckStarts(a, "--")) {
+            let nm = substr(a, 2, len(a) - 2);
+            let eq = indexOf(nm, "=");
+            if (eq > 0) { flags[substr(nm, 0, eq)] = substr(nm, eq + 1, len(nm) - eq - 1); }
+            else if (ckContainsItem(withValue, nm) && i + 1 < len(argv)) { flags[nm] = argv[i + 1]; i = i + 1; }
+            else { flags[nm] = true; }
+        } else if (cmd == "") { cmd = a; }
+        else { push(pos, a); }
+        i = i + 1;
+    }
+    return {"cmd": cmd, "pos": pos, "flags": flags};
+}
+
+// ----------------------------------------------------------------- القوالب
+fun ckTemplateCakeafile(name) {
+    return "@CAKEAFILE =
+[package]
+name = \"" + name + "\"
+version = \"0.1.0\"
+description = \"\"
+author = \"\"
+license = \"MIT\"
+type = \"library\"
+
+[engine]
+builder = \"Cakea_Cake255\"
+version = \"" + CK_VERSION + "\"
+
+[language]
+primary = \"rin\"
+supported = [\"rin\"]
+
+[source]
+directory = \"src\"
+entry = \"src/main.og.rin\"
+include = [\"src/**/*.rin\", \"src/**/*.zpp\"]
+exclude = [\"tests/**\", \"build/**\"]
+
+[build]
+output = \"dist\"
+format = \"cakepkg\"
+optimize = false
+compile = false
+
+[dependencies]
+
+[remote]
+enabled = true
+allow_http = false
+allow_https = true
+
+[export]
+package = true
+manifest = true
+resources = true
+include_readme = true
+
+[security]
+verify_checksum = true
+verify_signature = false
+
+[tests]
+enabled = true
+directory = \"tests\"
+
+[publish]
+enabled = false
+registry = \"\"
+";
+}
+
+fun ckValidNameOrFail(n) {
+    if (!ckValidName(n)) { fail("اسم غير صالح '" + n + "' — أحرف إنجليزية صغيرة/أرقام/_/- وتبدأ بحرف (2-64)"); }
+}
+
+fun ckCmdNew(base, name, flat) {
+    ckValidNameOrFail(name);
+    let root = base;
+    if (!flat) { root = ckJoin(base, name); }
+    if (fileExists(ckJoin(root, "lib/.Cakeafile"))) { fail("lib/.Cakeafile موجود مسبقاً في " + root); }
+    writeFile(ckJoin(root, "lib/.Cakeafile"), ckTemplateCakeafile(name));
+    if (!fileExists(ckJoin(root, "src/main.og.rin"))) {
+        writeFile(ckJoin(root, "src/main.og.rin"), "// " + name + " — نقطة دخول المكتبة\nfun " + replace(name, "-", "_") + "Hello(who) {\n    return \"hello, \" + who;\n}\n");
+    }
+    if (!fileExists(ckJoin(root, "tests/test_main.rin"))) {
+        writeFile(ckJoin(root, "tests/test_main.rin"), "@import \"" + name + "\";\n\nif (" + replace(name, "-", "_") + "Hello(\"rin\") != \"hello, rin\") { fail(\"test_main: unexpected result\"); }\nprint \"ok test_main\";\n");
+    }
+    if (!fileExists(ckJoin(root, "README.md"))) { writeFile(ckJoin(root, "README.md"), "# " + name + "\n\nمكتبة Rin مبنية بـ Cakea_Cake255.\n"); }
+    if (!fileExists(ckJoin(root, ".gitignore"))) { writeFile(ckJoin(root, ".gitignore"), "dist/\n.cakea/\n"); }
+    ckStep("Created", root);
+    return root;
+}
+
+// ----------------------------------------------------------------- تحرير Cakeafile نصياً (يحفظ التعليقات والتنسيق)
+fun ckEditDependency(src, name, specText, remove) {
+    let lines = split(src, "\n");
+    let inDeps = false;
+    let at = -1;          // سطر الترويسة [dependencies]
+    let found = -1;
+    for (let i = 0; i < len(lines); i = i + 1) {
+        let t = trim(lines[i]);
+        if (ckStarts(t, "[")) {
+            inDeps = (t == "[dependencies]");
+            if (inDeps) { at = i; }
+            continue;
+        }
+        if (inDeps && (ckStarts(t, name + " ") || ckStarts(t, name + "=") || ckStarts(t, "\"" + name + "\""))) { found = i; }
+    }
+    let newLine = name + " = " + ckTomlQuote(specText);
+    if (remove) {
+        if (found < 0) { return nil; }
+        let out = [];
+        for (let i = 0; i < len(lines); i = i + 1) { if (i != found) { push(out, lines[i]); } }
+        return join(out, "\n");
+    }
+    if (found >= 0) { lines[found] = newLine; return join(lines, "\n"); }
+    if (at >= 0) {
+        let out = [];
+        for (let i = 0; i < len(lines); i = i + 1) { push(out, lines[i]); if (i == at) { push(out, newLine); } }
+        return join(out, "\n");
+    }
+    return src + (ckEnds(src, "\n") ? "" : "\n") + "\n[dependencies]\n" + newLine + "\n";
+}
+
+// "اسم@^1.0" | "github:u/r@v1" | رابط | path:..  ←  {"name", "spec"}
+fun ckParseAddSpec(raw, nameFlag) {
+    let s = trim(raw);
+    if (ckStarts(s, "github:") || ckStarts(s, "https://") || ckStarts(s, "http://") || ckStarts(s, "path:") || ckStarts(s, "./") || ckStarts(s, "../")) {
+        let name = nameFlag;
+        if (name == "" || name == true) {
+            let base = s;
+            if (ckStarts(s, "github:")) { let g = ckParseGithub(s); if (has(g, "error")) { fail(g["error"]); } base = g["repo"]; }
+            let pin = indexOf(base, "#");
+            if (pin >= 0) { base = substr(base, 0, pin); }
+            base = ckBaseName(base);
+            if (ckEnds(base, CK_PKG_EXT)) { base = substr(base, 0, len(base) - len(CK_PKG_EXT)); }
+            if (ckEnds(base, ".og.rin")) { base = substr(base, 0, len(base) - 7); }
+            // name-1.2.3 ← name
+            let m = base;
+            let dash = len(m) - 1;
+            while (dash > 0 && m[dash] != "-") { dash = dash - 1; }
+            if (dash > 0 && semver.valid(substr(m, dash + 1, len(m) - dash - 1))) { m = substr(m, 0, dash); }
+            name = lower(replace(m, ".", "-"));
+        }
+        return {"name": name, "spec": s};
+    }
+    let at = indexOf(s, "@");
+    if (at > 0) { return {"name": substr(s, 0, at), "spec": substr(s, at + 1, len(s) - at - 1)}; }
+    return {"name": s, "spec": "*"};
+}
+
+// ----------------------------------------------------------------- النشر في سجلّ ساكن
+fun ckPublish(dir, to, opts) {
+    let project = ckLoadProject(dir);
+    if (!project["ok"]) { fail("Cakeafile غير صالح:\n  - " + join(project["errors"], "\n  - ")); }
+    if (project["doc"]["publish"]["enabled"] != true && !ckGet(opts, "force", false)) {
+        fail("publish.enabled = false — فعّله في Cakeafile لنشر الحزمة (أو استخدم --force)");
+    }
+    let r = ckBuild(dir, {"format": "cakepkg"});
+    let name = r["name"];
+    let ver = r["version"];
+    if (ckStarts(to, "http")) { fail("النشر إلى http(s) غير مدعوم: انشر المجلد على استضافة ساكنة (GitHub Pages…) ثم اضبط publish.registry"); }
+    let fileName = name + "-" + ver + CK_PKG_EXT;
+    let idxPath = ckJoin(to, name + ".json");
+    let idx = {"name": name, "versions": {}};
+    if (fileExists(idxPath)) { idx = json.parse(readFile(idxPath)); }
+    if (has(idx["versions"], ver) && !ckGet(opts, "force", false)) { fail("الإصدار " + ver + " منشور مسبقاً (الإصدارات ثابتة) — ارفع الإصدار أو استخدم --force"); }
+    writeFile(ckJoin(to, fileName), readFile(r["path"]));
+    let man = json.parse(zip.read(r["path"], CK_MANIFEST));
+    idx["versions"][ver] = {"url": fileName, "sha256": r["sha256"], "dependencies": man["dependencies"]};
+    writeFile(idxPath, json.stringify(idx, 2) + "\n");
+    ckStep("Published", name + " v" + ver + " → " + to);
+    return r;
+}
+
+// ----------------------------------------------------------------- تنفيذ الأوامر
+fun ckPrintResult(r) {
+    for (let i = 0; i < len(r["warnings"]); i = i + 1) { ckWarn(r["warnings"][i]); }
+}
+
+// يُرجع رمز الخروج (0 نجاح، 1 خطأ). أمر test يطبع سطراً أخيراً CAKEA_RUN:<مسار> ليشغّله السكربت cakea
+fun ckRun(argv) {
+    let pa = ckParseArgs(argv);
+    let cmd = pa["cmd"];
+    let fl = pa["flags"];
+    let dir = ".";
+    if (has(fl, "dir") && fl["dir"] != true) { dir = fl["dir"]; }
+    if (has(fl, "quiet")) { CK_QUIET = true; }
+    if (has(fl, "color")) { CK_COLOR = true; }
+    if (cmd == "" || cmd == "help" || has(fl, "help")) { print CK_HELP; return 0; }
+    if (cmd == "version" || has(fl, "version")) { print CK_BUILDER + " " + CK_VERSION; return 0; }
+    try {
+        if (cmd == "new") {
+            if (len(pa["pos"]) < 1) { fail("الاستخدام: cakea new <اسم>"); }
+            ckCmdNew(dir, pa["pos"][0], false);
+            return 0;
+        }
+        if (cmd == "init") {
+            let nm = ckBaseName(ckNormPath(dir) == "." ? Env.get("PWD", "package") : ckNormPath(dir));
+            nm = lower(replace(nm, " ", "-"));
+            if (len(pa["pos"]) > 0) { nm = pa["pos"][0]; }
+            ckCmdNew(dir, nm, true);
+            return 0;
+        }
+        if (cmd == "check") {
+            let p = ckLoadProject(dir);
+            for (let i = 0; i < len(p["warnings"]); i = i + 1) { ckWarn(p["warnings"][i]); }
+            for (let i = 0; i < len(p["errors"]); i = i + 1) { print ckPaint("1;31", "error:") + " " + p["errors"][i]; }
+            if (p["ok"]) { ckStep("Checked", p["path"] + " ✓"); return 0; }
+            return 1;
+        }
+        if (cmd == "build") {
+            let o = {};
+            if (has(fl, "format") && fl["format"] != true) { o["format"] = fl["format"]; }
+            if (has(fl, "optimize")) { o["optimize"] = true; }
+            if (has(fl, "compile")) { o["compile"] = true; }
+            if (has(fl, "no-sign")) { o["sign"] = false; }
+            let r = ckBuild(dir, o);
+            ckPrintResult(r);
+            if (r["sha256"] != "") { ckSay("sha256 " + r["sha256"]); }
+            if (r["stats"]["optimized"] && r["stats"]["saved"] > 0) { ckSay("وُفّر " + toString(r["stats"]["saved"]) + " بايت بالتصغير"); }
+            return 0;
+        }
+        if (cmd == "install" || cmd == "update") {
+            let o = {"locked": has(fl, "locked")};
+            if (cmd == "update") {
+                let lk = ckJoin(ckLoadProject(dir)["root"], CK_LOCKFILE);
+                if (len(pa["pos"]) == 0 && fileExists(lk)) { deleteFile(lk); }
+                else if (len(pa["pos"]) > 0) { o["only"] = pa["pos"][0]; }
+            }
+            let r = ckInstall(dir, o);
+            ckSay("تم: " + toString(len(keys(r["installed"]))) + " حزمة");
+            return 0;
+        }
+        if (cmd == "add") {
+            if (len(pa["pos"]) < 1) { fail("الاستخدام: cakea add <مصدر>"); }
+            let a = ckParseAddSpec(pa["pos"][0], ckGet(fl, "name", ""));
+            ckValidNameOrFail(a["name"]);
+            let d = ckParseDep(a["name"], a["spec"]);
+            if (has(d, "error")) { fail(d["error"]); }
+            let found = ckFindCakeafile(dir);
+            if (found == nil) { fail("لا يوجد Cakeafile — استخدم cakea init"); }
+            let edited = ckEditDependency(readFile(found["path"]), a["name"], a["spec"], false);
+            // نتحقق من أن الملف المعدَّل صالح قبل أن نكتبه
+            ckParseCakeafile(edited, found["path"]);
+            writeFile(found["path"], edited);
+            ckStep("Added", a["name"] + " = " + a["spec"]);
+            let original = readFile(found["path"]);
+            try { ckInstall(dir, {"only": a["name"]}); }
+            catch (e2) {
+                // فشل التثبيت: نُرجع Cakeafile كما كان حتى لا يبقى إدخال معطوب
+                writeFile(found["path"], ckEditDependency(original, a["name"], "", true) ?? original);
+                fail(ckMsg(e2));
+            }
+            return 0;
+        }
+        if (cmd == "remove") {
+            if (len(pa["pos"]) < 1) { fail("الاستخدام: cakea remove <اسم>"); }
+            let nm = pa["pos"][0];
+            let found = ckFindCakeafile(dir);
+            if (found == nil) { fail("لا يوجد Cakeafile"); }
+            let edited = ckEditDependency(readFile(found["path"]), nm, "", true);
+            if (edited == nil) { fail("التبعية '" + nm + "' غير موجودة في [dependencies]"); }
+            writeFile(found["path"], edited);
+            ckRemoveTree(ckJoin(found["root"], "lib/" + nm + ".og.rin"));
+            let lock = ckReadLock(found["root"]);
+            if (has(lock, nm)) {
+                let merged = {};
+                let ln = keys(lock);
+                for (let i = 0; i < len(ln); i = i + 1) {
+                    if (ln[i] != nm) { merged[ln[i]] = {"version": lock[ln[i]]["version"], "source": lock[ln[i]]["source"], "archive": lock[ln[i]]["archive"], "sha256": lock[ln[i]]["package"], "signed": ckGet(lock[ln[i]], "signed", false)}; }
+                }
+                ckWriteLock(found["root"], merged);
+            }
+            ckStep("Removed", nm);
+            return 0;
+        }
+        if (cmd == "info") {
+            let p = ckLoadProject(dir);
+            let pk = p["doc"]["package"];
+            print pk["name"] + " v" + pk["version"] + " (" + pk["type"] + ")";
+            if (pk["description"] != "") { print "  " + pk["description"]; }
+            print "  اللغة: " + p["doc"]["language"]["primary"] + "  [" + join(ckAsList(p["doc"]["language"]["supported"]), ", ") + "]";
+            print "  الإخراج: " + p["doc"]["build"]["output"] + "/ (" + p["doc"]["build"]["format"] + ")";
+            let dn = ckSortedKeys(p["doc"]["dependencies"]);
+            print "  التبعيات: " + (len(dn) == 0 ? "لا شيء" : "");
+            for (let i = 0; i < len(dn); i = i + 1) { print "    " + dn[i] + " = " + toString(p["doc"]["dependencies"][dn[i]]); }
+            return 0;
+        }
+        if (cmd == "list") {
+            let found = ckFindCakeafile(dir);
+            let root = dir;
+            if (found != nil) { root = found["root"]; }
+            let ents = fs.scanDir(ckJoin(root, "lib"));
+            let n = 0;
+            if (ents != nil) {
+                for (let i = 0; i < len(ents); i = i + 1) {
+                    let nm = ents[i]["name"];
+                    if (ents[i]["isDir"] && ckEnds(nm, ".og.rin")) {
+                        let mf = ckJoin(ckJoin(root, "lib/" + nm), CK_MANIFEST);
+                        let v = "?";
+                        if (fileExists(mf)) { v = json.parse(readFile(mf))["version"]; }
+                        print substr(nm, 0, len(nm) - 7) + " " + v;
+                        n = n + 1;
+                    }
+                }
+            }
+            if (n == 0) { print "لا توجد حزم مثبّتة"; }
+            return 0;
+        }
+        if (cmd == "url") {
+            if (len(pa["pos"]) < 1) { fail("الاستخدام: cakea url <ملف.og.rin>"); }
+            let f = pa["pos"][0];
+            if (!fileExists(f)) { fail("الملف غير موجود: " + f); }
+            let h = sec.sha256(readFile(f));
+            let base = Env.get("CAKEA_PUBLIC_URL", "https://example.com/" + ckBaseName(f));
+            print "@import \"" + base + "#sha256=" + h + "\";";
+            return 0;
+        }
+        if (cmd == "clean") {
+            let p = ckLoadProject(dir);
+            ckRemoveTree(ckJoin(p["root"], p["doc"]["build"]["output"]));
+            ckRemoveTree(ckJoin(p["root"], ".cakea"));
+            ckStep("Cleaned", p["doc"]["build"]["output"] + "/ و .cakea/");
+            return 0;
+        }
+        if (cmd == "test") {
+            let p = ckLoadProject(dir);
+            if (!p["doc"]["tests"]["enabled"]) { ckSay("tests.enabled = false — لا اختبارات"); return 0; }
+            let td = ckJoin(p["root"], p["doc"]["tests"]["directory"]);
+            let all = ckWalk(td, "", [], []);
+            let tdir = ckJoin(p["root"], ".cakea/test");
+            ckRemoveTree(tdir);
+            // الحزمة قيد الاختبار + تبعياتها المثبّتة تُجهَّز في .cakea/test/lib كي ينجح @import "اسمها"
+            let st = ckStage(p, {});
+            ckWriteEntries(st["entries"], ckJoin(tdir, "lib/" + p["doc"]["package"]["name"] + ".og.rin"));
+            let libEnts = fs.scanDir(ckJoin(p["root"], "lib"));
+            if (libEnts != nil) {
+                for (let i = 0; i < len(libEnts); i = i + 1) {
+                    let nm = libEnts[i]["name"];
+                    if (libEnts[i]["isDir"] && ckEnds(nm, ".og.rin") && nm != p["doc"]["package"]["name"] + ".og.rin") {
+                        ckCopyTree(ckJoin(p["root"], "lib/" + nm), ckJoin(tdir, "lib/" + nm));
+                    }
+                }
+            }
+            let lines = ["// مولَّد بواسطة cakea test — لا تعدّله"];
+            let n = 0;
+            for (let i = 0; i < len(all); i = i + 1) {
+                if (ckEnds(all[i], ".rin") && ckStarts(ckBaseName(all[i]), "test")) {
+                    push(lines, "print \"▶ " + all[i] + "\";");
+                    push(lines, "@import \"../../" + p["doc"]["tests"]["directory"] + "/" + all[i] + "\";");
+                    n = n + 1;
+                }
+            }
+            if (n == 0) { ckSay("لا توجد ملفات test*.rin في " + p["doc"]["tests"]["directory"] + "/"); return 0; }
+            let rp = ckJoin(tdir, "run.rin");
+            writeFile(rp, join(lines, "\n") + "\n");
+            print "CAKEA_RUN:" + rp;
+            return 0;
+        }
+        if (cmd == "publish") {
+            if (!has(fl, "to") || fl["to"] == true) { fail("الاستخدام: cakea publish --to <مجلد-السجلّ>"); }
+            ckPublish(dir, fl["to"], {"force": has(fl, "force")});
+            return 0;
+        }
+        print "أمر غير معروف: " + cmd + "\n";
+        print CK_HELP;
+        return 1;
+    } catch (e) {
+        print ckPaint("1;31", "error:") + " " + ckMsg(e);
+        return 1;
+    }
+}
