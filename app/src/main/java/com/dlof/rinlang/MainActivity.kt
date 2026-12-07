@@ -1605,7 +1605,7 @@ class MainActivity : RinBaseActivity() {
                 return true
             }
             ProjectType.TERMINAL_APP -> {
-                startActivity(Intent(this, LinuxTerminalActivity::class.java)
+                startActivity(android.content.Intent(this, LinuxTerminalActivity::class.java)
                     .putExtra(LinuxTerminalActivity.EXTRA_INITIAL_LINE, "panda run \"${p.name}\""))
                 return true
             }
