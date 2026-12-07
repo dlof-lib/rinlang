@@ -1,0 +1,399 @@
+// ============================================================================
+//  10_toml.rin — محلّل TOML كامل بما يكفي لـ Cakeafile (مكتوب بـ Rin)
+//  يدعم: [a.b] و [[a.b]] ، مفاتيح مقتبسة/منقّطة، نصوص "..." '...' """...""" '''...''',
+//        أرقام (مع _ )، true/false، مصفوفات متداخلة متعددة الأسطر، جداول مضمَّنة { k = v }.
+//  لا يدعم التواريخ (تُكتب نصاً). يُرجع map متداخلة. الأخطاء: fail("Cakeafile:سطر: ...").
+// ============================================================================
+
+fun ckTomlLine(st) {
+    let n = 1;
+    let s = st["s"];
+    let stop = st["i"];
+    if (stop > len(s)) { stop = len(s); }
+    for (let k = 0; k < stop; k = k + 1) { if (s[k] == "\n") { n = n + 1; } }
+    return n;
+}
+
+fun ckTomlErr(st, msg) {
+    fail(st["name"] + ":" + toString(ckTomlLine(st)) + ": " + msg);
+}
+
+fun ckTomlPeek(st) {
+    if (st["i"] >= len(st["s"])) { return ""; }
+    return st["s"][st["i"]];
+}
+
+fun ckTomlAhead(st, lit) {
+    return substr(st["s"], st["i"], len(lit)) == lit;
+}
+
+fun ckTomlSkipWs(st) {
+    while (st["i"] < len(st["s"])) {
+        let c = st["s"][st["i"]];
+        if (c == " " || c == "\t") { st["i"] = st["i"] + 1; } else { break; }
+    }
+}
+
+// يتخطى مسافات وأسطراً وتعليقات (داخل المصفوفات والجداول المضمَّنة)
+fun ckTomlSkipAll(st) {
+    while (st["i"] < len(st["s"])) {
+        let c = st["s"][st["i"]];
+        if (c == " " || c == "\t" || c == "\n" || c == "\r") { st["i"] = st["i"] + 1; }
+        else if (c == "#") {
+            while (st["i"] < len(st["s"]) && st["s"][st["i"]] != "\n") { st["i"] = st["i"] + 1; }
+        } else { break; }
+    }
+}
+
+fun ckTomlIsBare(c) { return ckIsAlnum(c) || c == "_" || c == "-"; }
+
+fun ckHex4(h) {
+    let v = 0;
+    let digs = "0123456789abcdef";
+    let hl = lower(h);
+    for (let i = 0; i < len(hl); i = i + 1) {
+        let d = indexOf(digs, hl[i]);
+        if (d < 0) { return -1; }
+        v = v * 16 + d;
+    }
+    return v;
+}
+
+// ترميز نقطة يونيكود إلى UTF-8
+fun ckUtf8(cp) {
+    if (cp < 128) { return chr(cp); }
+    if (cp < 2048) { return chr(192 + floor(cp / 64)) + chr(128 + cp % 64); }
+    if (cp < 65536) { return chr(224 + floor(cp / 4096)) + chr(128 + floor(cp / 64) % 64) + chr(128 + cp % 64); }
+    return chr(240 + floor(cp / 262144)) + chr(128 + floor(cp / 4096) % 64) + chr(128 + floor(cp / 64) % 64) + chr(128 + cp % 64);
+}
+
+// نص بين اقتباسات مزدوجة (st["i"] عند أول ")
+fun ckTomlBasicString(st) {
+    let s = st["s"];
+    let multi = ckTomlAhead(st, "\"\"\"");
+    let out = "";
+    if (multi) {
+        st["i"] = st["i"] + 3;
+        if (ckTomlPeek(st) == "\r") { st["i"] = st["i"] + 1; }
+        if (ckTomlPeek(st) == "\n") { st["i"] = st["i"] + 1; }
+    } else { st["i"] = st["i"] + 1; }
+    while (true) {
+        if (st["i"] >= len(s)) { ckTomlErr(st, "نص غير مغلق"); }
+        let c = s[st["i"]];
+        if (multi && ckTomlAhead(st, "\"\"\"")) { st["i"] = st["i"] + 3; return out; }
+        if (!multi && c == "\"") { st["i"] = st["i"] + 1; return out; }
+        if (!multi && c == "\n") { ckTomlErr(st, "نص غير مغلق (نهاية سطر)"); }
+        if (c == "\\") {
+            st["i"] = st["i"] + 1;
+            let n = ckTomlPeek(st);
+            if (n == "n") { out = out + "\n"; }
+            else if (n == "t") { out = out + "\t"; }
+            else if (n == "r") { out = out + "\r"; }
+            else if (n == "b") { out = out + chr(8); }
+            else if (n == "f") { out = out + chr(12); }
+            else if (n == "\"") { out = out + "\""; }
+            else if (n == "\\") { out = out + "\\"; }
+            else if (n == "u" || n == "U") {
+                let w = 4;
+                if (n == "U") { w = 8; }
+                let cp = ckHex4(substr(s, st["i"] + 1, w));
+                if (cp < 0) { ckTomlErr(st, "تسلسل \\u غير صالح"); }
+                out = out + ckUtf8(cp);
+                st["i"] = st["i"] + w;
+            }
+            else if (multi && (n == "\n" || n == " " || n == "\t" || n == "\r")) {
+                // سطر مستمر: \ في نهاية السطر يأكل المسافات حتى أول محرف
+                while (st["i"] < len(s) && (s[st["i"]] == " " || s[st["i"]] == "\t" || s[st["i"]] == "\n" || s[st["i"]] == "\r")) { st["i"] = st["i"] + 1; }
+                st["i"] = st["i"] - 1;
+            }
+            else { ckTomlErr(st, "هروب غير معروف: \\" + n); }
+            st["i"] = st["i"] + 1;
+        } else {
+            out = out + c;
+            st["i"] = st["i"] + 1;
+        }
+    }
+}
+
+fun ckTomlLiteralString(st) {
+    let s = st["s"];
+    let multi = ckTomlAhead(st, "'''");
+    let out = "";
+    if (multi) {
+        st["i"] = st["i"] + 3;
+        if (ckTomlPeek(st) == "\r") { st["i"] = st["i"] + 1; }
+        if (ckTomlPeek(st) == "\n") { st["i"] = st["i"] + 1; }
+    } else { st["i"] = st["i"] + 1; }
+    while (true) {
+        if (st["i"] >= len(s)) { ckTomlErr(st, "نص غير مغلق"); }
+        let c = s[st["i"]];
+        if (multi && ckTomlAhead(st, "'''")) { st["i"] = st["i"] + 3; return out; }
+        if (!multi && c == "'") { st["i"] = st["i"] + 1; return out; }
+        if (!multi && c == "\n") { ckTomlErr(st, "نص غير مغلق (نهاية سطر)"); }
+        out = out + c;
+        st["i"] = st["i"] + 1;
+    }
+}
+
+// مفتاح واحد (مجرّد أو مقتبس)
+fun ckTomlKeyPart(st) {
+    let c = ckTomlPeek(st);
+    if (c == "\"") { return ckTomlBasicString(st); }
+    if (c == "'") { return ckTomlLiteralString(st); }
+    let out = "";
+    while (st["i"] < len(st["s"]) && ckTomlIsBare(st["s"][st["i"]])) {
+        out = out + st["s"][st["i"]];
+        st["i"] = st["i"] + 1;
+    }
+    if (out == "") { ckTomlErr(st, "توقعت اسم مفتاح"); }
+    return out;
+}
+
+// مفتاح منقّط: a.b."c d"  → ["a","b","c d"]
+fun ckTomlKey(st) {
+    let parts = [];
+    ckTomlSkipWs(st);
+    push(parts, ckTomlKeyPart(st));
+    ckTomlSkipWs(st);
+    while (ckTomlPeek(st) == ".") {
+        st["i"] = st["i"] + 1;
+        ckTomlSkipWs(st);
+        push(parts, ckTomlKeyPart(st));
+        ckTomlSkipWs(st);
+    }
+    return parts;
+}
+
+fun ckTomlNumber(st) {
+    let start = st["i"];
+    let s = st["s"];
+    while (st["i"] < len(s)) {
+        let c = s[st["i"]];
+        if (ckIsAlnum(c) || c == "+" || c == "-" || c == "." || c == "_") { st["i"] = st["i"] + 1; } else { break; }
+    }
+    let raw = substr(s, start, st["i"] - start);
+    if (raw == "true") { return true; }
+    if (raw == "false") { return false; }
+    let clean = replace(raw, "_", "");
+    if (clean == "") { ckTomlErr(st, "قيمة غير مفهومة"); }
+    let ok = true;
+    let dots = 0;
+    for (let k = 0; k < len(clean); k = k + 1) {
+        let c = clean[k];
+        if (c == "." ) { dots = dots + 1; }
+        else if (ckIsDigit(c)) { }
+        else if ((c == "-" || c == "+") && k == 0 && len(clean) > 1) { }
+        else { ok = false; }
+    }
+    if (!ok || dots > 1) { ckTomlErr(st, "قيمة غير مفهومة: " + raw + " (النصوص تُكتب بين اقتباسات)"); }
+    return toNumber(clean);
+}
+
+fun ckTomlValue(st) {
+    ckTomlSkipWs(st);
+    let c = ckTomlPeek(st);
+    if (c == "") { ckTomlErr(st, "قيمة مفقودة بعد ="); }
+    if (c == "\"") { return ckTomlBasicString(st); }
+    if (c == "'") { return ckTomlLiteralString(st); }
+    if (c == "[") {
+        st["i"] = st["i"] + 1;
+        let arr = [];
+        ckTomlSkipAll(st);
+        while (ckTomlPeek(st) != "]") {
+            if (st["i"] >= len(st["s"])) { ckTomlErr(st, "مصفوفة غير مغلقة"); }
+            push(arr, ckTomlValue(st));
+            ckTomlSkipAll(st);
+            if (ckTomlPeek(st) == ",") { st["i"] = st["i"] + 1; ckTomlSkipAll(st); }
+            else if (ckTomlPeek(st) != "]") { ckTomlErr(st, "توقعت , أو ] في المصفوفة"); }
+        }
+        st["i"] = st["i"] + 1;
+        return arr;
+    }
+    if (c == "{") {
+        st["i"] = st["i"] + 1;
+        let tbl = {};
+        ckTomlSkipAll(st);
+        while (ckTomlPeek(st) != "}") {
+            if (st["i"] >= len(st["s"])) { ckTomlErr(st, "جدول مضمَّن غير مغلق"); }
+            let path = ckTomlKey(st);
+            ckTomlSkipWs(st);
+            if (ckTomlPeek(st) != "=") { ckTomlErr(st, "توقعت = بعد المفتاح"); }
+            st["i"] = st["i"] + 1;
+            let v = ckTomlValue(st);
+            ckTomlAssign(st, tbl, path, v);
+            ckTomlSkipAll(st);
+            if (ckTomlPeek(st) == ",") { st["i"] = st["i"] + 1; ckTomlSkipAll(st); }
+            else if (ckTomlPeek(st) != "}") { ckTomlErr(st, "توقعت , أو } في الجدول المضمَّن"); }
+        }
+        st["i"] = st["i"] + 1;
+        return tbl;
+    }
+    return ckTomlNumber(st);
+}
+
+// يسند قيمة إلى مسار منقّط داخل جدول (مع إنشاء الجداول الوسيطة وكشف التكرار)
+fun ckTomlAssign(st, tbl, path, v) {
+    let cur = tbl;
+    for (let k = 0; k < len(path) - 1; k = k + 1) {
+        let key = path[k];
+        if (!has(cur, key)) { cur[key] = {}; }
+        let nxt = cur[key];
+        if (type(nxt) == "array") { nxt = nxt[len(nxt) - 1]; }
+        if (type(nxt) != "map") { ckTomlErr(st, "المفتاح '" + key + "' ليس جدولاً"); }
+        cur = nxt;
+    }
+    let last = path[len(path) - 1];
+    if (has(cur, last)) { ckTomlErr(st, "المفتاح '" + join(path, ".") + "' مكرّر"); }
+    cur[last] = v;
+}
+
+// يفتح ترويسة جدول [a.b] أو [[a.b]] ويُرجع الـ map الحالي
+fun ckTomlOpenTable(st, root, path, isArray) {
+    let cur = root;
+    for (let k = 0; k < len(path); k = k + 1) {
+        let key = path[k];
+        let lastPart = (k == len(path) - 1);
+        if (lastPart && isArray) {
+            if (!has(cur, key)) { cur[key] = []; }
+            if (type(cur[key]) != "array") { ckTomlErr(st, "'" + key + "' ليس مصفوفة جداول"); }
+            let item = {};
+            push(cur[key], item);
+            return item;
+        }
+        if (!has(cur, key)) { cur[key] = {}; }
+        let nxt = cur[key];
+        if (type(nxt) == "array") { nxt = nxt[len(nxt) - 1]; }
+        if (type(nxt) != "map") { ckTomlErr(st, "'" + key + "' ليس جدولاً"); }
+        cur = nxt;
+    }
+    return cur;
+}
+
+fun ckTomlParse(src, name) {
+    let st = {"s": replace(src, "\r\n", "\n"), "i": 0, "name": name};
+    let root = {};
+    let cur = root;
+    let seenTables = {};
+    while (true) {
+        ckTomlSkipAll(st);
+        if (st["i"] >= len(st["s"])) { break; }
+        let c = ckTomlPeek(st);
+        if (c == "[") {
+            let isArr = ckTomlAhead(st, "[[");
+            if (isArr) { st["i"] = st["i"] + 2; } else { st["i"] = st["i"] + 1; }
+            let path = ckTomlKey(st);
+            if (isArr) {
+                if (!ckTomlAhead(st, "]]")) { ckTomlErr(st, "توقعت ]]"); }
+                st["i"] = st["i"] + 2;
+            } else {
+                if (ckTomlPeek(st) != "]") { ckTomlErr(st, "توقعت ]"); }
+                st["i"] = st["i"] + 1;
+            }
+            let id = join(path, "\u0001");
+            if (!isArr) {
+                if (has(seenTables, id)) { ckTomlErr(st, "الجدول [" + join(path, ".") + "] معرَّف مرتين"); }
+                seenTables[id] = true;
+            }
+            cur = ckTomlOpenTable(st, root, path, isArr);
+        } else {
+            let path = ckTomlKey(st);
+            ckTomlSkipWs(st);
+            if (ckTomlPeek(st) != "=") { ckTomlErr(st, "توقعت = بعد المفتاح '" + join(path, ".") + "'"); }
+            st["i"] = st["i"] + 1;
+            let v = ckTomlValue(st);
+            ckTomlAssign(st, cur, path, v);
+        }
+        ckTomlSkipWs(st);
+        let e = ckTomlPeek(st);
+        if (e == "#") { while (st["i"] < len(st["s"]) && st["s"][st["i"]] != "\n") { st["i"] = st["i"] + 1; } }
+        else if (e != "\n" && e != "") { ckTomlErr(st, "نص زائد بعد القيمة: '" + e + "'"); }
+    }
+    return root;
+}
+
+// ----------------------------------------------------------------- التسلسل (للأقفال و disconom.toml)
+fun ckTomlQuote(s) {
+    let out = "\"";
+    for (let i = 0; i < len(s); i = i + 1) {
+        let c = s[i];
+        if (c == "\"") { out = out + "\\\""; }
+        else if (c == "\\") { out = out + "\\\\"; }
+        else if (c == "\n") { out = out + "\\n"; }
+        else if (c == "\t") { out = out + "\\t"; }
+        else if (c == "\r") { out = out + "\\r"; }
+        else { out = out + c; }
+    }
+    return out + "\"";
+}
+
+fun ckTomlKeyOut(k) {
+    let ok = len(k) > 0;
+    for (let i = 0; i < len(k); i = i + 1) { if (!ckTomlIsBare(k[i])) { ok = false; } }
+    if (ok) { return k; }
+    return ckTomlQuote(k);
+}
+
+fun ckTomlValueOut(v) {
+    let t = type(v);
+    if (t == "string") { return ckTomlQuote(v); }
+    if (t == "bool") { if (v) { return "true"; } return "false"; }
+    if (t == "number") { return toString(v); }
+    if (t == "array") {
+        let parts = [];
+        for (let i = 0; i < len(v); i = i + 1) { push(parts, ckTomlValueOut(v[i])); }
+        return "[" + join(parts, ", ") + "]";
+    }
+    if (t == "map") {
+        let parts = [];
+        let ks = ckSortedKeys(v);
+        for (let i = 0; i < len(ks); i = i + 1) { push(parts, ckTomlKeyOut(ks[i]) + " = " + ckTomlValueOut(v[ks[i]])); }
+        return "{ " + join(parts, ", ") + " }";
+    }
+    return "\"\"";
+}
+
+// map ← TOML. القيم البسيطة أولاً ثم الجداول الفرعية؛ ترتيب المفاتيح أبجدي لناتج حتمي.
+// order: مصفوفة اختيارية بمفاتيح تُكتب أولاً بهذا الترتيب.
+fun ckTomlStringify(doc, order) {
+    let lines = [];
+    ckTomlEmit(lines, doc, [], order);
+    return join(lines, "\n") + "\n";
+}
+
+fun ckTomlEmit(lines, tbl, path, order) {
+    let ks = ckSortedKeys(tbl);
+    if (order != nil && len(path) == 0) {
+        let first = [];
+        for (let i = 0; i < len(order); i = i + 1) { if (has(tbl, order[i])) { push(first, order[i]); } }
+        for (let i = 0; i < len(ks); i = i + 1) { if (!ckContainsItem(first, ks[i])) { push(first, ks[i]); } }
+        ks = first;
+    }
+    let subs = [];
+    for (let i = 0; i < len(ks); i = i + 1) {
+        let v = tbl[ks[i]];
+        let isTbl = type(v) == "map";
+        let isTblArr = type(v) == "array" && len(v) > 0 && type(v[0]) == "map";
+        if (isTbl || isTblArr) { push(subs, ks[i]); }
+        else { push(lines, ckTomlKeyOut(ks[i]) + " = " + ckTomlValueOut(v)); }
+    }
+    for (let i = 0; i < len(subs); i = i + 1) {
+        let key = subs[i];
+        let v = tbl[key];
+        let np = [];
+        for (let k = 0; k < len(path); k = k + 1) { push(np, path[k]); }
+        push(np, key);
+        let head = [];
+        for (let k = 0; k < len(np); k = k + 1) { push(head, ckTomlKeyOut(np[k])); }
+        if (type(v) == "map") {
+            if (len(lines) > 0) { push(lines, ""); }
+            push(lines, "[" + join(head, ".") + "]");
+            ckTomlEmit(lines, v, np, nil);
+        } else {
+            for (let j = 0; j < len(v); j = j + 1) {
+                if (len(lines) > 0) { push(lines, ""); }
+                push(lines, "[[" + join(head, ".") + "]]");
+                ckTomlEmit(lines, v[j], np, nil);
+            }
+        }
+    }
+}
