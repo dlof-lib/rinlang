@@ -1,0 +1,217 @@
+// ============================================================================
+//  Cakea_Cake255 — أداة بناء الحزم والمكتبات الخارجية للغة Rin
+//  00_core.rin — الثوابت والدوال المساعدة العامة (نصوص، مسارات، أخطاء)
+//
+//  ملاحظة: هذا الجزء وبقية الأجزاء في cakea/src/ تُدمج بالترتيب في ملف واحد هو
+//  lib/cakea.og.rin بواسطة tools/gen_cakealib.py — لا تعدّل الملف المولَّد يدوياً.
+//  قواعد الكتابة: كل الدوال تبدأ بـ ck (لتفادي التضارب)، والمفاتيح تُكتب ["key"]
+//  (الكلمات file/text/link/save/merge/end محجوزة في اللغة ولا تصلح معرّفات).
+// ============================================================================
+
+let CK_VERSION = "0.1.0";
+let CK_BUILDER = "Cakea_Cake255";
+let CK_HEADER = "@CAKEAFILE";
+let CK_PKG_EXT = ".cakepkg";
+let CK_MANIFEST = "cakea.manifest.json";
+let CK_SIGNATURE = "cakea.sig";
+let CK_LOCKFILE = "Cakea.lock";
+let CK_MAX_PKG_BYTES = 67108864;    // 64MB سقف حجم حزمة مُنزَّلة
+
+// اللغات المعروفة ← امتداداتها
+let CK_LANGS = {
+    "rin": [".rin", ".zpp", ".rinz"],
+    "indsin": [".indsin"],
+    "piano": [".pia", ".piano"],
+    "cpp": [".cpp", ".cc", ".cxx", ".h", ".hpp"],
+    "python": [".py"]
+};
+let CK_FORMATS = ["cakepkg", "folder", "single"];
+let CK_TYPES = ["library", "app", "package", "plugin"];
+
+// ----------------------------------------------------------------- نصوص
+fun ckStarts(s, p) {
+    if (len(p) > len(s)) { return false; }
+    return substr(s, 0, len(p)) == p;
+}
+
+fun ckEnds(s, p) {
+    if (len(p) > len(s)) { return false; }
+    return substr(s, len(s) - len(p), len(p)) == p;
+}
+
+fun ckRepeat(s, n) {
+    let out = "";
+    for (let i = 0; i < n; i = i + 1) { out = out + s; }
+    return out;
+}
+
+fun ckPadRight(s, n) {
+    let out = toString(s);
+    while (len(out) < n) { out = out + " "; }
+    return out;
+}
+
+fun ckIsDigit(c) { return len(c) == 1 && ord(c) >= 48 && ord(c) <= 57; }
+
+fun ckIsAlnum(c) {
+    if (len(c) != 1) { return false; }
+    let o = ord(c);
+    return (o >= 48 && o <= 57) || (o >= 65 && o <= 90) || (o >= 97 && o <= 122);
+}
+
+// يحذف بادئة "[E0035] " التي يضيفها المحرك لرسائل الأخطاء
+fun ckMsg(e) {
+    let m = "";
+    if (type(e) == "map") {
+        if (has(e, "message")) { m = toString(e["message"]); } else { m = toString(e); }
+    } else { m = toString(e); }
+    if (ckStarts(m, "[E") && indexOf(m, "] ") > 0 && indexOf(m, "] ") < 8) {
+        m = substr(m, indexOf(m, "] ") + 2, len(m) - indexOf(m, "] ") - 2);
+    }
+    return m;
+}
+
+fun ckFail(msg) { fail(msg); }
+
+fun ckCountChar(s, ch) {
+    let n = 0;
+    for (let i = 0; i < len(s); i = i + 1) { if (s[i] == ch) { n = n + 1; } }
+    return n;
+}
+
+fun ckHasKey(m, k) { return type(m) == "map" && has(m, k); }
+
+fun ckGet(m, k, dflt) {
+    if (type(m) == "map" && has(m, k)) { return m[k]; }
+    return dflt;
+}
+
+// يضمن أن القيمة مصفوفة (قيمة مفردة → [قيمة]، nil → [])
+fun ckAsList(v) {
+    if (v == nil) { return []; }
+    if (type(v) == "array") { return v; }
+    return [v];
+}
+
+fun ckContainsItem(arr, x) {
+    for (let i = 0; i < len(arr); i = i + 1) { if (arr[i] == x) { return true; } }
+    return false;
+}
+
+fun ckSortedKeys(m) { return sort(keys(m)); }
+
+// ----------------------------------------------------------------- مسارات (دائماً بفاصل /)
+fun ckBaseName(p) {
+    let i = len(p) - 1;
+    while (i >= 0 && p[i] != "/") { i = i - 1; }
+    return substr(p, i + 1, len(p) - i - 1);
+}
+
+fun ckDirName(p) {
+    let i = len(p) - 1;
+    while (i >= 0 && p[i] != "/") { i = i - 1; }
+    if (i < 0) { return ""; }
+    if (i == 0) { return "/"; }
+    return substr(p, 0, i);
+}
+
+fun ckJoin(a, b) {
+    if (a == "" || a == ".") { return b; }
+    if (b == "" || b == ".") { return a; }
+    if (ckEnds(a, "/")) { return a + b; }
+    return a + "/" + b;
+}
+
+// يوحّد المسار: يحذف ./ المكرر و // ويحلّ ..
+fun ckNormPath(p) {
+    let abs = ckStarts(p, "/");
+    let parts = split(replace(p, "\\", "/"), "/");
+    let out = [];
+    for (let i = 0; i < len(parts); i = i + 1) {
+        let part = parts[i];
+        if (part == "" || part == ".") { continue; }
+        if (part == ".." && len(out) > 0 && out[len(out) - 1] != "..") { pop(out); continue; }
+        push(out, part);
+    }
+    let r = join(out, "/");
+    if (abs) { return "/" + r; }
+    if (r == "") { return "."; }
+    return r;
+}
+
+// مسار نسبي آمن داخل حزمة: ليس مطلقاً، بلا .. ولا \ ولا : ولا محارف تحكم
+fun ckSafeRel(p) {
+    if (type(p) != "string" || p == "") { return false; }
+    if (ckStarts(p, "/") || contains(p, "\\") || contains(p, ":") || contains(p, "\0")) { return false; }
+    let parts = split(p, "/");
+    for (let i = 0; i < len(parts); i = i + 1) {
+        if (parts[i] == "..") { return false; }
+    }
+    return true;
+}
+
+// المسار rel بالنسبة إلى base (إن كان تحته) وإلا nil
+fun ckRelTo(base, p) {
+    let b = ckNormPath(base);
+    let q = ckNormPath(p);
+    if (b == ".") { return q; }
+    if (q == b) { return ""; }
+    if (ckStarts(q, b + "/")) { return substr(q, len(b) + 1, len(q) - len(b) - 1); }
+    return nil;
+}
+
+// امتداد الملف بأحرف صغيرة مع النقطة ("" إن لم يوجد). ‎.og.rin ← ".rin"
+fun ckExt(p) {
+    let b = lower(ckBaseName(p));
+    let i = len(b) - 1;
+    while (i > 0 && b[i] != ".") { i = i - 1; }
+    if (i <= 0) { return ""; }
+    return substr(b, i, len(b) - i);
+}
+
+// اللغة المناسبة لملف حسب امتداده ("" إن لم تُعرف)
+fun ckLangOf(p) {
+    let e = ckExt(p);
+    let names = ckSortedKeys(CK_LANGS);
+    for (let i = 0; i < len(names); i = i + 1) {
+        if (ckContainsItem(CK_LANGS[names[i]], e)) { return names[i]; }
+    }
+    return "";
+}
+
+// ----------------------------------------------------------------- نتائج
+fun ckOk(extra) {
+    let r = {"ok": true};
+    if (type(extra) == "map") {
+        let ks = keys(extra);
+        for (let i = 0; i < len(ks); i = i + 1) { r[ks[i]] = extra[ks[i]]; }
+    }
+    return r;
+}
+
+// ----------------------------------------------------------------- الإخراج الملوّن (اختياري)
+let CK_COLOR = false;
+
+fun ckPaint(code, s) {
+    if (CK_COLOR) { return chr(27) + "[" + code + "m" + s + chr(27) + "[0m"; }
+    return s;
+}
+
+let CK_QUIET = false;
+
+fun ckSay(s) { if (!CK_QUIET) { print s; } }
+
+// سطر تقدّم بنمط cargo:  "     Building  اسم"
+fun ckStep(label, msg) {
+    if (CK_QUIET) { return nil; }
+    let pad = "";
+    let n = 12 - len(label);
+    for (let i = 0; i < n; i = i + 1) { pad = pad + " "; }
+    print ckPaint("1;32", pad + label) + " " + msg;
+    return nil;
+}
+
+fun ckWarn(msg) { if (!CK_QUIET) { print ckPaint("1;33", "warning:") + " " + msg; } }
+
+fun ckSetQuiet(v) { CK_QUIET = v; }
+fun ckSetColor(v) { CK_COLOR = v; }
