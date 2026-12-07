@@ -1,0 +1,86 @@
+// اختبارات Cakea_Cake255 — تُشغَّل من جذر المستودع:  rin tests/cakea/test_cakea.rin
+// تعمل بلا شبكة: التبعيات عبر path: ، ومجلد مؤقت .cakea_selftest يُحذف في النهاية.
+@import "lib/cakea.og.rin";
+
+let passed = 0;
+let failed = 0;
+fun check(name, cond) {
+    if (cond) { passed = passed + 1; } else { failed = failed + 1; print "FAIL: " + name; }
+}
+fun throws(f) { try { f(); return false; } catch (e) { return true; } }
+
+ckSetQuiet(true);
+let T = ".cakea_selftest";
+ckRemoveTree(T);
+
+// ---- TOML
+let d = ckTomlParse("a = 1\n[x.y]\nz = [1, 2, [3]]\ns = \"q\\u00e9\"\n[[t]]\nn = 1\n[[t]]\nn = {k = true}", "t");
+check("toml nested", d["x"]["y"]["z"][2][0] == 3);
+check("toml unicode", d["x"]["y"]["s"] == "qé");
+check("toml aot", len(d["t"]) == 2 && d["t"][1]["n"]["k"] == true);
+check("toml dup key", throws(fun() { ckTomlParse("a = 1\na = 2", "t"); }));
+check("toml bare string rejected", throws(fun() { ckTomlParse("a = hello", "t"); }));
+check("toml roundtrip", ckTomlParse(ckTomlStringify(d, nil), "t")["x"]["y"]["z"][1] == 2);
+
+// ---- Cakeafile
+let sample = "@CAKEAFILE =\n[package]\nname = \"math_plus\"\nversion = \"1.0.0\"\nlicense = \"MIT\"\n[engine]\nbuilder = \"Cakea_Cake255\"\nversion = \"0.1.0\"\n[language]\nprimary = \"rin\"\nsupported = [\"rin\", \"indsin\", \"piano\", \"cpp\", \"python\"]\n[dependencies]\nmath_core = \"^1.0.0\"\n";
+let doc = ckApplyDefaults(ckParseCakeafile(sample, "s")["doc"]);
+check("valid sample", ckValidate(doc, nil)["ok"]);
+check("header required", throws(fun() { ckParseCakeafile("[package]\nname = \"x\"", "s"); }));
+let bad = ckApplyDefaults(ckParseCakeafile(sample, "s")["doc"]);
+bad["package"]["name"] = "Bad Name";
+bad["engine"]["builder"] = "other";
+bad["engine"]["version"] = "9.0.0";
+bad["language"]["primary"] = "go";
+let v = ckValidate(bad, nil);
+check("invalid detected", !v["ok"] && len(v["errors"]) >= 4);
+check("dep kinds", ckParseDep("a", "github:u/r@v1")["kind"] == "github" && ckParseDep("a", "https://x/y.cakepkg#sha256=AB")["sha256"] == "ab" && ckParseDep("a", "^1")["kind"] == "registry" && has(ckParseDep("a", "zzz zzz"), "error"));
+
+// ---- glob / minify
+check("glob **", regexTest("src/a/b.rin", ckGlobToRegex("src/**/*.rin")) && regexTest("src/b.rin", ckGlobToRegex("src/**/*.rin")) && !regexTest("src/b.rinx", ckGlobToRegex("src/**/*.rin")));
+check("glob dir", regexTest("tests/x/y", ckGlobToRegex("tests/**")) && !regexTest("testsx/y", ckGlobToRegex("tests/**")));
+let mini = ckMinifyRin("// c\nlet s = \"//keep\"; // drop\n\n/* b\n */ let t = `a // keep\n\n${ 1 + 2 } z`;\n");
+check("minify strings kept", contains(mini, "\"//keep\"") && contains(mini, "a // keep") && !contains(mini, "drop") && !contains(mini, "// c"));
+check("minify unclosed -> nil", ckMinifyRin("let s = \"oops;\n") == nil);
+
+// ---- build + install (offline, path:)
+writeFile(T + "/lib_a/lib/.Cakeafile", ckTemplateCakeafile("lib_a"));
+writeFile(T + "/lib_a/src/main.og.rin", "// a\nfun aAdd(x, y) {\n    return x + y; // sum\n}\n");
+writeFile(T + "/lib_a/tests/ignored.rin", "fail(\"must be excluded\");\n");
+let r1 = ckBuild(T + "/lib_a", {"optimize": true, "compile": true});
+let r2 = ckBuild(T + "/lib_a", {"optimize": true});
+check("build ok", r1["ok"] && fileExists(r1["path"]));
+check("deterministic sha256", r1["sha256"] == r2["sha256"] && r1["sha256"] == sec.sha256(readFile(r1["path"])));
+check("tests excluded", !zip.exists(r1["path"], "tests/ignored.rin") && !zip.exists(r1["path"], "ignored.rin"));
+check("minified", !contains(zip.read(r1["path"], "main.og.rin"), "// sum"));
+check("disconom generated", contains(zip.read(r1["path"], "disconom.toml"), "parts = [\"main.og.rin\"]"));
+check("zip valid", zip.test(r1["path"])["ok"]);
+
+let cf = readFile(T + "/lib_a/lib/.Cakeafile");
+writeFile(T + "/app/lib/.Cakeafile", replace(replace(cf, "name = \"lib_a\"", "name = \"app\""), "[dependencies]", "[dependencies]\nlib_a = \"path:../lib_a\""));
+writeFile(T + "/app/src/main.og.rin", "fun appMain() { return 1; }\n");
+let ins = ckInstall(T + "/app", {});
+check("installed", has(ins["installed"], "lib_a") && fileExists(T + "/app/lib/lib_a.og.rin/main.og.rin"));
+check("lock written", contains(readFile(T + "/app/Cakea.lock"), "name = \"lib_a\""));
+check("locked reinstall ok", ckInstall(T + "/app", {"locked": true})["ok"]);
+
+// ---- أمان: الحزمة المعبَثة تُرفض
+writeFile(T + "/evil/m.og.rin", "x");
+let pk = r1["path"];
+let ents = zip.unbytes(readFile(pk));
+ents["main.og.rin"] = ents["main.og.rin"] + "fun evil() {}\n";
+zip.create(T + "/evil.cakepkg", ents, {"time": CK_ZIP_TIME});
+check("tampered rejected", throws(fun() { ckInspectPkg(T + "/evil.cakepkg", "lib_a", "*", {"verify_checksum": true, "verify_signature": false, "trusted_keys": []}, T); }));
+check("path traversal", !ckSafeRel("../x") && !ckSafeRel("/abs") && !ckSafeRel("a\\b") && ckSafeRel("a/b.rin"));
+check("http blocked", throws(fun() { ckCheckUrl("http://example.com/x", {"enabled": true, "allow_http": false, "allow_https": true}); }));
+check("remote disabled", throws(fun() { ckCheckUrl("https://example.com/x", {"enabled": false, "allow_http": false, "allow_https": true}); }));
+check("http localhost ok", ckCheckUrl("http://127.0.0.1:1/x", {"enabled": true, "allow_http": false, "allow_https": true}));
+
+// ---- تحرير Cakeafile
+let e1 = ckEditDependency("[a]\nx=1\n[dependencies]\n[remote]\n", "foo", "^1", false);
+check("add dep", contains(e1, "[dependencies]\nfoo = \"^1\"\n"));
+check("remove dep", !contains(ckEditDependency(e1, "foo", "", true), "foo"));
+
+ckRemoveTree(T);
+print "cakea tests: " + toString(passed) + " passed, " + toString(failed) + " failed";
+if (failed > 0) { exit(1); }
