@@ -1,0 +1,374 @@
+// ============================================================================
+//  20_cakeafile.rin — قراءة Cakeafile والتحقق منه وتحديد جذر المشروع
+//
+//  الصيغة:  السطر الأول  @CAKEAFILE =   ثم TOML (أقسام package/engine/language/source/
+//  build/dependencies/remote/repository/export/security/tests/publish).
+//  المكان المعتاد:  <المشروع>/lib/.Cakeafile  (أو <المشروع>/.Cakeafile).
+// ============================================================================
+
+let CK_SECTIONS = {
+    "package": ["name", "version", "description", "author", "authors", "license", "type", "keywords", "homepage", "readme"],
+    "engine": ["builder", "version"],
+    "language": ["primary", "supported"],
+    "source": ["directory", "entry", "include", "exclude", "order"],
+    "build": ["output", "format", "optimize", "compile"],
+    "dependencies": [],
+    "remote": ["enabled", "allow_http", "allow_https", "timeout_ms", "max_bytes"],
+    "repository": ["type", "url", "branch"],
+    "export": ["package", "manifest", "resources", "include_readme"],
+    "security": ["verify_checksum", "verify_signature", "trusted_keys"],
+    "tests": ["enabled", "directory"],
+    "publish": ["enabled", "registry"]
+};
+
+// ----------------------------------------------------------------- الترويسة
+// يفصل ترويسة @CAKEAFILE عن جسم TOML. يُرجع {"body", "headerLine", "headerValue"} أو fail.
+fun ckSplitHeader(src, name) {
+    let lines = split(replace(src, "\r\n", "\n"), "\n");
+    let at = -1;
+    for (let i = 0; i < len(lines); i = i + 1) {
+        let t = trim(lines[i]);
+        if (t == "" || ckStarts(t, "#") || ckStarts(t, "//")) { continue; }
+        at = i;
+        break;
+    }
+    if (at < 0) { fail(name + ": الملف فارغ — الترويسة '@CAKEAFILE =' مطلوبة في السطر الأول"); }
+    let head = trim(lines[at]);
+    if (!ckStarts(head, CK_HEADER)) {
+        fail(name + ":" + toString(at + 1) + ": ليس Cakeafile — الترويسة '@CAKEAFILE =' مطلوبة قبل أي محتوى");
+    }
+    let rest = trim(substr(head, len(CK_HEADER), len(head) - len(CK_HEADER)));
+    if (ckStarts(rest, "=")) { rest = trim(substr(rest, 1, len(rest) - 1)); }
+    else if (rest != "") { fail(name + ":" + toString(at + 1) + ": ترويسة غير مفهومة: '" + head + "' (الصيغة: @CAKEAFILE =)"); }
+    lines[at] = "";     // نُبقي السطر فارغاً كي تبقى أرقام الأسطر في رسائل الأخطاء صحيحة
+    return {"body": join(lines, "\n"), "headerLine": at + 1, "headerValue": rest};
+}
+
+fun ckParseCakeafile(src, name) {
+    let parts = ckSplitHeader(src, name);
+    let doc = ckTomlParse(parts["body"], name);
+    return {"doc": doc, "headerValue": parts["headerValue"]};
+}
+
+// ----------------------------------------------------------------- الإعدادات الافتراضية
+fun ckSection(doc, name) {
+    if (!has(doc, name) || type(doc[name]) != "map") { doc[name] = {}; }
+    return doc[name];
+}
+
+fun ckSetDefault(tbl, key, v) { if (!has(tbl, key)) { tbl[key] = v; } }
+
+// يملأ القيم الافتراضية (يعدّل doc في مكانه ويُعيده)
+fun ckApplyDefaults(doc) {
+    let pkg = ckSection(doc, "package");
+    ckSetDefault(pkg, "type", "library");
+    ckSetDefault(pkg, "description", "");
+    ckSetDefault(pkg, "license", "");
+    let eng = ckSection(doc, "engine");
+    ckSetDefault(eng, "builder", CK_BUILDER);
+    ckSetDefault(eng, "version", CK_VERSION);
+    let lang = ckSection(doc, "language");
+    ckSetDefault(lang, "primary", "rin");
+    ckSetDefault(lang, "supported", [lang["primary"]]);
+    let src = ckSection(doc, "source");
+    ckSetDefault(src, "directory", "src");
+    if (!has(src, "include")) {
+        let inc = [];
+        let langs = ckAsList(lang["supported"]);
+        for (let i = 0; i < len(langs); i = i + 1) {
+            if (has(CK_LANGS, langs[i])) {
+                let exts = CK_LANGS[langs[i]];
+                for (let k = 0; k < len(exts); k = k + 1) { push(inc, ckJoin(src["directory"], "**/*" + exts[k])); }
+            }
+        }
+        src["include"] = inc;
+    }
+    ckSetDefault(src, "exclude", []);
+    let bld = ckSection(doc, "build");
+    ckSetDefault(bld, "output", "dist");
+    ckSetDefault(bld, "format", "cakepkg");
+    ckSetDefault(bld, "optimize", false);
+    ckSetDefault(bld, "compile", false);
+    ckSection(doc, "dependencies");
+    let rem = ckSection(doc, "remote");
+    ckSetDefault(rem, "enabled", true);
+    ckSetDefault(rem, "allow_http", false);
+    ckSetDefault(rem, "allow_https", true);
+    ckSetDefault(rem, "timeout_ms", 30000);
+    ckSetDefault(rem, "max_bytes", CK_MAX_PKG_BYTES);
+    let repo = ckSection(doc, "repository");
+    ckSetDefault(repo, "type", "none");
+    ckSetDefault(repo, "branch", "main");
+    let ex = ckSection(doc, "export");
+    ckSetDefault(ex, "package", true);
+    ckSetDefault(ex, "manifest", true);
+    ckSetDefault(ex, "resources", true);
+    ckSetDefault(ex, "include_readme", true);
+    let sec = ckSection(doc, "security");
+    ckSetDefault(sec, "verify_checksum", true);
+    ckSetDefault(sec, "verify_signature", false);
+    ckSetDefault(sec, "trusted_keys", []);
+    let ts = ckSection(doc, "tests");
+    ckSetDefault(ts, "enabled", false);
+    ckSetDefault(ts, "directory", "tests");
+    let pub = ckSection(doc, "publish");
+    ckSetDefault(pub, "enabled", false);
+    ckSetDefault(pub, "registry", "");
+    return doc;
+}
+
+// ----------------------------------------------------------------- مواصفات التبعيات
+// قيد إصدار؟  (^1.0.0  ~1.2  >=1 <2  1.x  *  latest)
+fun ckLooksLikeRange(v) {
+    if (v == "latest") { return true; }
+    if (contains(v, ":") || contains(v, "/")) { return false; }
+    return semver.validRange(v);
+}
+
+fun ckSplitPin(v) {
+    let at = indexOf(v, "#sha256=");
+    if (at < 0) { return {"base": v, "sha256": ""}; }
+    return {"base": substr(v, 0, at), "sha256": lower(substr(v, at + 8, len(v) - at - 8))};
+}
+
+// "user/repo[@ref][#sha256=..]" بعد البادئة github:
+fun ckParseGithub(v) {
+    let pin = ckSplitPin(substr(v, 7, len(v) - 7));
+    let body = pin["base"];
+    let ref = "";
+    let at = indexOf(body, "@");
+    if (at >= 0) { ref = substr(body, at + 1, len(body) - at - 1); body = substr(body, 0, at); }
+    let sub = "";
+    let hash = indexOf(body, "#");
+    if (hash >= 0) { sub = substr(body, hash + 1, len(body) - hash - 1); body = substr(body, 0, hash); }
+    let seg = split(body, "/");
+    if (len(seg) != 2 || seg[0] == "" || seg[1] == "") { return {"error": "صيغة GitHub: github:المستخدم/المستودع[@وسم-أو-فرع]"}; }
+    for (let i = 0; i < 2; i = i + 1) {
+        for (let k = 0; k < len(seg[i]); k = k + 1) {
+            if (!ckIsAlnum(seg[i][k]) && seg[i][k] != "-" && seg[i][k] != "_" && seg[i][k] != ".") {
+                return {"error": "اسم GitHub يحوي محرفاً غير مسموح: '" + seg[i] + "'"};
+            }
+        }
+    }
+    return {"kind": "github", "repo": body, "ref": ref, "subdir": sub, "sha256": pin["sha256"], "range": "*"};
+}
+
+// يحوّل قيمة تبعية (نص أو جدول) إلى {"kind": registry|github|url|path, ...} أو {"error"}
+fun ckParseDep(name, v) {
+    if (type(v) == "string") {
+        let s = trim(v);
+        if (ckStarts(s, "github:")) { return ckParseGithub(s); }
+        if (ckStarts(s, "https://") || ckStarts(s, "http://")) {
+            let pin = ckSplitPin(s);
+            return {"kind": "url", "url": pin["base"], "sha256": pin["sha256"], "range": "*"};
+        }
+        if (ckStarts(s, "path:")) { return {"kind": "path", "path": trim(substr(s, 5, len(s) - 5)), "range": "*"}; }
+        if (ckStarts(s, "./") || ckStarts(s, "../") || ckStarts(s, "/")) { return {"kind": "path", "path": s, "range": "*"}; }
+        if (ckLooksLikeRange(s)) {
+            if (s == "latest") { s = "*"; }
+            return {"kind": "registry", "range": s};
+        }
+        return {"error": "قيمة التبعية '" + s + "' ليست قيد إصدار ولا github:/https:/path:"};
+    }
+    if (type(v) == "map") {
+        let rng = "*";
+        if (has(v, "version")) {
+            if (type(v["version"]) != "string" || !semver.validRange(v["version"])) { return {"error": "version غير صالح"}; }
+            rng = v["version"];
+        }
+        let out = {};
+        if (has(v, "github")) {
+            out = ckParseGithub("github:" + toString(v["github"]) + (has(v, "ref") ? "@" + toString(v["ref"]) : ""));
+            if (has(out, "error")) { return out; }
+            if (has(v, "subdir")) { out["subdir"] = toString(v["subdir"]); }
+        } else if (has(v, "url")) {
+            out = {"kind": "url", "url": toString(v["url"]), "sha256": "", "range": "*"};
+        } else if (has(v, "path")) {
+            out = {"kind": "path", "path": toString(v["path"]), "range": "*"};
+        } else { out = {"kind": "registry", "range": "*"}; }
+        if (has(v, "sha256")) { out["sha256"] = lower(toString(v["sha256"])); }
+        if (has(v, "registry")) { out["registry"] = toString(v["registry"]); }
+        if (has(v, "version")) { out["range"] = rng; }
+        return out;
+    }
+    return {"error": "قيمة التبعية يجب أن تكون نصاً أو جدولاً"};
+}
+
+// ----------------------------------------------------------------- التحقق
+fun ckValidName(n) {
+    if (type(n) != "string" || len(n) < 2 || len(n) > 64) { return false; }
+    if (!(ord(n[0]) >= 97 && ord(n[0]) <= 122)) { return false; }
+    for (let i = 0; i < len(n); i = i + 1) {
+        let c = n[i];
+        let lowerAlpha = ord(c) >= 97 && ord(c) <= 122;
+        if (!(lowerAlpha || ckIsDigit(c) || c == "_" || c == "-")) { return false; }
+    }
+    return true;
+}
+
+fun ckIsBoolKey(tbl, key, errs, where) {
+    if (has(tbl, key) && type(tbl[key]) != "bool") { push(errs, where + "." + key + " يجب أن يكون true أو false"); }
+}
+
+fun ckIsStrList(v) {
+    if (type(v) != "array") { return false; }
+    for (let i = 0; i < len(v); i = i + 1) { if (type(v[i]) != "string") { return false; } }
+    return true;
+}
+
+// يتحقق من إعداد Cakeafile (بعد ckApplyDefaults). يُرجع {"ok", "errors", "warnings"}.
+// root: جذر المشروع لفحص وجود الملفات (nil = بلا فحص للقرص).
+fun ckValidate(doc, root) {
+    let errs = [];
+    let warns = [];
+    let pkg = doc["package"];
+    let eng = doc["engine"];
+    let lang = doc["language"];
+    let src = doc["source"];
+    let bld = doc["build"];
+
+    // مفاتيح/أقسام مجهولة (تنبيه فقط: تساعد في كشف الأخطاء الإملائية)
+    let secNames = ckSortedKeys(doc);
+    for (let i = 0; i < len(secNames); i = i + 1) {
+        let sn = secNames[i];
+        if (!has(CK_SECTIONS, sn)) { push(warns, "قسم غير معروف [" + sn + "]"); continue; }
+        if (type(doc[sn]) != "map") { push(errs, "[" + sn + "] يجب أن يكون جدولاً"); continue; }
+        if (sn == "dependencies") { continue; }
+        let known = CK_SECTIONS[sn];
+        let ks = ckSortedKeys(doc[sn]);
+        for (let k = 0; k < len(ks); k = k + 1) {
+            if (!ckContainsItem(known, ks[k])) { push(warns, "مفتاح غير معروف " + sn + "." + ks[k]); }
+        }
+    }
+
+    // [package]
+    if (!has(pkg, "name")) { push(errs, "package.name مطلوب"); }
+    else if (!ckValidName(pkg["name"])) { push(errs, "package.name '" + toString(pkg["name"]) + "' غير صالح (أحرف صغيرة/أرقام/_/- وتبدأ بحرف، 2-64)"); }
+    if (!has(pkg, "version")) { push(errs, "package.version مطلوب"); }
+    else if (type(pkg["version"]) != "string" || !semver.valid(pkg["version"])) { push(errs, "package.version '" + toString(pkg["version"]) + "' ليس إصدار semver صالحاً (مثل 1.0.0)"); }
+    if (type(pkg["type"]) != "string" || !ckContainsItem(CK_TYPES, pkg["type"])) { push(errs, "package.type يجب أن يكون واحداً من: " + join(CK_TYPES, ", ")); }
+    if (has(pkg, "authors") && !ckIsStrList(pkg["authors"])) { push(errs, "package.authors يجب أن تكون قائمة نصوص"); }
+    if (pkg["license"] == "") { push(warns, "package.license فارغ — حدّد رخصة (مثل MIT)"); }
+
+    // [engine]
+    let builder = lower(toString(eng["builder"]));
+    if (builder != lower(CK_BUILDER) && builder != "cakea") { push(errs, "engine.builder = '" + toString(eng["builder"]) + "' — هذا الملف مبني لأداة أخرى (المتوقع " + CK_BUILDER + ")"); }
+    let ev = toString(eng["version"]);
+    if (semver.valid(ev)) {
+        if (semver.compare(ev, CK_VERSION) > 0) { push(errs, "المشروع يتطلب Cakea " + ev + " وهذه النسخة " + CK_VERSION + " — حدّث الأداة"); }
+    } else if (semver.validRange(ev)) {
+        if (!semver.satisfies(CK_VERSION, ev)) { push(errs, "المشروع يتطلب Cakea '" + ev + "' ولا تطابقها النسخة " + CK_VERSION); }
+    } else { push(errs, "engine.version '" + ev + "' ليس إصداراً ولا قيداً صالحاً"); }
+
+    // [language]
+    if (!ckIsStrList(lang["supported"])) { push(errs, "language.supported يجب أن تكون قائمة نصوص"); }
+    else {
+        for (let i = 0; i < len(lang["supported"]); i = i + 1) {
+            if (!has(CK_LANGS, lang["supported"][i])) { push(warns, "لغة غير معروفة في language.supported: '" + lang["supported"][i] + "' (المعروفة: " + join(ckSortedKeys(CK_LANGS), ", ") + ")"); }
+        }
+        if (!ckContainsItem(lang["supported"], lang["primary"])) { push(errs, "language.primary '" + toString(lang["primary"]) + "' يجب أن تكون ضمن language.supported"); }
+    }
+
+    // [source]
+    if (type(src["directory"]) != "string" || !ckSafeRel(src["directory"])) { push(errs, "source.directory يجب أن يكون مساراً نسبياً آمناً (بلا .. ولا /)"); }
+    if (!ckIsStrList(src["include"])) { push(errs, "source.include يجب أن تكون قائمة أنماط"); }
+    if (!ckIsStrList(src["exclude"])) { push(errs, "source.exclude يجب أن تكون قائمة أنماط"); }
+    if (has(src, "entry")) {
+        if (type(src["entry"]) != "string" || !ckSafeRel(src["entry"])) { push(errs, "source.entry يجب أن يكون مساراً نسبياً آمناً"); }
+        else if (root != nil && !fileExists(ckJoin(root, src["entry"]))) { push(errs, "ملف الدخول source.entry غير موجود: " + src["entry"]); }
+        else if (type(src["directory"]) == "string" && ckRelTo(src["directory"], src["entry"]) == nil) { push(warns, "source.entry خارج source.directory"); }
+    } else if (pkg["type"] == "app") { push(errs, "الحزمة من نوع app تحتاج source.entry"); }
+    else { push(warns, "لا يوجد source.entry — سيُستخدَم أول ملف Rin كنقطة دخول"); }
+    if (root != nil && type(src["directory"]) == "string" && ckSafeRel(src["directory"]) && fs.scanDir(ckJoin(root, src["directory"])) == nil) {
+        push(errs, "مجلد المصدر source.directory غير موجود: " + src["directory"]);
+    }
+
+    // [build]
+    if (!ckContainsItem(CK_FORMATS, bld["format"])) { push(errs, "build.format يجب أن يكون واحداً من: " + join(CK_FORMATS, ", ")); }
+    if (type(bld["output"]) != "string" || !ckSafeRel(bld["output"])) { push(errs, "build.output يجب أن يكون مجلداً نسبياً آمناً"); }
+    else if (type(src["directory"]) == "string" && ckNormPath(bld["output"]) == ckNormPath(src["directory"])) { push(errs, "build.output لا يمكن أن يكون هو source.directory"); }
+    ckIsBoolKey(bld, "optimize", errs, "build");
+    ckIsBoolKey(bld, "compile", errs, "build");
+
+    // [dependencies]
+    let deps = doc["dependencies"];
+    let dn = ckSortedKeys(deps);
+    for (let i = 0; i < len(dn); i = i + 1) {
+        if (!ckValidName(dn[i])) { push(errs, "اسم تبعية غير صالح: '" + dn[i] + "'"); continue; }
+        if (dn[i] == pkg["name"]) { push(errs, "الحزمة تعتمد على نفسها: " + dn[i]); continue; }
+        let d = ckParseDep(dn[i], deps[dn[i]]);
+        if (has(d, "error")) { push(errs, "dependencies." + dn[i] + ": " + d["error"]); }
+        else if (d["kind"] == "url" && ckStarts(d["url"], "http://") && !doc["remote"]["allow_http"] && !ckIsLocalUrl(d["url"])) {
+            push(errs, "dependencies." + dn[i] + ": http:// غير مسموح (remote.allow_http = false) — استخدم https://");
+        }
+    }
+
+    // [remote]
+    let rem = doc["remote"];
+    ckIsBoolKey(rem, "enabled", errs, "remote");
+    ckIsBoolKey(rem, "allow_http", errs, "remote");
+    ckIsBoolKey(rem, "allow_https", errs, "remote");
+    if (type(rem["timeout_ms"]) != "number" || rem["timeout_ms"] <= 0) { push(errs, "remote.timeout_ms يجب أن يكون رقماً موجباً"); }
+    if (type(rem["max_bytes"]) != "number" || rem["max_bytes"] <= 0) { push(errs, "remote.max_bytes يجب أن يكون رقماً موجباً"); }
+    if (rem["allow_http"] == true) { push(warns, "remote.allow_http = true — الروابط http غير مشفّرة؛ يُنصح بالإبقاء على التحقق من sha256"); }
+
+    // [repository]
+    let repo = doc["repository"];
+    if (!ckContainsItem(["github", "git", "none"], repo["type"])) { push(errs, "repository.type يجب أن يكون github أو git أو none"); }
+    if (has(repo, "url")) {
+        if (type(repo["url"]) != "string" || !(ckStarts(repo["url"], "https://") || ckStarts(repo["url"], "git@"))) { push(warns, "repository.url ينبغي أن يبدأ بـ https://"); }
+        if (repo["type"] == "github" && type(repo["url"]) == "string" && !contains(repo["url"], "github.com")) { push(warns, "repository.type = github لكن الرابط ليس github.com"); }
+    } else if (repo["type"] != "none") { push(errs, "repository.url مطلوب عندما repository.type = " + repo["type"]); }
+
+    // [export] [security] [tests] [publish]
+    let ex = doc["export"];
+    let exKeys = ["package", "manifest", "resources", "include_readme"];
+    for (let i = 0; i < len(exKeys); i = i + 1) { ckIsBoolKey(ex, exKeys[i], errs, "export"); }
+    let sec = doc["security"];
+    ckIsBoolKey(sec, "verify_checksum", errs, "security");
+    ckIsBoolKey(sec, "verify_signature", errs, "security");
+    if (!ckIsStrList(sec["trusted_keys"])) { push(errs, "security.trusted_keys يجب أن تكون قائمة معرّفات مفاتيح"); }
+    if (sec["verify_checksum"] == false) { push(warns, "security.verify_checksum = false — لن يُتحقق من سلامة الحزم المُنزَّلة"); }
+    let ts = doc["tests"];
+    ckIsBoolKey(ts, "enabled", errs, "tests");
+    if (type(ts["directory"]) != "string" || !ckSafeRel(ts["directory"])) { push(errs, "tests.directory يجب أن يكون مساراً نسبياً آمناً"); }
+    let pub = doc["publish"];
+    ckIsBoolKey(pub, "enabled", errs, "publish");
+    if (pub["enabled"] == true && toString(pub["registry"]) == "") { push(warns, "publish.enabled = true بلا publish.registry — يُنشر عبر cakea publish --to <مجلد> فقط"); }
+
+    return {"ok": len(errs) == 0, "errors": errs, "warnings": warns};
+}
+
+fun ckIsLocalUrl(u) {
+    return ckStarts(u, "http://127.0.0.1") || ckStarts(u, "http://localhost") || ckStarts(u, "http://[::1]");
+}
+
+// ----------------------------------------------------------------- تحديد المشروع
+// يبحث عن Cakeafile انطلاقاً من dir: dir/lib/.Cakeafile ← dir/.Cakeafile ← dir/Cakeafile
+// ويُرجع {"path", "root", "cakeDir"} أو nil. جذر المشروع = أب مجلد lib إن كان الملف داخل lib/.
+fun ckFindCakeafile(dir) {
+    let d = ckNormPath(dir);
+    let cands = [ckJoin(d, "lib/.Cakeafile"), ckJoin(d, ".Cakeafile"), ckJoin(d, "Cakeafile")];
+    for (let i = 0; i < len(cands); i = i + 1) {
+        if (fileExists(cands[i])) {
+            let cakeDir = ckDirName(cands[i]);
+            if (cakeDir == "") { cakeDir = "."; }
+            let root = d;
+            return {"path": cands[i], "root": root, "cakeDir": cakeDir};
+        }
+    }
+    return nil;
+}
+
+// يحمّل المشروع كاملاً: {"path","root","doc","warnings","errors","ok"}؛ fail إن لم يوجد/تعذّر تحليله
+fun ckLoadProject(dir) {
+    let found = ckFindCakeafile(dir);
+    if (found == nil) {
+        fail("لا يوجد Cakeafile في '" + dir + "' (يُتوقَّع lib/.Cakeafile) — أنشئ واحداً بالأمر: cakea init");
+    }
+    let parsed = ckParseCakeafile(readFile(found["path"]), found["path"]);
+    let doc = ckApplyDefaults(parsed["doc"]);
+    let v = ckValidate(doc, found["root"]);
+    return {"path": found["path"], "root": found["root"], "cakeDir": found["cakeDir"], "doc": doc,
+            "ok": v["ok"], "errors": v["errors"], "warnings": v["warnings"]};
+}
