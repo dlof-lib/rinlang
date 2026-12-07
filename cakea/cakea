@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Cakea_Cake255 launcher — يشغّل cakea.rin بمفسّر rin، وينفّذ مشغّل الاختبارات عند الأمر test.
+# يمكن تحديد المفسّر بالمتغير RIN_BIN (الافتراضي: rin من PATH).
+set -u
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+RIN="${RIN_BIN:-rin}"
+out="$("$RIN" "$HERE/cakea.rin" "$@")"; code=$?
+runner="$(printf '%s\n' "$out" | grep '^CAKEA_RUN:' | tail -n 1)"
+if [ "$code" -eq 0 ] && [ -n "$runner" ]; then
+  printf '%s\n' "$out" | grep -v '^CAKEA_RUN:'
+  runner="${runner#CAKEA_RUN:}"
+  # مشغّل الاختبارات يعمل من مجلده كي يجد lib/ المجهّزة
+  (cd "$(dirname "$runner")" && "$RIN" "$(basename "$runner")"); exit $?
+fi
+printf '%s\n' "$out"
+exit "$code"
