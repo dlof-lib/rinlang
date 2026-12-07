@@ -1,0 +1,5 @@
+// Cakea_Cake255 — نقطة دخول سطر الأوامر:   rin cakea/cakea.rin <أمر> [خيارات]
+@import "../lib/cakea.og.rin";
+
+let code = ckRun(slab.args());
+if (code != 0) { exit(code); }
