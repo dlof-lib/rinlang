@@ -92,6 +92,7 @@ object FileIconResolver {
      * لا يُجلب من الشبكة؛ أما [extensionToIconifyIcon] فاحتياط لامتدادات بلا أيقونة محلية.
      */
     private val extensionToLocalIcon: Map<String, Int> = mapOf(
+        "cakepkg" to R.drawable.ic_file_cakepkg, "cakeafile" to R.drawable.ic_file_cakeafile,
         "py" to R.drawable.ic_lang_python, "pyw" to R.drawable.ic_lang_python,
         "ts" to R.drawable.ic_lang_ts, "jsx" to R.drawable.ic_lang_react, "tsx" to R.drawable.ic_lang_react,
         "java" to R.drawable.ic_lang_java,
@@ -180,6 +181,7 @@ object FileIconResolver {
 
     /** أسماء ملفات كاملة (بلا امتداد معروف أو يتقدّم اسمها على امتدادها) → أيقونتها. */
     private val fileNameToLocalIcon: Map<String, Int> = mapOf(
+        "cakeafile" to R.drawable.ic_file_cakeafile, ".cakeafile" to R.drawable.ic_file_cakeafile,   // Cakea_Cake255
         "dockerfile" to R.drawable.ic_lang_docker, "makefile" to R.drawable.ic_lang_make,
         "gnumakefile" to R.drawable.ic_lang_make, "cmakelists.txt" to R.drawable.ic_lang_cmake,
         "package.json" to R.drawable.ic_lang_npm, "package-lock.json" to R.drawable.ic_lang_npm,
