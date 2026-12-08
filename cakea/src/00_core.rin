@@ -8,13 +8,16 @@
 //  (الكلمات file/text/link/save/merge/end محجوزة في اللغة ولا تصلح معرّفات).
 // ============================================================================
 
-let CK_VERSION = "0.1.0";
+let CK_VERSION = "0.2.0";
 let CK_BUILDER = "Cakea_Cake255";
 let CK_HEADER = "@CAKEAFILE";
 let CK_PKG_EXT = ".cakepkg";
 let CK_MANIFEST = "cakea.manifest.json";
 let CK_SIGNATURE = "cakea.sig";
 let CK_LOCKFILE = "Cakea.lock";
+let CK_PROFILE = "";                // ملف التعريف النشط (--profile/--release/--dev)
+let CK_SRC = "";                    // نص آخر Cakeafile حُمِّل (لأرقام الأسطر في التشخيص)
+let CK_NEW_KIND = "library";        // نوع المشروع لـ cakea new --kind
 let CK_MAX_PKG_BYTES = 67108864;    // 64MB سقف حجم حزمة مُنزَّلة
 
 // اللغات المعروفة ← امتداداتها
