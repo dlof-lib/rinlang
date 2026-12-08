@@ -1,0 +1,127 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Cakeafile",
+  "scopeName": "source.cakeafile",
+  "patterns": [
+    {
+      "include": "#header"
+    },
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#section"
+    },
+    {
+      "include": "#key"
+    },
+    {
+      "include": "#value"
+    }
+  ],
+  "repository": {
+    "header": {
+      "match": "^\\s*(@CAKEAFILE)\\s*(=)?\\s*(.*)$",
+      "captures": {
+        "1": {
+          "name": "keyword.control.header.cakeafile"
+        },
+        "2": {
+          "name": "keyword.operator.assignment.cakeafile"
+        },
+        "3": {
+          "name": "string.unquoted.cakeafile"
+        }
+      }
+    },
+    "comment": {
+      "match": "#.*$",
+      "name": "comment.line.number-sign.cakeafile"
+    },
+    "section": {
+      "match": "^\\s*(\\[\\[?)\\s*([A-Za-z0-9_.\\-\"' ]+?)\\s*(\\]\\]?)",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.section.cakeafile"
+        },
+        "2": {
+          "name": "entity.name.section.cakeafile"
+        },
+        "3": {
+          "name": "punctuation.definition.section.cakeafile"
+        }
+      }
+    },
+    "key": {
+      "match": "^\\s*([A-Za-z0-9_.\\-]+|\"[^\"]*\")\\s*(=)",
+      "captures": {
+        "1": {
+          "name": "variable.other.property.cakeafile"
+        },
+        "2": {
+          "name": "keyword.operator.assignment.cakeafile"
+        }
+      }
+    },
+    "interp": {
+      "match": "\\$\\{[^}]*\\}",
+      "name": "variable.other.interpolation.cakeafile"
+    },
+    "taskref": {
+      "match": "(?<=[\"'\\[,\\s])@[A-Za-z0-9_\\-]+",
+      "name": "entity.name.function.taskref.cakeafile"
+    },
+    "value": {
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "begin": "\"\"\"",
+          "end": "\"\"\"",
+          "name": "string.quoted.triple.cakeafile",
+          "patterns": [
+            {
+              "include": "#interp"
+            }
+          ]
+        },
+        {
+          "begin": "'''",
+          "end": "'''",
+          "name": "string.quoted.triple.literal.cakeafile"
+        },
+        {
+          "begin": "\"",
+          "end": "\"",
+          "name": "string.quoted.double.cakeafile",
+          "patterns": [
+            {
+              "match": "\\\\.",
+              "name": "constant.character.escape.cakeafile"
+            },
+            {
+              "include": "#interp"
+            },
+            {
+              "include": "#taskref"
+            }
+          ]
+        },
+        {
+          "begin": "'",
+          "end": "'",
+          "name": "string.quoted.single.cakeafile"
+        },
+        {
+          "match": "\\b(true|false)\\b",
+          "name": "constant.language.boolean.cakeafile"
+        },
+        {
+          "match": "[+-]?\\b\\d[\\d_]*(\\.\\d+)?\\b",
+          "name": "constant.numeric.cakeafile"
+        }
+      ]
+    }
+  }
+}
