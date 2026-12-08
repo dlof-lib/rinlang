@@ -6,20 +6,7 @@
 //  المكان المعتاد:  <المشروع>/lib/.Cakeafile  (أو <المشروع>/.Cakeafile).
 // ============================================================================
 
-let CK_SECTIONS = {
-    "package": ["name", "version", "description", "author", "authors", "license", "type", "keywords", "homepage", "readme"],
-    "engine": ["builder", "version"],
-    "language": ["primary", "supported"],
-    "source": ["directory", "entry", "include", "exclude", "order"],
-    "build": ["output", "format", "optimize", "compile"],
-    "dependencies": [],
-    "remote": ["enabled", "allow_http", "allow_https", "timeout_ms", "max_bytes"],
-    "repository": ["type", "url", "branch"],
-    "export": ["package", "manifest", "resources", "include_readme"],
-    "security": ["verify_checksum", "verify_signature", "trusted_keys"],
-    "tests": ["enabled", "directory"],
-    "publish": ["enabled", "registry"]
-};
+let CK_SECTIONS = ckSectionsFromSchema();   // مشتقّ من 15_schema.rin
 
 // ----------------------------------------------------------------- الترويسة
 // يفصل ترويسة @CAKEAFILE عن جسم TOML. يُرجع {"body", "headerLine", "headerValue"} أو fail.
@@ -60,6 +47,7 @@ fun ckSetDefault(tbl, key, v) { if (!has(tbl, key)) { tbl[key] = v; } }
 
 // يملأ القيم الافتراضية (يعدّل doc في مكانه ويُعيده)
 fun ckApplyDefaults(doc) {
+    if (has(doc, "workspace") && !has(doc, "package")) { doc["_virtual"] = true; }   // جذر مساحة عمل بلا حزمة
     let pkg = ckSection(doc, "package");
     ckSetDefault(pkg, "type", "library");
     ckSetDefault(pkg, "description", "");
@@ -231,22 +219,28 @@ fun ckValidate(doc, root) {
     let secNames = ckSortedKeys(doc);
     for (let i = 0; i < len(secNames); i = i + 1) {
         let sn = secNames[i];
-        if (!has(CK_SECTIONS, sn)) { push(warns, "قسم غير معروف [" + sn + "]"); continue; }
+        if (ckStarts(sn, "_")) { continue; }
+        if (!has(CK_SECTIONS, sn)) { push(warns, "قسم غير معروف [" + sn + "]" + ckHint(sn, CK_SCHEMA_ORDER) + ckAt(sn, "")); continue; }
         if (type(doc[sn]) != "map") { push(errs, "[" + sn + "] يجب أن يكون جدولاً"); continue; }
-        if (sn == "dependencies") { continue; }
+        if (ckContainsItem(CK_FREE_SECTIONS, sn)) { continue; }
         let known = CK_SECTIONS[sn];
         let ks = ckSortedKeys(doc[sn]);
         for (let k = 0; k < len(ks); k = k + 1) {
-            if (!ckContainsItem(known, ks[k])) { push(warns, "مفتاح غير معروف " + sn + "." + ks[k]); }
+            if (!ckContainsItem(known, ks[k])) { push(warns, "مفتاح غير معروف " + sn + "." + ks[k] + ckHint(ks[k], known) + ckAt(sn, ks[k])); }
         }
+    }
+
+    if (ckIsVirtual(doc)) {
+        ckValidateExtras(doc, root, errs, warns);
+        return {"ok": len(errs) == 0, "errors": errs, "warnings": warns};
     }
 
     // [package]
     if (!has(pkg, "name")) { push(errs, "package.name مطلوب"); }
-    else if (!ckValidName(pkg["name"])) { push(errs, "package.name '" + toString(pkg["name"]) + "' غير صالح (أحرف صغيرة/أرقام/_/- وتبدأ بحرف، 2-64)"); }
+    else if (!ckValidName(pkg["name"])) { push(errs, "package.name '" + toString(pkg["name"]) + "' غير صالح (أحرف صغيرة/أرقام/_/- وتبدأ بحرف، 2-64)" + ckAt("package", "name")); }
     if (!has(pkg, "version")) { push(errs, "package.version مطلوب"); }
-    else if (type(pkg["version"]) != "string" || !semver.valid(pkg["version"])) { push(errs, "package.version '" + toString(pkg["version"]) + "' ليس إصدار semver صالحاً (مثل 1.0.0)"); }
-    if (type(pkg["type"]) != "string" || !ckContainsItem(CK_TYPES, pkg["type"])) { push(errs, "package.type يجب أن يكون واحداً من: " + join(CK_TYPES, ", ")); }
+    else if (type(pkg["version"]) != "string" || !semver.valid(pkg["version"])) { push(errs, "package.version '" + toString(pkg["version"]) + "' ليس إصدار semver صالحاً (مثل 1.0.0)" + ckAt("package", "version")); }
+    if (type(pkg["type"]) != "string" || !ckContainsItem(CK_TYPES, pkg["type"])) { push(errs, "package.type يجب أن يكون واحداً من: " + join(CK_TYPES, ", ") + ckAt("package", "type")); }
     if (has(pkg, "authors") && !ckIsStrList(pkg["authors"])) { push(errs, "package.authors يجب أن تكون قائمة نصوص"); }
     if (pkg["license"] == "") { push(warns, "package.license فارغ — حدّد رخصة (مثل MIT)"); }
 
@@ -284,7 +278,7 @@ fun ckValidate(doc, root) {
     }
 
     // [build]
-    if (!ckContainsItem(CK_FORMATS, bld["format"])) { push(errs, "build.format يجب أن يكون واحداً من: " + join(CK_FORMATS, ", ")); }
+    if (!ckContainsItem(CK_FORMATS, bld["format"])) { push(errs, "build.format يجب أن يكون واحداً من: " + join(CK_FORMATS, ", ") + ckAt("build", "format")); }
     if (type(bld["output"]) != "string" || !ckSafeRel(bld["output"])) { push(errs, "build.output يجب أن يكون مجلداً نسبياً آمناً"); }
     else if (type(src["directory"]) == "string" && ckNormPath(bld["output"]) == ckNormPath(src["directory"])) { push(errs, "build.output لا يمكن أن يكون هو source.directory"); }
     ckIsBoolKey(bld, "optimize", errs, "build");
@@ -336,6 +330,7 @@ fun ckValidate(doc, root) {
     ckIsBoolKey(pub, "enabled", errs, "publish");
     if (pub["enabled"] == true && toString(pub["registry"]) == "") { push(warns, "publish.enabled = true بلا publish.registry — يُنشر عبر cakea publish --to <مجلد> فقط"); }
 
+    ckValidateExtras(doc, root, errs, warns);
     return {"ok": len(errs) == 0, "errors": errs, "warnings": warns};
 }
 
@@ -366,9 +361,14 @@ fun ckLoadProject(dir) {
     if (found == nil) {
         fail("لا يوجد Cakeafile في '" + dir + "' (يُتوقَّع lib/.Cakeafile) — أنشئ واحداً بالأمر: cakea init");
     }
-    let parsed = ckParseCakeafile(readFile(found["path"]), found["path"]);
-    let doc = ckApplyDefaults(parsed["doc"]);
+    let src = readFile(found["path"]);
+    CK_SRC = src;
+    let parsed = ckParseCakeafile(src, found["path"]);
+    let doc = ckExpandVars(parsed["doc"]);
+    doc = ckApplyDefaults(doc);
+    let prof = ckApplyProfile(doc);
+    if (prof == nil) { prof = ""; }
     let v = ckValidate(doc, found["root"]);
     return {"path": found["path"], "root": found["root"], "cakeDir": found["cakeDir"], "doc": doc,
-            "ok": v["ok"], "errors": v["errors"], "warnings": v["warnings"]};
+            "ok": v["ok"], "errors": v["errors"], "warnings": v["warnings"], "profile": prof};
 }
