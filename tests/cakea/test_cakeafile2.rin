@@ -1,0 +1,109 @@
+// اختبارات Cakeafile v2 — من جذر المستودع:  rin tests/cakea/test_cakeafile2.rin
+// (المتغيرات، الاقتراحات، أرقام الأسطر، ملفات التعريف، المهام، المنسّق، المخطط، القوالب، الأيقونة)
+@import "lib/cakea.og.rin";
+
+let passed = 0;
+let failed = 0;
+fun check(name, cond) {
+    if (cond) { passed = passed + 1; } else { failed = failed + 1; print "FAIL: " + name; }
+}
+fun throws(f) { try { f(); return false; } catch (e) { return true; } }
+fun load(src) { return ckApplyDefaults(ckExpandVars(ckParseCakeafile(src, "t")["doc"])); }
+fun hasMsg(list, part) { for (let i = 0; i < len(list); i = i + 1) { if (contains(list[i], part)) { return true; } } return false; }
+
+ckSetQuiet(true);
+let HEAD = "@CAKEAFILE =\n";
+let PKG = "[package]\nname = \"demo\"\nversion = \"1.2.3\"\ndescription = \"d\"\n";
+
+// ---- اقتراح التصحيح
+check("lev", ckLev("optmize", "optimize") == 1);
+check("suggest", ckSuggest("optmize", ["output", "optimize", "compile"]) == "optimize");
+check("suggest none", ckSuggest("zzzzzz", ["output", "compile"]) == "");
+check("hint text", contains(ckHint("remoet", CK_SCHEMA_ORDER), "remote"));
+
+// ---- المتغيرات
+let v1 = load(HEAD + "[vars]\nver = \"9\"\n" + PKG + "keywords = [\"v${vars.ver}\"]\n[tasks]\nx = \"build ${package.name} $${esc}\"\n");
+check("var in package via vars", v1["package"]["keywords"][0] == "v9");
+check("var package in tasks", v1["tasks"]["x"] == "build demo ${esc}");
+check("env default", load(HEAD + PKG + "[metadata]\nk = \"${env.CK_SURELY_UNSET_XYZ:-dflt}\"\n")["metadata"]["k"] == "dflt");
+check("env unset fails", throws(fun() { load(HEAD + PKG + "[metadata]\nk = \"${env.CK_SURELY_UNSET_XYZ}\"\n"); }));
+check("unknown var fails", throws(fun() { load(HEAD + PKG + "[metadata]\nk = \"${nope.x}\"\n"); }));
+check("missing vars key fails", throws(fun() { load(HEAD + "[vars]\na = \"1\"\n" + PKG + "[metadata]\nk = \"${vars.b}\"\n"); }));
+check("unclosed fails", throws(fun() { load(HEAD + PKG + "[metadata]\nk = \"${vars.a\"\n"); }));
+check("vars cannot ref vars", throws(fun() { load(HEAD + "[vars]\na = \"1\"\nb = \"${vars.a}\"\n" + PKG); }));
+
+// ---- أرقام الأسطر والتحذيرات
+let src1 = HEAD + PKG + "[build]\noptmize = true\n[remoet]\nx = 1\n";
+CK_SRC = src1;
+check("line of key", ckLineOf("build", "optmize") == 7);
+check("line of section", ckLineOf("remoet", "") == 8);
+let r1 = ckValidate(load(src1), nil);
+check("unknown key warning has hint+line", hasMsg(r1["warnings"], "optimize") && hasMsg(r1["warnings"], "السطر 7"));
+check("unknown section warning has hint+line", hasMsg(r1["warnings"], "remote") && hasMsg(r1["warnings"], "السطر 8"));
+CK_SRC = "";
+
+// ---- ملفات التعريف
+let d2 = load(HEAD + PKG + "[profile.fast]\noptimize = true\nbogus = 1\n");
+CK_PROFILE = "fast";
+check("custom profile applied", ckApplyProfile(d2) == "fast" && d2["build"]["optimize"] == true && d2["build"]["compile"] == false);
+CK_PROFILE = "release";
+let d3 = load(HEAD + PKG);
+ckApplyProfile(d3);
+check("builtin release", d3["build"]["optimize"] == true && d3["build"]["compile"] == true);
+CK_PROFILE = "nope";
+check("unknown profile fails", throws(fun() { ckApplyProfile(load(HEAD + PKG)); }));
+CK_PROFILE = "";
+check("profile validation warns unknown key", hasMsg(ckValidate(d2, nil)["warnings"], "profile.fast.bogus"));
+check("profile bad type", !ckValidate(load(HEAD + PKG + "[profile.x]\noptimize = \"yes\"\n"), nil)["ok"]);
+
+// ---- المهام
+let tk = HEAD + PKG + "[tasks]\nci = [\"check\", \"build --release\"]\nall = [\"clean\", \"@ci\"]\n";
+check("tasks valid", ckValidate(load(tk), nil)["ok"]);
+check("tasks ref missing", hasMsg(ckValidate(load(tk + "bad = \"@nope\"\n"), nil)["errors"], "nope"));
+check("tasks cycle", hasMsg(ckValidate(load(tk + "a = \"@b\"\nb = \"@a\"\n"), nil)["errors"], "دائرية"));
+check("task bad name", !ckValidate(load(HEAD + PKG + "[tasks]\n\"Bad Name\" = \"check\"\n"), nil)["ok"]);
+check("task shadow warns", hasMsg(ckValidate(load(HEAD + PKG + "[tasks]\nbuild = \"check\"\n"), nil)["warnings"], "تحجب"));
+check("task empty list", !ckValidate(load(HEAD + PKG + "[tasks]\nx = []\n"), nil)["ok"]);
+check("tokenize", ckTokenize("add foo --to \"a b\" 'c d'") == ["add", "foo", "--to", "a b", "c d"]);
+
+// ---- مساحة العمل
+check("virtual root", load(HEAD + "[workspace]\nmembers = [\"p/*\"]\n")["_virtual"] == true);
+check("virtual root validates", ckValidate(load(HEAD + "[workspace]\nmembers = [\"p/*\"]\n"), nil)["ok"]);
+check("workspace unsafe member", !ckValidate(load(HEAD + "[workspace]\nmembers = [\"../x\"]\n"), nil)["ok"]);
+check("workspace not virtual with package", !has(load(HEAD + PKG + "[workspace]\nmembers = []\n"), "_virtual"));
+
+// ---- package.icon
+check("icon svg ok", ckValidate(load(HEAD + PKG + "icon = \"assets/i.svg\"\n"), nil)["ok"]);
+check("icon png rejected", !ckValidate(load(HEAD + PKG + "icon = \"assets/i.png\"\n"), nil)["ok"]);
+check("icon unsafe rejected", !ckValidate(load(HEAD + PKG + "icon = \"../i.svg\"\n"), nil)["ok"]);
+
+// ---- المنسّق
+let ugly = "@CAKEAFILE=\n\n\n[package]\nname=\"demo\"   \nversion  =  \"1.0.0\"\n\n\n\n[build]\noptimize =true\n# comment\n[tasks]\nx = \"\"\"\nkeep=  this\n\"\"\"\ny=\"z\"\n";
+let fm = ckFormatCakeafile(ugly);
+check("fmt header", ckStarts(fm, "@CAKEAFILE =\n"));
+check("fmt key spacing", contains(fm, "name = \"demo\"\n") && contains(fm, "version = \"1.0.0\"\n") && contains(fm, "optimize = true\n"));
+check("fmt multiline preserved", contains(fm, "keep=  this\n"));
+check("fmt after multiline", contains(fm, "y = \"z\"\n"));
+check("fmt single blank before section", contains(fm, "\"demo\"\nversion = \"1.0.0\"\n\n[build]") && !contains(fm, "\n\n\n"));
+check("fmt comment attached to section", contains(fm, "# comment\n[tasks]"));
+check("fmt idempotent", ckFormatCakeafile(fm) == fm);
+check("fmt still parses", ckParseCakeafile(fm, "t")["doc"]["package"]["name"] == "demo");
+check("fmt ends with newline", ckEnds(fm, "\n") && !ckEnds(fm, "\n\n"));
+let tpl = ckTemplateKind("zed", "library");
+check("fmt template is stable", ckFormatCakeafile(tpl) == tpl);
+
+// ---- المخطط والقوالب
+let kinds = ["library", "app", "plugin", "piano", "indsin"];
+for (let i = 0; i < len(kinds); i = i + 1) {
+    let td = ckApplyDefaults(ckParseCakeafile(ckTemplateKind("zed", kinds[i]), "t")["doc"]);
+    let tv = ckValidate(td, nil);
+    check("template valid: " + kinds[i], tv["ok"] && len(tv["warnings"]) == 0);
+    check("template type: " + kinds[i], td["package"]["type"] == ckKindInfo(kinds[i])["type"]);
+}
+check("template tasks", ckParseCakeafile(ckTemplateKind("zed", "app"), "t")["doc"]["tasks"]["ci"][1] == "build --release");
+check("schema text", contains(ckSchemaText("build"), "optimize") && contains(ckSchemaText(""), "[workspace]"));
+check("schema unknown section", throws(fun() { ckSchemaText("buidl"); }));
+check("sections derived", ckContainsItem(CK_SECTIONS["package"], "icon") && ckContainsItem(CK_SECTIONS["workspace"], "members"));
+
+print "cakeafile2 tests: " + toString(passed) + " passed, " + toString(failed) + " failed";
+if (failed > 0) { exit(1); }
