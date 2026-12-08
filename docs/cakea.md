@@ -68,3 +68,6 @@ sha256 إلزامي للسجلّ ومتحقَّق منه لكل ملف · http �
 
 ## الاختبار
 `rin tests/cakea/test_cakea.rin` (من الجذر) — 30 فحصاً بلا شبكة.
+
+---
+> **Cakeafile 0.2** (مهام، ملفات تعريف، متغيرات، مساحة عمل، `fmt`، `schema`، أيقونة): انظر [cakeafile.md](cakeafile.md).
