@@ -1,0 +1,485 @@
+// ============================================================================
+//  25_cakeafile2.rin — Cakeafile الاحترافي: أرقام الأسطر، المتغيرات، ملفات التعريف،
+//  المهام، مساحة العمل، المنسّق (fmt)، قوالب الأنواع.
+// ============================================================================
+
+let CK_BUILTIN_CMDS = ["new", "init", "check", "build", "install", "update", "add", "remove", "info", "list", "url",
+                       "clean", "test", "publish", "fmt", "schema", "run", "tasks", "version", "help"];
+let CK_PROFILE_KEYS = ["optimize", "compile", "format"];
+let CK_BUILTIN_PROFILES = {
+    "dev": {"optimize": false, "compile": false},
+    "release": {"optimize": true, "compile": true}
+};
+let CK_DOLLAR = "~~CKDOLLAR~~";
+
+// ---------------------------------------------------------------- نصوص
+fun ckLTrim(s) {
+    let i = 0;
+    while (i < len(s) && (s[i] == " " || s[i] == "\t")) { i = i + 1; }
+    return substr(s, i, len(s) - i);
+}
+fun ckRTrim(s) {
+    let n = len(s);
+    while (n > 0 && (s[n - 1] == " " || s[n - 1] == "\t" || s[n - 1] == "\r")) { n = n - 1; }
+    return substr(s, 0, n);
+}
+
+// ---------------------------------------------------------------- أرقام الأسطر (من CK_SRC)
+// سطر ترويسة القسم (key == "") أو سطر المفتاح داخل القسم؛ 0 إن لم يوجد
+fun ckLineOf(section, key) {
+    if (CK_SRC == "") { return 0; }
+    let lines = split(replace(CK_SRC, "\r\n", "\n"), "\n");
+    let cur = "";
+    for (let i = 0; i < len(lines); i = i + 1) {
+        let t = trim(lines[i]);
+        if (ckStarts(t, "[")) {
+            let inner = t;
+            while (ckStarts(inner, "[")) { inner = substr(inner, 1, len(inner) - 1); }
+            let e = indexOf(inner, "]");
+            if (e >= 0) { inner = substr(inner, 0, e); }
+            cur = trim(inner);
+            if (key == "" && cur == section) { return i + 1; }
+            continue;
+        }
+        if (key != "" && cur == section && ckStarts(t, key)) {
+            let rest = trim(substr(t, len(key), len(t) - len(key)));
+            if (ckStarts(rest, "=")) { return i + 1; }
+        }
+    }
+    return 0;
+}
+fun ckAt(section, key) {
+    let n = ckLineOf(section, key);
+    if (n > 0) { return " (السطر " + toString(n) + ")"; }
+    return "";
+}
+
+// ---------------------------------------------------------------- المتغيرات  ${package.x} ${vars.x} ${env.X:-افتراضي}
+fun ckResolveVar(inner, doc, allowPkg, allowVars, whole) {
+    let name = inner;
+    let def = nil;
+    let di = indexOf(inner, ":-");
+    if (di >= 0) { name = substr(inner, 0, di); def = substr(inner, di + 2, len(inner) - di - 2); }
+    name = trim(name);
+    if (ckStarts(name, "env.")) {
+        let ev = Env.get(substr(name, 4, len(name) - 4), nil);
+        if (ev != nil) { return toString(ev); }
+        if (def != nil) { return def; }
+        fail("متغير البيئة '" + substr(name, 4, len(name) - 4) + "' غير معرّف في \"" + whole + "\" — عرّفه أو اكتب ${" + name + ":-قيمة}");
+    }
+    if (ckStarts(name, "package.") || ckStarts(name, "vars.")) {
+        let isPkg = ckStarts(name, "package.");
+        let sec = "vars";
+        if (isPkg) { sec = "package"; }
+        let k = substr(name, len(sec) + 1, len(name) - len(sec) - 1);
+        if (isPkg && !allowPkg) { fail("${" + name + "} غير مسموح هنا (package لا يشير إلى package) في \"" + whole + "\""); }
+        if (!isPkg && !allowVars) { fail("${" + name + "} غير مسموح هنا (vars لا تشير إلى vars) في \"" + whole + "\""); }
+        if (has(doc, sec) && type(doc[sec]) == "map" && has(doc[sec], k)) {
+            let tv = type(doc[sec][k]);
+            if (tv == "string" || tv == "number" || tv == "bool") {
+                let rv = toString(doc[sec][k]);
+                if (isPkg && contains(rv, "${")) { fail("${" + name + "} نفسه يحتوي متغيرات — لا إشارة دائرية بين vars وpackage (في \"" + whole + "\")"); }
+                return rv;
+            }
+        }
+        if (def != nil) { return def; }
+        let cands = [];
+        if (has(doc, sec) && type(doc[sec]) == "map") { cands = ckSortedKeys(doc[sec]); }
+        fail("متغير غير معرّف ${" + name + "} في \"" + whole + "\"" + ckHint(k, cands));
+    }
+    fail("متغير غير معروف ${" + name + "} في \"" + whole + "\" (المسموح: package.* · vars.* · env.*)");
+}
+
+fun ckExpandStr(s, doc, allowPkg, allowVars) {
+    if (!contains(s, "${")) { return s; }
+    let t = replace(s, "$${", CK_DOLLAR);
+    let out = "";
+    let at = indexOf(t, "${");
+    while (at >= 0) {
+        out = out + substr(t, 0, at);
+        let rest = substr(t, at + 2, len(t) - at - 2);
+        let c = indexOf(rest, "}");
+        if (c < 0) { fail("${ بلا إغلاق } في \"" + s + "\""); }
+        out = out + ckResolveVar(substr(rest, 0, c), doc, allowPkg, allowVars, s);
+        t = substr(rest, c + 1, len(rest) - c - 1);
+        at = indexOf(t, "${");
+    }
+    out = out + t;
+    return replace(out, CK_DOLLAR, "${");
+}
+
+fun ckExpandNode(node, doc, allowPkg, allowVars) {
+    let tp = type(node);
+    if (tp == "string") { return ckExpandStr(node, doc, allowPkg, allowVars); }
+    if (tp == "array") {
+        for (let i = 0; i < len(node); i = i + 1) { node[i] = ckExpandNode(node[i], doc, allowPkg, allowVars); }
+        return node;
+    }
+    if (tp == "map") {
+        let ks = keys(node);
+        for (let i = 0; i < len(ks); i = i + 1) { node[ks[i]] = ckExpandNode(node[ks[i]], doc, allowPkg, allowVars); }
+        return node;
+    }
+    return node;
+}
+
+// يوسّع المتغيرات في كل القيم النصية (package ← env فقط، vars ← package/env، الباقي ← الكل)
+fun ckExpandVars(doc) {
+    // vars ← env + قيم package الخام (بلا متغيرات)؛ ثم package ← env + vars؛ ثم الباقي ← الكل
+    if (has(doc, "vars") && type(doc["vars"]) == "map") { ckExpandNode(doc["vars"], doc, true, false); }
+    if (has(doc, "package") && type(doc["package"]) == "map") { ckExpandNode(doc["package"], doc, false, true); }
+    let ks = keys(doc);
+    for (let i = 0; i < len(ks); i = i + 1) {
+        if (ks[i] == "package" || ks[i] == "vars") { continue; }
+        doc[ks[i]] = ckExpandNode(doc[ks[i]], doc, true, true);
+    }
+    return doc;
+}
+
+// ---------------------------------------------------------------- ملفات التعريف  [profile.release]
+fun ckApplyProfile(doc) {
+    let name = CK_PROFILE;
+    if (name == "") { return nil; }
+    let user = nil;
+    if (has(doc, "profile") && type(doc["profile"]) == "map" && has(doc["profile"], name)) { user = doc["profile"][name]; }
+    if (user == nil && !has(CK_BUILTIN_PROFILES, name)) {
+        let avail = ckSortedKeys(CK_BUILTIN_PROFILES);
+        if (has(doc, "profile") && type(doc["profile"]) == "map") {
+            let uk = ckSortedKeys(doc["profile"]);
+            for (let i = 0; i < len(uk); i = i + 1) { if (!ckContainsItem(avail, uk[i])) { push(avail, uk[i]); } }
+        }
+        fail("ملف التعريف '" + name + "' غير موجود" + ckHint(name, avail) + " — المتاح: " + join(avail, ", "));
+    }
+    if (has(CK_BUILTIN_PROFILES, name)) {
+        let b = CK_BUILTIN_PROFILES[name];
+        let bk = keys(b);
+        for (let i = 0; i < len(bk); i = i + 1) { doc["build"][bk[i]] = b[bk[i]]; }
+    }
+    if (user != nil && type(user) == "map") {
+        let uk = keys(user);
+        for (let i = 0; i < len(uk); i = i + 1) { if (ckContainsItem(CK_PROFILE_KEYS, uk[i])) { doc["build"][uk[i]] = user[uk[i]]; } }
+    }
+    return name;
+}
+
+// ---------------------------------------------------------------- المهام  [tasks]
+fun ckTaskSteps(v) {
+    let out = [];
+    if (type(v) == "string") { if (trim(v) != "") { push(out, trim(v)); } return out; }
+    if (type(v) == "array") {
+        for (let i = 0; i < len(v); i = i + 1) { if (type(v[i]) == "string" && trim(v[i]) != "") { push(out, trim(v[i])); } }
+    }
+    return out;
+}
+
+fun ckValidTaskName(n) {
+    if (type(n) != "string" || len(n) < 1 || len(n) > 48) { return false; }
+    for (let i = 0; i < len(n); i = i + 1) {
+        let c = n[i];
+        let lowerAlpha = ord(c) >= 97 && ord(c) <= 122;
+        if (!(lowerAlpha || ckIsDigit(c) || c == "_" || c == "-")) { return false; }
+    }
+    return true;
+}
+
+// مسار دورة (a → b → a) أو ""
+fun ckTaskCycle(tasks, name, stack) {
+    if (ckContainsItem(stack, name)) { return join(concat(stack, [name]), " → "); }
+    let steps = ckTaskSteps(tasks[name]);
+    for (let i = 0; i < len(steps); i = i + 1) {
+        if (ckStarts(steps[i], "@")) {
+            let ref = trim(substr(steps[i], 1, len(steps[i]) - 1));
+            if (has(tasks, ref)) {
+                let r = ckTaskCycle(tasks, ref, concat(stack, [name]));
+                if (r != "") { return r; }
+            }
+        }
+    }
+    return "";
+}
+
+// يقسّم سطر أمر إلى كلمات مع احترام علامات الاقتباس
+fun ckTokenize(s) {
+    let out = [];
+    let cur = "";
+    let q = "";
+    let any = false;
+    for (let i = 0; i < len(s); i = i + 1) {
+        let c = s[i];
+        if (q != "") { if (c == q) { q = ""; } else { cur = cur + c; } }
+        else if (c == "\"" || c == "'") { q = c; any = true; }
+        else if (c == " " || c == "\t") { if (any || cur != "") { push(out, cur); cur = ""; any = false; } }
+        else { cur = cur + c; }
+    }
+    if (any || cur != "") { push(out, cur); }
+    return out;
+}
+
+fun ckRunTaskIn(dir, tasks, name, extra, stack, inherit) {
+    if (ckContainsItem(stack, name)) { fail("مهام دائرية: " + join(concat(stack, [name]), " → ")); }
+    let steps = ckTaskSteps(tasks[name]);
+    let lastReal = -1;
+    for (let i = 0; i < len(steps); i = i + 1) { if (!ckStarts(steps[i], "@")) { lastReal = i; } }
+    for (let i = 0; i < len(steps); i = i + 1) {
+        let st = steps[i];
+        let code = 0;
+        if (ckStarts(st, "@")) {
+            let ref = trim(substr(st, 1, len(st) - 1));
+            if (!has(tasks, ref)) { fail("المهمة '" + name + "' تشير إلى مهمة غير موجودة '" + ref + "'"); }
+            code = ckRunTaskIn(dir, tasks, ref, [], concat(stack, [name]), inherit);
+        } else {
+            let argv = ckTokenize(st);
+            if (i == lastReal) { argv = concat(argv, extra); }
+            if (!ckContainsItem(argv, "--dir")) { argv = concat(argv, ["--dir", dir]); }
+            if (inherit != "" && !ckContainsItem(argv, "--profile") && !ckContainsItem(argv, "--release") && !ckContainsItem(argv, "--dev")) {
+                argv = concat(argv, ["--profile", inherit]);
+            }
+            ckStep("Task", name + " › " + st);
+            code = ckRun(argv);
+        }
+        if (code != 0) { return code; }
+    }
+    return 0;
+}
+
+fun ckRunTask(dir, name, extra) {
+    let inherit = CK_PROFILE;
+    let p = ckLoadProject(dir);
+    if (!p["ok"]) { fail("Cakeafile غير صالح — شغّل: cakea check"); }
+    let tasks = p["doc"]["tasks"];
+    if (!has(tasks, name)) {
+        let avail = ckSortedKeys(tasks);
+        let tail = " — لا مهام معرّفة في [tasks]";
+        if (len(avail) > 0) { tail = " — المهام: " + join(avail, ", "); }
+        fail("لا توجد مهمة '" + name + "'" + ckHint(name, avail) + tail);
+    }
+    return ckRunTaskIn(dir, tasks, name, extra, [], inherit);
+}
+
+// ---------------------------------------------------------------- مساحة العمل  [workspace]
+fun ckHasCakeafile(d) { return ckFindCakeafile(d) != nil; }
+
+// مجلدات الأعضاء نسبةً للجذر (تدعم dir/*)
+fun ckWorkspaceMembers(root, ws) {
+    let out = [];
+    let mem = ckAsList(ckGet(ws, "members", []));
+    let exc = ckAsList(ckGet(ws, "exclude", []));
+    for (let i = 0; i < len(mem); i = i + 1) {
+        if (type(mem[i]) != "string") { continue; }
+        let m = mem[i];
+        if (ckEnds(m, "/*")) {
+            let base = substr(m, 0, len(m) - 2);
+            let ents = fs.scanDir(ckJoin(root, base));
+            if (ents == nil) { continue; }
+            let names = [];
+            for (let k = 0; k < len(ents); k = k + 1) { if (ents[k]["isDir"]) { push(names, ents[k]["name"]); } }
+            names = sort(names);
+            for (let k = 0; k < len(names); k = k + 1) {
+                let p = base + "/" + names[k];
+                if (ckHasCakeafile(ckJoin(root, p)) && !ckContainsItem(exc, p) && !ckContainsItem(out, p)) { push(out, p); }
+            }
+        } else {
+            let p = ckNormPath(m);
+            if (!ckContainsItem(exc, p) && !ckContainsItem(out, p)) { push(out, p); }
+        }
+    }
+    return out;
+}
+
+// {"root","virtual","members"} إن كان المجلد جذر مساحة عمل، وإلا nil
+fun ckWorkspaceInfo(dir) {
+    let found = ckFindCakeafile(dir);
+    if (found == nil) { return nil; }
+    let doc = nil;
+    try { doc = ckParseCakeafile(readFile(found["path"]), found["path"])["doc"]; } catch (e) { return nil; }
+    if (!has(doc, "workspace") || type(doc["workspace"]) != "map") { return nil; }
+    return {"root": found["root"], "virtual": !has(doc, "package"), "members": ckWorkspaceMembers(found["root"], doc["workspace"])};
+}
+
+fun ckIsVirtual(doc) { return has(doc, "_virtual") && doc["_virtual"] == true; }
+
+// ---------------------------------------------------------------- فحوص الأقسام الإضافية
+fun ckValidateExtras(doc, root, errs, warns) {
+    // package.icon
+    if (has(doc, "package") && has(doc["package"], "icon")) {
+        let ic = doc["package"]["icon"];
+        if (type(ic) != "string" || !ckSafeRel(ic)) { push(errs, "package.icon يجب أن يكون مساراً نسبياً آمناً" + ckAt("package", "icon")); }
+        else if (!ckEnds(lower(ic), ".svg")) { push(errs, "package.icon يجب أن يكون ملف .svg" + ckAt("package", "icon")); }
+        else if (root != nil && !fileExists(ckJoin(root, ic))) { push(errs, "package.icon غير موجود: " + ic + ckAt("package", "icon")); }
+    }
+    // [vars]
+    if (has(doc, "vars")) {
+        let vk = ckSortedKeys(doc["vars"]);
+        for (let i = 0; i < len(vk); i = i + 1) {
+            let tv = type(doc["vars"][vk[i]]);
+            if (!(tv == "string" || tv == "number" || tv == "bool")) { push(errs, "vars." + vk[i] + " يجب أن يكون نصاً أو رقماً أو true/false" + ckAt("vars", vk[i])); }
+        }
+    }
+    // [profile.*]
+    if (has(doc, "profile")) {
+        let pk = ckSortedKeys(doc["profile"]);
+        for (let i = 0; i < len(pk); i = i + 1) {
+            let pr = doc["profile"][pk[i]];
+            if (type(pr) != "map") { push(errs, "profile." + pk[i] + " يجب أن يكون جدولاً: [profile." + pk[i] + "]"); continue; }
+            let ks = ckSortedKeys(pr);
+            for (let k = 0; k < len(ks); k = k + 1) {
+                let where = "profile." + pk[i];
+                if (!ckContainsItem(CK_PROFILE_KEYS, ks[k])) { push(warns, "مفتاح غير معروف " + where + "." + ks[k] + ckHint(ks[k], CK_PROFILE_KEYS) + ckAt(where, ks[k])); continue; }
+                if ((ks[k] == "optimize" || ks[k] == "compile") && type(pr[ks[k]]) != "bool") { push(errs, where + "." + ks[k] + " يجب أن يكون true أو false" + ckAt(where, ks[k])); }
+                if (ks[k] == "format" && !ckContainsItem(CK_FORMATS, pr[ks[k]])) { push(errs, where + ".format يجب أن يكون واحداً من: " + join(CK_FORMATS, ", ") + ckAt(where, ks[k])); }
+            }
+        }
+    }
+    // [tasks]
+    if (has(doc, "tasks")) {
+        let tasks = doc["tasks"];
+        let tk = ckSortedKeys(tasks);
+        for (let i = 0; i < len(tk); i = i + 1) {
+            let nm = tk[i];
+            if (!ckValidTaskName(nm)) { push(errs, "اسم مهمة غير صالح '" + nm + "' (أحرف صغيرة/أرقام/_/-)" + ckAt("tasks", nm)); continue; }
+            let v = tasks[nm];
+            let st = ckTaskSteps(v);
+            let okType = type(v) == "string" || (type(v) == "array" && ckIsStrList(v));
+            if (!okType || len(st) == 0) { push(errs, "tasks." + nm + " يجب أن يكون نصاً أو قائمة نصوص غير فارغة" + ckAt("tasks", nm)); continue; }
+            if (ckContainsItem(CK_BUILTIN_CMDS, nm)) { push(warns, "المهمة '" + nm + "' تحجب الأمر المدمج — شغّلها بـ cakea run " + nm + ckAt("tasks", nm)); }
+            for (let s = 0; s < len(st); s = s + 1) {
+                if (ckStarts(st[s], "@")) {
+                    let ref = trim(substr(st[s], 1, len(st[s]) - 1));
+                    if (!has(tasks, ref)) { push(errs, "tasks." + nm + ": إشارة إلى مهمة غير موجودة '@" + ref + "'" + ckHint(ref, tk) + ckAt("tasks", nm)); }
+                }
+            }
+        }
+        for (let i = 0; i < len(tk); i = i + 1) {
+            if (type(tasks[tk[i]]) == "string" || type(tasks[tk[i]]) == "array") {
+                let cyc = ckTaskCycle(tasks, tk[i], []);
+                if (cyc != "") { push(errs, "مهام دائرية: " + cyc); break; }
+            }
+        }
+    }
+    // [workspace]
+    if (has(doc, "workspace")) {
+        let ws = doc["workspace"];
+        if (has(ws, "members") && !ckIsStrList(ws["members"])) { push(errs, "workspace.members يجب أن تكون قائمة مجلدات" + ckAt("workspace", "members")); }
+        else {
+            let mem = ckAsList(ckGet(ws, "members", []));
+            for (let i = 0; i < len(mem); i = i + 1) {
+                let base = mem[i];
+                if (ckEnds(base, "/*")) { base = substr(base, 0, len(base) - 2); }
+                if (!ckSafeRel(base)) { push(errs, "workspace.members: مسار غير آمن '" + mem[i] + "'" + ckAt("workspace", "members")); continue; }
+                if (root != nil && !ckEnds(mem[i], "/*") && !ckHasCakeafile(ckJoin(root, mem[i]))) {
+                    push(errs, "workspace.members: لا يوجد Cakeafile في '" + mem[i] + "'" + ckAt("workspace", "members"));
+                }
+            }
+            if (root != nil && len(mem) > 0 && len(ckWorkspaceMembers(root, ws)) == 0) { push(warns, "workspace: لم يُعثر على أي عضو" + ckAt("workspace", "members")); }
+        }
+        if (has(ws, "exclude") && !ckIsStrList(ws["exclude"])) { push(errs, "workspace.exclude يجب أن تكون قائمة مجلدات" + ckAt("workspace", "exclude")); }
+    }
+}
+
+// ---------------------------------------------------------------- المنسّق  cakea fmt
+fun ckFmtKeyLine(t) {
+    let i = 0;
+    while (i < len(t) && (ckTomlIsBare(t[i]) || t[i] == ".")) { i = i + 1; }
+    if (i == 0 || i >= len(t)) { return t; }
+    let rest = ckLTrim(substr(t, i, len(t) - i));
+    if (!ckStarts(rest, "=")) { return t; }
+    let val = trim(substr(rest, 1, len(rest) - 1));
+    if (val == "") { return t; }
+    return substr(t, 0, i) + " = " + val;
+}
+
+// تنسيق نصي يحفظ التعليقات والترتيب: ترويسة، key = value، سطر فارغ قبل كل قسم، بلا مسافات زائدة. idempotent.
+fun ckFormatCakeafile(src) {
+    let lines = split(replace(src, "\r\n", "\n"), "\n");
+    let out = [];
+    let multi = "";
+    let headerDone = false;
+    for (let i = 0; i < len(lines); i = i + 1) {
+        let ln = ckRTrim(lines[i]);
+        if (multi != "") {
+            push(out, lines[i]);
+            if (contains(lines[i], multi)) { multi = ""; }
+            continue;
+        }
+        let t = ckLTrim(ln);
+        if (t == "") { if (len(out) > 0 && out[len(out) - 1] != "") { push(out, ""); } continue; }
+        if (!headerDone && !ckStarts(t, "#") && !ckStarts(t, "//")) {
+            headerDone = true;
+            if (ckStarts(t, CK_HEADER)) {
+                let rest = trim(substr(t, len(CK_HEADER), len(t) - len(CK_HEADER)));
+                if (ckStarts(rest, "=")) { rest = trim(substr(rest, 1, len(rest) - 1)); }
+                if (rest == "") { push(out, "@CAKEAFILE ="); } else { push(out, "@CAKEAFILE = " + rest); }
+                continue;
+            }
+        }
+        if (ckStarts(t, "[") && len(ln) == len(t)) {
+            let prev = "";
+            if (len(out) > 0) { prev = out[len(out) - 1]; }
+            if (len(out) > 0 && prev != "" && !ckStarts(prev, "#") && !ckStarts(prev, "@")) { push(out, ""); }
+            push(out, t);
+            continue;
+        }
+        if (len(ln) == len(t) && !ckStarts(t, "#") && !ckStarts(t, "//")) {
+            let f = ckFmtKeyLine(t);
+            push(out, f);
+            let eq = indexOf(f, " = ");
+            if (eq > 0) {
+                let v = substr(f, eq + 3, len(f) - eq - 3);
+                let dl = "";
+                if (ckStarts(v, "\"\"\"")) { dl = "\"\"\""; }
+                else if (ckStarts(v, "'''")) { dl = "'''"; }
+                if (dl != "" && !contains(substr(v, 3, len(v) - 3), dl)) { multi = dl; }
+            }
+            continue;
+        }
+        push(out, ln);
+    }
+    while (len(out) > 0 && out[len(out) - 1] == "") { out = slice(out, 0, len(out) - 1); }
+    return join(out, "\n") + "\n";
+}
+
+// ---------------------------------------------------------------- قوالب الأنواع
+// type: library|app|plugin|piano|indsin
+fun ckKindInfo(kind) {
+    if (kind == "app") { return {"type": "app", "primary": "rin", "supported": ["rin"], "entry": "src/main.rin"}; }
+    if (kind == "plugin") { return {"type": "plugin", "primary": "rin", "supported": ["rin"], "entry": "src/main.og.rin"}; }
+    if (kind == "piano") { return {"type": "library", "primary": "piano", "supported": ["piano", "rin"], "entry": "src/main.og.rin"}; }
+    if (kind == "indsin") { return {"type": "library", "primary": "indsin", "supported": ["indsin", "rin"], "entry": "src/main.og.rin"}; }
+    return {"type": "library", "primary": "rin", "supported": ["rin"], "entry": "src/main.og.rin"};
+}
+
+fun ckQuoteList(items) {
+    let q = [];
+    for (let i = 0; i < len(items); i = i + 1) { push(q, "\"" + items[i] + "\""); }
+    return "[" + join(q, ", ") + "]";
+}
+
+fun ckTemplateKind(name, kind) {
+    let ki = ckKindInfo(kind);
+    let incl = [];
+    for (let i = 0; i < len(ki["supported"]); i = i + 1) {
+        let exts = CK_LANGS[ki["supported"][i]];
+        for (let k = 0; k < len(exts); k = k + 1) { push(incl, "src/**/*" + exts[k]); }
+    }
+    let bar = "# ============================================================================\n";
+    let s = "@CAKEAFILE =\n" + bar + "#  " + name + " — Cakeafile  (Cakea_Cake255 " + CK_VERSION + ")\n" +
+            "#  المرجع: cakea schema   ·   التحقق: cakea check   ·   التنسيق: cakea fmt   ·   المهام: cakea tasks\n" + bar + "\n";
+    s = s + "[package]\nname = \"" + name + "\"\nversion = \"0.1.0\"\ndescription = \"\"\nauthor = \"\"\nlicense = \"MIT\"\ntype = \"" + ki["type"] + "\"\n";
+    s = s + "# icon = \"assets/icon.svg\"      # أيقونة الحزمة (svg) تُضمَّن في الحزمة\n";
+    s = s + "# keywords = [\"rin\"]\n\n";
+    s = s + "[engine]\nbuilder = \"Cakea_Cake255\"\nversion = \"" + CK_VERSION + "\"\n\n";
+    s = s + "[language]\nprimary = \"" + ki["primary"] + "\"\nsupported = " + ckQuoteList(ki["supported"]) + "\n\n";
+    s = s + "[source]\ndirectory = \"src\"\nentry = \"" + ki["entry"] + "\"\ninclude = " + ckQuoteList(incl) + "\nexclude = [\"tests/**\", \"build/**\"]\n\n";
+    s = s + "[build]\noutput = \"dist\"\nformat = \"cakepkg\"\noptimize = false\ncompile = false\n\n";
+    s = s + "# ملفات تعريف: cakea build --release  أو  --profile NAME\n[profile.release]\noptimize = true\ncompile = true\n\n";
+    s = s + "# متغيرات: ${vars.x} · ${package.name} · ${env.NAME:-افتراضي}\n[vars]\n# registry = \"https://example.com/registry\"\n\n";
+    s = s + "[dependencies]\n# math_core = \"^1.0.0\"\n# ui_kit = \"github:user/repo@v1\"\n\n";
+    s = s + "[remote]\nenabled = true\nallow_http = false\nallow_https = true\n\n";
+    s = s + "[export]\npackage = true\nmanifest = true\nresources = true\ninclude_readme = true\n\n";
+    s = s + "[security]\nverify_checksum = true\nverify_signature = false\n\n";
+    s = s + "[tests]\nenabled = true\ndirectory = \"tests\"\n\n";
+    s = s + "[publish]\nenabled = false\nregistry = \"\"\n\n";
+    s = s + "# مهام مسمّاة:  cakea run ci   (@اسم = مهمة أخرى)\n[tasks]\nci = [\"check\", \"build --release\"]\nall = [\"clean\", \"@ci\"]\n";
+    s = s + "\n# مساحة عمل متعددة الحزم (اجعلها في جذر مستقل):\n# [workspace]\n# members = [\"packages/*\"]\n";
+    return s;
+}
