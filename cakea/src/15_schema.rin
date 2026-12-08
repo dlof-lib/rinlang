@@ -1,0 +1,186 @@
+// ============================================================================
+//  15_schema.rin — مخطط Cakeafile الموحَّد (مصدر الحقيقة الوحيد)
+//
+//  كل قسم/مفتاح معروف يُعرَّف هنا مرة واحدة: [النوع، القيمة الافتراضية (نص للعرض)، الوصف].
+//  يُستمدّ منه: كشف المفاتيح المجهولة مع اقتراح التصحيح (ckSuggest)، وأمر `cakea schema`،
+//  وقالب Cakeafile المعلَّق. النوع: string | bool | number | list | table | enum(a|b|c).
+// ============================================================================
+
+let CK_SCHEMA_ORDER = ["package", "engine", "language", "source", "build", "dependencies", "remote", "repository",
+                       "export", "security", "tests", "publish", "vars", "profile", "tasks", "workspace", "metadata"];
+
+// أقسام مفاتيحها حرّة (يعرّفها المستخدم): لا تحذير مفاتيح مجهولة فيها
+let CK_FREE_SECTIONS = ["dependencies", "vars", "profile", "tasks", "metadata"];
+
+let CK_SCHEMA = {
+    "package": {
+        "_doc": "هوية الحزمة",
+        "name": ["string", "—", "اسم الحزمة: أحرف إنجليزية صغيرة/أرقام/_/- وتبدأ بحرف (2-64). مطلوب"],
+        "version": ["string", "—", "إصدار semver مثل 1.0.0. مطلوب"],
+        "description": ["string", "\"\"", "وصف قصير للحزمة"],
+        "author": ["string", "—", "المؤلف (نص واحد)"],
+        "authors": ["list", "[]", "قائمة المؤلفين (بدل author)"],
+        "license": ["string", "\"\"", "رخصة SPDX مثل MIT"],
+        "type": ["enum(library|app|package|plugin)", "library", "نوع الحزمة (app يتطلب source.entry)"],
+        "keywords": ["list", "[]", "كلمات مفتاحية للبحث"],
+        "homepage": ["string", "—", "رابط الصفحة"],
+        "readme": ["string", "README.md", "ملف README يُضمَّن في الحزمة"],
+        "icon": ["string", "—", "أيقونة الحزمة: مسار .svg نسبي (تُضمَّن باسم icon.svg ويُسجَّل في manifest)"]
+    },
+    "engine": {
+        "_doc": "الأداة المطلوبة لبناء المشروع",
+        "builder": ["string", "Cakea_Cake255", "اسم الأداة (يُرفض الملف لو كان لأداة أخرى)"],
+        "version": ["string", "الإصدار الحالي", "أدنى إصدار أو قيد (>=0.2) — تُرفض لو كانت الأداة أقدم"]
+    },
+    "language": {
+        "_doc": "لغات المصدر",
+        "primary": ["string", "rin", "اللغة الأساسية (ضمن supported)"],
+        "supported": ["list", "[primary]", "rin | indsin | piano | cpp | python"]
+    },
+    "source": {
+        "_doc": "ملفات المصدر",
+        "directory": ["string", "src", "مجلد المصدر"],
+        "entry": ["string", "—", "ملف الدخول (إلزامي لنوع app)"],
+        "include": ["list", "من اللغات", "أنماط glob للتضمين (** * ?)"],
+        "exclude": ["list", "[]", "أنماط glob للاستبعاد"],
+        "order": ["list", "—", "ترتيب أجزاء Rin بعد ملف الدخول"]
+    },
+    "build": {
+        "_doc": "إعدادات البناء",
+        "output": ["string", "dist", "مجلد الإخراج"],
+        "format": ["enum(cakepkg|folder|single)", "cakepkg", "صيغة الإخراج"],
+        "optimize": ["bool", "false", "تصغير آمن (يحذف التعليقات والأسطر الفارغة)"],
+        "compile": ["bool", "false", "فحص صارم بالمحلّل الحقيقي rinlib.check"]
+    },
+    "dependencies": {
+        "_doc": "التبعيات: اسم = \"^1.0\" | \"github:user/repo@v1\" | \"https://…#sha256=…\" | \"path:../x\" | { ... }"
+    },
+    "remote": {
+        "_doc": "التنزيل من الإنترنت",
+        "enabled": ["bool", "true", "السماح بالتنزيل"],
+        "allow_http": ["bool", "false", "السماح بـ http (localhost مستثنى)"],
+        "allow_https": ["bool", "true", "السماح بـ https"],
+        "timeout_ms": ["number", "30000", "مهلة الطلب بالمللي ثانية"],
+        "max_bytes": ["number", "67108864", "أقصى حجم لحزمة منزَّلة"]
+    },
+    "repository": {
+        "_doc": "مستودع المصدر",
+        "type": ["enum(github|git|none)", "none", "نوع المستودع"],
+        "url": ["string", "—", "رابط المستودع (يلزم لو type ≠ none)"],
+        "branch": ["string", "main", "الفرع"]
+    },
+    "export": {
+        "_doc": "محتويات الحزمة",
+        "package": ["bool", "true", "إنتاج .cakepkg"],
+        "manifest": ["bool", "true", "تضمين cakea.manifest.json"],
+        "resources": ["bool", "true", "تضمين الموارد (غير الشيفرة)"],
+        "include_readme": ["bool", "true", "تضمين README"]
+    },
+    "security": {
+        "_doc": "الأمان",
+        "verify_checksum": ["bool", "true", "التحقق من sha256 لكل ملف"],
+        "verify_signature": ["bool", "false", "اشتراط توقيع hmac-sha256"],
+        "trusted_keys": ["list", "[]", "معرّفات المفاتيح الموثوقة"]
+    },
+    "tests": {
+        "_doc": "الاختبارات",
+        "enabled": ["bool", "false", "تفعيل cakea test"],
+        "directory": ["string", "tests", "مجلد الاختبارات (test*.rin)"]
+    },
+    "publish": {
+        "_doc": "النشر",
+        "enabled": ["bool", "false", "تفعيل النشر"],
+        "registry": ["string", "—", "رابط السجلّ الساكن (يحلّ قيود ^1.0)"]
+    },
+    "vars": {
+        "_doc": "متغيرات مخصّصة: [vars] نسخة = \"1.2\" ثم ${vars.نسخة} في أي نص (و ${package.name} و ${env.NAME:-افتراضي})"
+    },
+    "profile": {
+        "_doc": "ملفات تعريف البناء: [profile.release] تغيّر [build] (optimize/compile/format). اختيارها: --profile NAME أو --release/--dev"
+    },
+    "tasks": {
+        "_doc": "مهام مسمّاة: اسم = \"check\" أو [\"check\", \"build --release\", \"@أخرى\"] — تُنفَّذ بـ cakea run <اسم>"
+    },
+    "workspace": {
+        "_doc": "مساحة عمل متعددة الحزم",
+        "members": ["list", "[]", "مجلدات الأعضاء (يدعم dir/*) وفي كل منها Cakeafile"],
+        "exclude": ["list", "[]", "مجلدات تُستثنى"]
+    },
+    "metadata": {
+        "_doc": "بيانات حرّة لأدواتك (لا تُفحص)"
+    }
+};
+
+// قائمة المفاتيح لكل قسم (للتحذير من المجهول). الأقسام الحرّة = قائمة فارغة.
+fun ckSectionsFromSchema() {
+    let out = {};
+    for (let i = 0; i < len(CK_SCHEMA_ORDER); i = i + 1) {
+        let sn = CK_SCHEMA_ORDER[i];
+        let ks = [];
+        let all = keys(CK_SCHEMA[sn]);
+        for (let k = 0; k < len(all); k = k + 1) { if (all[k] != "_doc") { push(ks, all[k]); } }
+        out[sn] = sort(ks);
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------- اقتراح التصحيح (مسافة Levenshtein)
+fun ckLev(a, b) {
+    let la = len(a);
+    let lb = len(b);
+    let prev = [];
+    for (let j = 0; j <= lb; j = j + 1) { push(prev, j); }
+    for (let i = 1; i <= la; i = i + 1) {
+        let cur = [i];
+        for (let j = 1; j <= lb; j = j + 1) {
+            let cost = 1;
+            if (a[i - 1] == b[j - 1]) { cost = 0; }
+            let v = prev[j] + 1;
+            if (cur[j - 1] + 1 < v) { v = cur[j - 1] + 1; }
+            if (prev[j - 1] + cost < v) { v = prev[j - 1] + cost; }
+            push(cur, v);
+        }
+        prev = cur;
+    }
+    return prev[lb];
+}
+
+// أقرب مرشّح (مسافة ≤ 2) أو ""
+fun ckSuggest(word, cands) {
+    let best = "";
+    let bd = 3;
+    let w = lower(word);
+    for (let i = 0; i < len(cands); i = i + 1) {
+        let d = ckLev(w, lower(cands[i]));
+        if (d < bd) { bd = d; best = cands[i]; }
+    }
+    return best;
+}
+
+fun ckHint(word, cands) {
+    let s = ckSuggest(word, cands);
+    if (s == "") { return ""; }
+    return " — هل تقصد '" + s + "'؟";
+}
+
+// ---------------------------------------------------------------- عرض المخطط (cakea schema)
+fun ckSchemaText(section) {
+    let out = [];
+    let names = CK_SCHEMA_ORDER;
+    if (section != "") {
+        if (!has(CK_SCHEMA, section)) { fail("قسم غير معروف '" + section + "'" + ckHint(section, CK_SCHEMA_ORDER) + " — الأقسام: " + join(CK_SCHEMA_ORDER, ", ")); }
+        names = [section];
+    }
+    for (let i = 0; i < len(names); i = i + 1) {
+        let sec = CK_SCHEMA[names[i]];
+        push(out, "[" + names[i] + "]  " + sec["_doc"]);
+        let ks = keys(sec);
+        for (let k = 0; k < len(ks); k = k + 1) {
+            if (ks[k] == "_doc") { continue; }
+            let e = sec[ks[k]];
+            push(out, "  " + ckPadRight(ks[k], 16) + ckPadRight(e[0], 34) + ckPadRight("= " + e[1], 16) + e[2]);
+        }
+        push(out, "");
+    }
+    return join(out, "\n");
+}
