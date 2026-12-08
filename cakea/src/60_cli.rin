@@ -21,6 +21,13 @@ let CK_HELP = "Cakea_Cake255 " + CK_VERSION + " — أداة بناء حزم و�
   clean                   يحذف مجلد الإخراج و .cakea/
   test                    يجهّز مشغّل الاختبارات tests.enabled (يُنفَّذ بواسطة سكربت cakea)
   publish --to <مجلد>     ينشر الحزمة في سجلّ ساكن (مجلد) ويحدّث فهرس <اسم>.json
+  fmt [--check]           ينسّق Cakeafile (ترويسة، key = value، أسطر فارغة) — --check للتحقق فقط (رمز خروج 1 إن لم يكن منسّقاً)
+  schema [قسم]            يعرض مرجع كل أقسام/مفاتيح Cakeafile مع القيم الافتراضية
+  run <مهمة> [وسائط]      ينفّذ مهمة من [tasks] (قائمة أوامر؛ @اسم = مهمة أخرى)
+  tasks                   يسرد المهام
+  new <اسم> --kind K      K = library | app | plugin | piano | indsin
+  --profile NAME | --release | --dev    ملف تعريف البناء ([profile.NAME] يغيّر [build])
+  --all                   ينفّذ check/build/clean/install على كل أعضاء [workspace]
   version | help
 ";
 
@@ -31,7 +38,7 @@ fun ckParseArgs(argv) {
     let pos = [];
     let cmd = "";
     let i = 0;
-    let withValue = ["dir", "format", "name", "to", "registry"];
+    let withValue = ["dir", "format", "name", "to", "registry", "profile", "kind"];
     while (i < len(argv)) {
         let a = argv[i];
         if (ckStarts(a, "--")) {
@@ -48,7 +55,7 @@ fun ckParseArgs(argv) {
 }
 
 // ----------------------------------------------------------------- القوالب
-fun ckTemplateCakeafile(name) {
+fun ckTemplateCakeafileLegacy(name) {
     return "@CAKEAFILE =
 [package]
 name = \"" + name + "\"
@@ -105,6 +112,8 @@ registry = \"\"
 ";
 }
 
+fun ckTemplateCakeafile(name) { return ckTemplateKind(name, CK_NEW_KIND); }
+
 fun ckValidNameOrFail(n) {
     if (!ckValidName(n)) { fail("اسم غير صالح '" + n + "' — أحرف إنجليزية صغيرة/أرقام/_/- وتبدأ بحرف (2-64)"); }
 }
@@ -115,11 +124,19 @@ fun ckCmdNew(base, name, flat) {
     if (!flat) { root = ckJoin(base, name); }
     if (fileExists(ckJoin(root, "lib/.Cakeafile"))) { fail("lib/.Cakeafile موجود مسبقاً في " + root); }
     writeFile(ckJoin(root, "lib/.Cakeafile"), ckTemplateCakeafile(name));
-    if (!fileExists(ckJoin(root, "src/main.og.rin"))) {
-        writeFile(ckJoin(root, "src/main.og.rin"), "// " + name + " — نقطة دخول المكتبة\nfun " + replace(name, "-", "_") + "Hello(who) {\n    return \"hello, \" + who;\n}\n");
+    let ki = ckKindInfo(CK_NEW_KIND);
+    let fn = replace(name, "-", "_");
+    if (!fileExists(ckJoin(root, ki["entry"]))) {
+        if (CK_NEW_KIND == "app") {
+            writeFile(ckJoin(root, ki["entry"]), "// " + name + " — نقطة دخول التطبيق\nprint \"hello from " + name + "\";\n");
+        } else {
+            writeFile(ckJoin(root, ki["entry"]), "// " + name + " — نقطة دخول المكتبة\nfun " + fn + "Hello(who) {\n    return \"hello, \" + who;\n}\n");
+        }
     }
-    if (!fileExists(ckJoin(root, "tests/test_main.rin"))) {
-        writeFile(ckJoin(root, "tests/test_main.rin"), "@import \"" + name + "\";\n\nif (" + replace(name, "-", "_") + "Hello(\"rin\") != \"hello, rin\") { fail(\"test_main: unexpected result\"); }\nprint \"ok test_main\";\n");
+    if (CK_NEW_KIND == "piano" && !fileExists(ckJoin(root, "src/scene.piano"))) { writeFile(ckJoin(root, "src/scene.piano"), "// مشهد piano — " + name + "\n"); }
+    if (CK_NEW_KIND == "indsin" && !fileExists(ckJoin(root, "src/ui.indsin"))) { writeFile(ckJoin(root, "src/ui.indsin"), "// واجهة indsin — " + name + "\n"); }
+    if (CK_NEW_KIND != "app" && !fileExists(ckJoin(root, "tests/test_main.rin"))) {
+        writeFile(ckJoin(root, "tests/test_main.rin"), "@import \"" + name + "\";\n\nif (" + fn + "Hello(\"rin\") != \"hello, rin\") { fail(\"test_main: unexpected result\"); }\nprint \"ok test_main\";\n");
     }
     if (!fileExists(ckJoin(root, "README.md"))) { writeFile(ckJoin(root, "README.md"), "# " + name + "\n\nمكتبة Rin مبنية بـ Cakea_Cake255.\n"); }
     if (!fileExists(ckJoin(root, ".gitignore"))) { writeFile(ckJoin(root, ".gitignore"), "dist/\n.cakea/\n"); }
@@ -215,6 +232,43 @@ fun ckPrintResult(r) {
 }
 
 // يُرجع رمز الخروج (0 نجاح، 1 خطأ). أمر test يطبع سطراً أخيراً CAKEA_RUN:<مسار> ليشغّله السكربت cakea
+fun ckCmdFmt(dir, checkOnly) {
+    let found = ckFindCakeafile(dir);
+    if (found == nil) { fail("لا يوجد Cakeafile في '" + dir + "' — أنشئ واحداً بالأمر: cakea init"); }
+    let src = readFile(found["path"]);
+    let f = ckFormatCakeafile(src);
+    ckParseCakeafile(f, found["path"]);      // يتأكد أن الناتج ما زال صالحاً
+    if (f == src) { ckStep("Formatted", found["path"] + " (لا تغيير)"); return 0; }
+    if (checkOnly) { print ckPaint("1;31", "error:") + " " + found["path"] + " غير منسَّق — شغّل: cakea fmt"; return 1; }
+    writeFile(found["path"], f);
+    ckStep("Formatted", found["path"]);
+    return 0;
+}
+
+fun ckRunWorkspace(argv, wsi) {
+    if (len(wsi["members"]) == 0) { fail("مساحة العمل بلا أعضاء — عرّف workspace.members في Cakeafile"); }
+    let base = [];
+    let i = 0;
+    while (i < len(argv)) {
+        if (argv[i] == "--all") { i = i + 1; continue; }
+        if (argv[i] == "--dir") { i = i + 2; continue; }
+        if (ckStarts(argv[i], "--dir=")) { i = i + 1; continue; }
+        push(base, argv[i]);
+        i = i + 1;
+    }
+    let worst = 0;
+    let bad = [];
+    for (let k = 0; k < len(wsi["members"]); k = k + 1) {
+        let m = wsi["members"][k];
+        ckStep("Member", m);
+        let code = ckRun(concat(base, ["--dir", ckJoin(wsi["root"], m)]));
+        if (code != 0) { worst = code; push(bad, m); }
+    }
+    if (len(bad) > 0) { print ckPaint("1;31", "error:") + " فشل " + toString(len(bad)) + " من " + toString(len(wsi["members"])) + ": " + join(bad, ", "); }
+    else { ckStep("Workspace", toString(len(wsi["members"])) + " عضو ✓"); }
+    return worst;
+}
+
 fun ckRun(argv) {
     let pa = ckParseArgs(argv);
     let cmd = pa["cmd"];
@@ -225,7 +279,38 @@ fun ckRun(argv) {
     if (has(fl, "color")) { CK_COLOR = true; }
     if (cmd == "" || cmd == "help" || has(fl, "help")) { print CK_HELP; return 0; }
     if (cmd == "version" || has(fl, "version")) { print CK_BUILDER + " " + CK_VERSION; return 0; }
+    CK_PROFILE = "";
+    if (has(fl, "profile") && fl["profile"] != true) { CK_PROFILE = fl["profile"]; }
+    if (has(fl, "release")) { CK_PROFILE = "release"; }
+    if (has(fl, "dev")) { CK_PROFILE = "dev"; }
+    CK_NEW_KIND = "library";
+    if (has(fl, "kind") && fl["kind"] != true) {
+        CK_NEW_KIND = fl["kind"];
+        if (!ckContainsItem(["library", "app", "plugin", "piano", "indsin"], CK_NEW_KIND)) { print ckPaint("1;31", "error:") + " --kind غير معروف '" + CK_NEW_KIND + "'" + ckHint(CK_NEW_KIND, ["library", "app", "plugin", "piano", "indsin"]) + " (المتاح: library, app, plugin, piano, indsin)"; return 1; }
+    }
     try {
+        if (ckContainsItem(["check", "build", "clean", "install", "update", "info"], cmd)) {
+            let wsi = ckWorkspaceInfo(dir);
+            if (wsi != nil && (has(fl, "all") || wsi["virtual"])) { return ckRunWorkspace(argv, wsi); }
+        }
+        if (cmd == "fmt") { return ckCmdFmt(dir, has(fl, "check")); }
+        if (cmd == "schema") {
+            let sc = "";
+            if (len(pa["pos"]) > 0) { sc = pa["pos"][0]; }
+            print ckSchemaText(sc);
+            return 0;
+        }
+        if (cmd == "tasks") {
+            let p = ckLoadProject(dir);
+            let tk = ckSortedKeys(p["doc"]["tasks"]);
+            if (len(tk) == 0) { ckSay("لا مهام في [tasks]"); return 0; }
+            for (let i = 0; i < len(tk); i = i + 1) { print "  " + ckPadRight(tk[i], 14) + join(ckTaskSteps(p["doc"]["tasks"][tk[i]]), "  →  "); }
+            return 0;
+        }
+        if (cmd == "run") {
+            if (len(pa["pos"]) < 1) { fail("الاستخدام: cakea run <مهمة> [وسائط]"); }
+            return ckRunTask(dir, pa["pos"][0], slice(pa["pos"], 1, len(pa["pos"])));
+        }
         if (cmd == "new") {
             if (len(pa["pos"]) < 1) { fail("الاستخدام: cakea new <اسم>"); }
             ckCmdNew(dir, pa["pos"][0], false);
@@ -399,7 +484,13 @@ fun ckRun(argv) {
             ckPublish(dir, fl["to"], {"force": has(fl, "force")});
             return 0;
         }
-        print "أمر غير معروف: " + cmd + "\n";
+        // اسم مهمة مباشرة:  cakea ci
+        let fp = ckFindCakeafile(dir);
+        if (fp != nil) {
+            let pj = ckLoadProject(dir);
+            if (has(pj["doc"]["tasks"], cmd)) { return ckRunTask(dir, cmd, pa["pos"]); }
+        }
+        print "أمر غير معروف: " + cmd + ckHint(cmd, CK_BUILTIN_CMDS) + "\n";
         print CK_HELP;
         return 1;
     } catch (e) {
