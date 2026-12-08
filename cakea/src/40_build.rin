@@ -77,6 +77,16 @@ fun ckStage(project, opts) {
         }
     }
 
+    // أيقونة الحزمة (package.icon: svg) → icon.svg داخل الحزمة
+    let iconDest = "";
+    if (has(pkg, "icon") && type(pkg["icon"]) == "string" && pkg["icon"] != "" && fileExists(ckJoin(project["root"], pkg["icon"]))) {
+        if (has(entries, "icon.svg")) { fail("package.icon يتعارض مع ملف مصدر باسم icon.svg"); }
+        let ic = readFile(ckJoin(project["root"], pkg["icon"]));
+        entries["icon.svg"] = ic;
+        iconDest = "icon.svg";
+        push(infos, {"path": "icon.svg", "lang": "", "size": len(ic), "sha256": sec.sha256(ic)});
+    }
+
     // ترتيب الأجزاء: ملف الدخول أولاً ثم source.order ثم الباقي أبجدياً
     let entryPkg = "";
     if (has(doc["source"], "entry")) { entryPkg = ckPkgPath(project, ckNormPath(doc["source"]["entry"])); }
@@ -123,6 +133,7 @@ fun ckStage(project, opts) {
     if (ckGet(doc["repository"], "type", "none") != "none") {
         man["repository"] = {"type": doc["repository"]["type"], "url": ckGet(doc["repository"], "url", ""), "branch": doc["repository"]["branch"]};
     }
+    if (iconDest != "") { man["icon"] = iconDest; }
     if (doc["export"]["manifest"]) { entries[CK_MANIFEST] = json.stringify(man, 2) + "\n"; }
     return {"name": pkg["name"], "version": pkg["version"], "entries": entries, "manifest": man,
             "warnings": warns, "stats": {"files": len(infos), "saved": saved, "optimized": optimize}};
