@@ -4,15 +4,91 @@
   "description": "تلوين دلالي كامل ورموز وطيّ وتشخيصات للغة Rin عبر محرك RinSyn الرسمي",
   "version": "1.0.0",
   "publisher": "rinlang",
-  "engines": { "vscode": "^1.80.0" },
-  "categories": ["Programming Languages"],
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
   "main": "./client/extension.js",
-  "activationEvents": ["onLanguage:rin"],
+  "activationEvents": [
+    "onLanguage:rin",
+    "onLanguage:cakeafile"
+  ],
   "contributes": {
-    "languages": [{ "id": "rin", "aliases": ["Rin", "rin"], "extensions": [".rin", ".og.rin", ".pia", ".piano"], "configuration": "./language-configuration.json" }],
-    "grammars": [{ "language": "rin", "scopeName": "source.rin", "path": "./syntaxes/rin.tmLanguage.json" }],
-    "configuration": { "title": "Rin", "properties": { "rin.server.path": { "type": "string", "default": "", "description": "مسار rinsyn-lsp (فارغ = من PATH أو مجلد server/ داخل الإضافة)" } } },
-    "semanticTokenScopes": [{ "language": "rin", "scopes": {
-      "macro": ["entity.name.function.preprocessor.rin"], "decorator": ["keyword.control.directive.rin"], "event": ["entity.name.tag.rin"] } }]
+    "languages": [
+      {
+        "id": "rin",
+        "aliases": [
+          "Rin",
+          "rin"
+        ],
+        "extensions": [
+          ".rin",
+          ".og.rin",
+          ".pia",
+          ".piano"
+        ],
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "cakeafile",
+        "aliases": [
+          "Cakeafile",
+          "cakeafile"
+        ],
+        "filenames": [
+          ".Cakeafile",
+          "Cakeafile"
+        ],
+        "extensions": [
+          ".cakeafile"
+        ],
+        "firstLine": "^@CAKEAFILE",
+        "configuration": "./cakeafile-language-configuration.json",
+        "icon": {
+          "light": "./icons/cakeafile.svg",
+          "dark": "./icons/cakeafile.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "rin",
+        "scopeName": "source.rin",
+        "path": "./syntaxes/rin.tmLanguage.json"
+      },
+      {
+        "language": "cakeafile",
+        "scopeName": "source.cakeafile",
+        "path": "./syntaxes/cakeafile.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Rin",
+      "properties": {
+        "rin.server.path": {
+          "type": "string",
+          "default": "",
+          "description": "مسار rinsyn-lsp (فارغ = من PATH أو مجلد server/ داخل الإضافة)"
+        }
+      }
+    },
+    "semanticTokenScopes": [
+      {
+        "language": "rin",
+        "scopes": {
+          "macro": [
+            "entity.name.function.preprocessor.rin"
+          ],
+          "decorator": [
+            "keyword.control.directive.rin"
+          ],
+          "event": [
+            "entity.name.tag.rin"
+          ]
+        }
+      }
+    ]
   }
 }
