@@ -17,6 +17,7 @@ let CK_SIGNATURE = "cakea.sig";
 let CK_LOCKFILE = "Cakea.lock";
 let CK_PROFILE = "";                // ملف التعريف النشط (--profile/--release/--dev)
 let CK_SRC = "";                    // نص آخر Cakeafile حُمِّل (لأرقام الأسطر في التشخيص)
+let CK_FLAGS = {};                  // أعلام آخر أمر (لمعاملات المهام --اسم=قيمة)
 let CK_NEW_KIND = "library";        // نوع المشروع لـ cakea new --kind
 let CK_MAX_PKG_BYTES = 67108864;    // 64MB سقف حجم حزمة مُنزَّلة
 
