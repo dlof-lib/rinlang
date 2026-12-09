@@ -10,6 +10,24 @@
       "include": "#comment"
     },
     {
+      "include": "#taskHeader"
+    },
+    {
+      "include": "#taskParams"
+    },
+    {
+      "include": "#action"
+    },
+    {
+      "include": "#stepcmd"
+    },
+    {
+      "include": "#argref"
+    },
+    {
+      "include": "#taskref"
+    },
+    {
       "include": "#section"
     },
     {
@@ -122,6 +140,45 @@
           "name": "constant.numeric.cakeafile"
         }
       ]
+    },
+    "taskHeader": {
+      "match": "^(task)\\s+([a-z0-9_\\-]+)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.task.cakeafile"
+        },
+        "2": {
+          "name": "entity.name.function.task.cakeafile"
+        }
+      }
+    },
+    "taskParams": {
+      "match": "(?<=[a-z0-9_\\-])\\(([^)]*)\\)",
+      "captures": {
+        "1": {
+          "name": "variable.parameter.cakeafile"
+        }
+      }
+    },
+    "argref": {
+      "match": "\\$\\{arg\\.[A-Za-z0-9_\\-]+\\}",
+      "name": "variable.parameter.arg.cakeafile"
+    },
+    "action": {
+      "match": "^\\s+[-!]*\\s*(echo|write|append|copy|delete|mkdir|hash|sums|bump|require|fail)\\b",
+      "captures": {
+        "1": {
+          "name": "support.function.action.cakeafile"
+        }
+      }
+    },
+    "stepcmd": {
+      "match": "^\\s+[-!]*\\s*(check|build|clean|install|update|add|remove|info|list|publish|fmt|lint|doc|release|test|run)\\b",
+      "captures": {
+        "1": {
+          "name": "support.function.command.cakeafile"
+        }
+      }
     }
   }
 }
