@@ -4,7 +4,8 @@
 // ============================================================================
 
 let CK_BUILTIN_CMDS = ["new", "init", "check", "build", "install", "update", "add", "remove", "info", "list", "url",
-                       "clean", "test", "publish", "fmt", "schema", "run", "tasks", "version", "help"];
+                       "clean", "test", "publish", "fmt", "schema", "run", "tasks", "bump", "release", "lint", "graph", "doc",
+                       "version", "help"];
 let CK_PROFILE_KEYS = ["optimize", "compile", "format"];
 let CK_BUILTIN_PROFILES = {
     "dev": {"optimize": false, "compile": false},
@@ -61,6 +62,7 @@ fun ckResolveVar(inner, doc, allowPkg, allowVars, whole) {
     let di = indexOf(inner, ":-");
     if (di >= 0) { name = substr(inner, 0, di); def = substr(inner, di + 2, len(inner) - di - 2); }
     name = trim(name);
+    if (ckStarts(name, "arg.")) { return "${" + inner + "}"; }      // معامل مهمة: يُحلّ وقت التنفيذ
     if (ckStarts(name, "env.")) {
         let ev = Env.get(substr(name, 4, len(name) - 4), nil);
         if (ev != nil) { return toString(ev); }
@@ -215,47 +217,6 @@ fun ckTokenize(s) {
     return out;
 }
 
-fun ckRunTaskIn(dir, tasks, name, extra, stack, inherit) {
-    if (ckContainsItem(stack, name)) { fail("مهام دائرية: " + join(concat(stack, [name]), " → ")); }
-    let steps = ckTaskSteps(tasks[name]);
-    let lastReal = -1;
-    for (let i = 0; i < len(steps); i = i + 1) { if (!ckStarts(steps[i], "@")) { lastReal = i; } }
-    for (let i = 0; i < len(steps); i = i + 1) {
-        let st = steps[i];
-        let code = 0;
-        if (ckStarts(st, "@")) {
-            let ref = trim(substr(st, 1, len(st) - 1));
-            if (!has(tasks, ref)) { fail("المهمة '" + name + "' تشير إلى مهمة غير موجودة '" + ref + "'"); }
-            code = ckRunTaskIn(dir, tasks, ref, [], concat(stack, [name]), inherit);
-        } else {
-            let argv = ckTokenize(st);
-            if (i == lastReal) { argv = concat(argv, extra); }
-            if (!ckContainsItem(argv, "--dir")) { argv = concat(argv, ["--dir", dir]); }
-            if (inherit != "" && !ckContainsItem(argv, "--profile") && !ckContainsItem(argv, "--release") && !ckContainsItem(argv, "--dev")) {
-                argv = concat(argv, ["--profile", inherit]);
-            }
-            ckStep("Task", name + " › " + st);
-            code = ckRun(argv);
-        }
-        if (code != 0) { return code; }
-    }
-    return 0;
-}
-
-fun ckRunTask(dir, name, extra) {
-    let inherit = CK_PROFILE;
-    let p = ckLoadProject(dir);
-    if (!p["ok"]) { fail("Cakeafile غير صالح — شغّل: cakea check"); }
-    let tasks = p["doc"]["tasks"];
-    if (!has(tasks, name)) {
-        let avail = ckSortedKeys(tasks);
-        let tail = " — لا مهام معرّفة في [tasks]";
-        if (len(avail) > 0) { tail = " — المهام: " + join(avail, ", "); }
-        fail("لا توجد مهمة '" + name + "'" + ckHint(name, avail) + tail);
-    }
-    return ckRunTaskIn(dir, tasks, name, extra, [], inherit);
-}
-
 // ---------------------------------------------------------------- مساحة العمل  [workspace]
 fun ckHasCakeafile(d) { return ckFindCakeafile(d) != nil; }
 
@@ -356,6 +317,7 @@ fun ckValidateExtras(doc, root, errs, warns) {
             }
         }
     }
+    ckValidateRecipes(doc, errs, warns);
     // [workspace]
     if (has(doc, "workspace")) {
         let ws = doc["workspace"];
@@ -393,6 +355,7 @@ fun ckFormatCakeafile(src) {
     let lines = split(replace(src, "\r\n", "\n"), "\n");
     let out = [];
     let multi = "";
+    let inTask = false;
     let headerDone = false;
     for (let i = 0; i < len(lines); i = i + 1) {
         let ln = ckRTrim(lines[i]);
@@ -402,7 +365,21 @@ fun ckFormatCakeafile(src) {
             continue;
         }
         let t = ckLTrim(ln);
+        if (inTask) {                                  // داخل كتلة task: نحفظ المسافات البادئة، نقلّص الأسطر الفارغة فقط
+            if (t == "") { if (len(out) > 0 && out[len(out) - 1] != "") { push(out, ""); } continue; }
+            if (t == "}" ) { inTask = false; push(out, "}"); continue; }
+            push(out, ln);
+            continue;
+        }
         if (t == "") { if (len(out) > 0 && out[len(out) - 1] != "") { push(out, ""); } continue; }
+        if (ckStarts(t, "task ") && len(ln) == len(t) && ckEnds(t, "{")) {
+            let prevT = "";
+            if (len(out) > 0) { prevT = out[len(out) - 1]; }
+            if (len(out) > 0 && prevT != "" && !ckStarts(prevT, "#") && !ckStarts(prevT, "@")) { push(out, ""); }
+            push(out, t);
+            inTask = true;
+            continue;
+        }
         if (!headerDone && !ckStarts(t, "#") && !ckStarts(t, "//")) {
             headerDone = true;
             if (ckStarts(t, CK_HEADER)) {
@@ -479,7 +456,12 @@ fun ckTemplateKind(name, kind) {
     s = s + "[security]\nverify_checksum = true\nverify_signature = false\n\n";
     s = s + "[tests]\nenabled = true\ndirectory = \"tests\"\n\n";
     s = s + "[publish]\nenabled = false\nregistry = \"\"\n\n";
-    s = s + "# مهام مسمّاة:  cakea run ci   (@اسم = مهمة أخرى)\n[tasks]\nci = [\"check\", \"build --release\"]\nall = [\"clean\", \"@ci\"]\n";
+    s = s + "# المهام بنمط الكتل:  task اسم(معامل = \"قيمة\") : اعتماديات \"وصف\" { خطوات }\n";
+    s = s + "# الخطوة = أمر cakea أو إجراء (echo write append copy delete mkdir hash sums bump require fail) أو @مهمة · البادئات: - تتجاهل الفشل · ! بلا طباعة\n";
+    s = s + "# التشغيل: cakea run ci  ·  الاعتماديات: cakea graph  ·  القائمة: cakea tasks\n";
+    s = s + "task verify \"تحقق من الملف والتنسيق\" {\n    check\n    fmt --check\n}\n\n";
+    s = s + "task ci : verify \"تحقق ثم ابنِ للإصدار مع البصمات\" {\n    build --release\n    sums dist/SHA256SUMS dist/${package.name}-${package.version}.cakepkg\n}\n\n";
+    s = s + "task hello(who = \"عالم\") \"مثال بمعامل: cakea run hello Ali\" {\n    echo \"مرحباً ${arg.who} — ${package.name} ${package.version}\"\n}\n";
     s = s + "\n# مساحة عمل متعددة الحزم (اجعلها في جذر مستقل):\n# [workspace]\n# members = [\"packages/*\"]\n";
     return s;
 }
