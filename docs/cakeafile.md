@@ -92,3 +92,57 @@ rin tests/cakea/test_cakea.rin        # 30 اختباراً (الأساس)
 rin tests/cakea/test_cakeafile2.rin   # 59 اختباراً (Cakeafile 0.2)
 python3 tools/gen_cakealib.py         # يعيد توليد lib/cakea.og.rin من cakea/src
 ```
+
+---
+
+# نمط الكتل `task` (0.3) — أسلوب كتابة المهام الجديد
+
+بدل قوائم TOML الجافة تُكتب المهام ككتل شبيهة بـ Justfile داخل الـ Cakeafile نفسه، تتعايش مع `[tasks]`:
+
+```
+task ci(profile = "release") : verify "تحقق ثم ابنِ" {
+    build --${arg.profile}
+    sums dist/SHA256SUMS dist/${package.name}-${package.version}.cakepkg
+}
+```
+
+| العنصر | المعنى |
+|---|---|
+| `task اسم` | اسم المهمة (أحرف صغيرة/أرقام/_/-) |
+| `(a, b = "x")` | معاملات؛ `${arg.a}` داخل الخطوات. التمرير: موضعياً `cakea run ci dev`، أو `--a=dev` (يتقدّم على الموضعي) |
+| `: dep1, dep2` | اعتماديات تُنفَّذ أولاً، **مرة واحدة** لكل تشغيل |
+| `"وصف"` | يظهر في `cakea tasks` و`graph` و`doc` |
+| الخطوة | أمر cakea (`build --release`) أو **إجراء مدمج** أو `@مهمة_أخرى` |
+| `-` قبل الخطوة | تجاهل فشلها · `!` بلا طباعة الخطوة |
+
+## الإجراءات المدمجة (بلا الحاجة لـ shell)
+`echo` · `write مسار نص` · `append مسار نص` · `copy من إلى` (نصوص) · `delete مسار…` · `mkdir مسار…` · `hash ملف…` · `sums out ملف…` (ملف SHA256SUMS) · `bump patch|minor|major|X.Y.Z` · `require مسار [رسالة]` · `fail رسالة`.
+المسارات نسبية داخل المشروع فقط (`..` والمطلقة مرفوضة). `\n` في النص = سطر جديد.
+
+## أوامر جديدة
+| الأمر | الوظيفة |
+|---|---|
+| `cakea release [patch\|minor\|major]` | فحص ← (رفع الإصدار) ← `build --release` ← `dist/SHA256SUMS` (بصمات هذا الإصدار فقط) ← `dist/PACKAGE.md` |
+| `cakea bump [part] [--dry-run]` | يرفع `package.version` في ملفك دون المساس بباقي الملف |
+| `cakea lint [--strict]` | ملاحظات جودة L001…L013 (وصف/رخصة/README/أيقونة/تبعيات بلا قيد أو بلا `#sha256` أو بمسار محلي/مهام بلا وصف…) |
+| `cakea graph [مهمة]` | شجرة اعتماديات المهام |
+| `cakea doc [--out ملف]` | يولّد `dist/PACKAGE.md` (بيانات + استيراد + تبعيات + المهام ومعاملاتها) |
+
+## تشخيص الكتل
+أخطاء بأرقام الأسطر واقتراحات: اعتماد على مهمة غير موجودة، `${arg.x}` غير معرّف، دورات (`a → b → a`)، مهمة فارغة، اسم مكرر، تعارض مع `[tasks]`، وتحذير لأمر غير معروف مع «هل تقصد؟».
+`cakea fmt` يحفظ مسافات الكتل البادئة ويفصل الكتل بسطر فارغ.
+
+## مثال: إصدار كامل بأمر واحد
+```
+task docs "وثّق" {
+    doc
+}
+
+task ship(part = "patch") : docs "أصدِر نسخة جديدة" {
+    lint --strict
+    release ${arg.part}
+    echo "جاهز: dist/${package.name}-${package.version}.cakepkg"
+}
+```
+`cakea run ship minor`
+> ملاحظة: `${package.version}` تُقرأ عند تحميل الملف، فبعد `release` الذي يرفع الإصدار تعرض خطوة `echo` اللاحقة في نفس التشغيل الرقم القديم؛ استعمل `echo` في تشغيل منفصل أو اقرأ `dist/SHA256SUMS`.
