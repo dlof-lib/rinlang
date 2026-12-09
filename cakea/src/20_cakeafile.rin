@@ -33,7 +33,9 @@ fun ckSplitHeader(src, name) {
 
 fun ckParseCakeafile(src, name) {
     let parts = ckSplitHeader(src, name);
-    let doc = ckTomlParse(parts["body"], name);
+    let ex = ckExtractRecipes(parts["body"], name);      // كتل task (26_recipes.rin) قبل محلّل TOML
+    let doc = ckTomlParse(ex["toml"], name);
+    if (len(keys(ex["recipes"])) > 0) { doc["_recipes"] = ex["recipes"]; }
     return {"doc": doc, "headerValue": parts["headerValue"]};
 }
 
