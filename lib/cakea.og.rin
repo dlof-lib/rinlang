@@ -18,6 +18,7 @@ let CK_SIGNATURE = "cakea.sig";
 let CK_LOCKFILE = "Cakea.lock";
 let CK_PROFILE = "";                // ملف التعريف النشط (--profile/--release/--dev)
 let CK_SRC = "";                    // نص آخر Cakeafile حُمِّل (لأرقام الأسطر في التشخيص)
+let CK_FLAGS = {};                  // أعلام آخر أمر (لمعاملات المهام --اسم=قيمة)
 let CK_NEW_KIND = "library";        // نوع المشروع لـ cakea new --kind
 let CK_MAX_PKG_BYTES = 67108864;    // 64MB سقف حجم حزمة مُنزَّلة
 
@@ -842,7 +843,9 @@ fun ckSplitHeader(src, name) {
 
 fun ckParseCakeafile(src, name) {
     let parts = ckSplitHeader(src, name);
-    let doc = ckTomlParse(parts["body"], name);
+    let ex = ckExtractRecipes(parts["body"], name);      // كتل task (26_recipes.rin) قبل محلّل TOML
+    let doc = ckTomlParse(ex["toml"], name);
+    if (len(keys(ex["recipes"])) > 0) { doc["_recipes"] = ex["recipes"]; }
     return {"doc": doc, "headerValue": parts["headerValue"]};
 }
 
@@ -1188,7 +1191,8 @@ fun ckLoadProject(dir) {
 // ============================================================================
 
 let CK_BUILTIN_CMDS = ["new", "init", "check", "build", "install", "update", "add", "remove", "info", "list", "url",
-                       "clean", "test", "publish", "fmt", "schema", "run", "tasks", "version", "help"];
+                       "clean", "test", "publish", "fmt", "schema", "run", "tasks", "bump", "release", "lint", "graph", "doc",
+                       "version", "help"];
 let CK_PROFILE_KEYS = ["optimize", "compile", "format"];
 let CK_BUILTIN_PROFILES = {
     "dev": {"optimize": false, "compile": false},
@@ -1245,6 +1249,7 @@ fun ckResolveVar(inner, doc, allowPkg, allowVars, whole) {
     let di = indexOf(inner, ":-");
     if (di >= 0) { name = substr(inner, 0, di); def = substr(inner, di + 2, len(inner) - di - 2); }
     name = trim(name);
+    if (ckStarts(name, "arg.")) { return "${" + inner + "}"; }      // معامل مهمة: يُحلّ وقت التنفيذ
     if (ckStarts(name, "env.")) {
         let ev = Env.get(substr(name, 4, len(name) - 4), nil);
         if (ev != nil) { return toString(ev); }
@@ -1399,47 +1404,6 @@ fun ckTokenize(s) {
     return out;
 }
 
-fun ckRunTaskIn(dir, tasks, name, extra, stack, inherit) {
-    if (ckContainsItem(stack, name)) { fail("مهام دائرية: " + join(concat(stack, [name]), " → ")); }
-    let steps = ckTaskSteps(tasks[name]);
-    let lastReal = -1;
-    for (let i = 0; i < len(steps); i = i + 1) { if (!ckStarts(steps[i], "@")) { lastReal = i; } }
-    for (let i = 0; i < len(steps); i = i + 1) {
-        let st = steps[i];
-        let code = 0;
-        if (ckStarts(st, "@")) {
-            let ref = trim(substr(st, 1, len(st) - 1));
-            if (!has(tasks, ref)) { fail("المهمة '" + name + "' تشير إلى مهمة غير موجودة '" + ref + "'"); }
-            code = ckRunTaskIn(dir, tasks, ref, [], concat(stack, [name]), inherit);
-        } else {
-            let argv = ckTokenize(st);
-            if (i == lastReal) { argv = concat(argv, extra); }
-            if (!ckContainsItem(argv, "--dir")) { argv = concat(argv, ["--dir", dir]); }
-            if (inherit != "" && !ckContainsItem(argv, "--profile") && !ckContainsItem(argv, "--release") && !ckContainsItem(argv, "--dev")) {
-                argv = concat(argv, ["--profile", inherit]);
-            }
-            ckStep("Task", name + " › " + st);
-            code = ckRun(argv);
-        }
-        if (code != 0) { return code; }
-    }
-    return 0;
-}
-
-fun ckRunTask(dir, name, extra) {
-    let inherit = CK_PROFILE;
-    let p = ckLoadProject(dir);
-    if (!p["ok"]) { fail("Cakeafile غير صالح — شغّل: cakea check"); }
-    let tasks = p["doc"]["tasks"];
-    if (!has(tasks, name)) {
-        let avail = ckSortedKeys(tasks);
-        let tail = " — لا مهام معرّفة في [tasks]";
-        if (len(avail) > 0) { tail = " — المهام: " + join(avail, ", "); }
-        fail("لا توجد مهمة '" + name + "'" + ckHint(name, avail) + tail);
-    }
-    return ckRunTaskIn(dir, tasks, name, extra, [], inherit);
-}
-
 // ---------------------------------------------------------------- مساحة العمل  [workspace]
 fun ckHasCakeafile(d) { return ckFindCakeafile(d) != nil; }
 
@@ -1540,6 +1504,7 @@ fun ckValidateExtras(doc, root, errs, warns) {
             }
         }
     }
+    ckValidateRecipes(doc, errs, warns);
     // [workspace]
     if (has(doc, "workspace")) {
         let ws = doc["workspace"];
@@ -1577,6 +1542,7 @@ fun ckFormatCakeafile(src) {
     let lines = split(replace(src, "\r\n", "\n"), "\n");
     let out = [];
     let multi = "";
+    let inTask = false;
     let headerDone = false;
     for (let i = 0; i < len(lines); i = i + 1) {
         let ln = ckRTrim(lines[i]);
@@ -1586,7 +1552,21 @@ fun ckFormatCakeafile(src) {
             continue;
         }
         let t = ckLTrim(ln);
+        if (inTask) {                                  // داخل كتلة task: نحفظ المسافات البادئة، نقلّص الأسطر الفارغة فقط
+            if (t == "") { if (len(out) > 0 && out[len(out) - 1] != "") { push(out, ""); } continue; }
+            if (t == "}" ) { inTask = false; push(out, "}"); continue; }
+            push(out, ln);
+            continue;
+        }
         if (t == "") { if (len(out) > 0 && out[len(out) - 1] != "") { push(out, ""); } continue; }
+        if (ckStarts(t, "task ") && len(ln) == len(t) && ckEnds(t, "{")) {
+            let prevT = "";
+            if (len(out) > 0) { prevT = out[len(out) - 1]; }
+            if (len(out) > 0 && prevT != "" && !ckStarts(prevT, "#") && !ckStarts(prevT, "@")) { push(out, ""); }
+            push(out, t);
+            inTask = true;
+            continue;
+        }
         if (!headerDone && !ckStarts(t, "#") && !ckStarts(t, "//")) {
             headerDone = true;
             if (ckStarts(t, CK_HEADER)) {
@@ -1663,9 +1643,656 @@ fun ckTemplateKind(name, kind) {
     s = s + "[security]\nverify_checksum = true\nverify_signature = false\n\n";
     s = s + "[tests]\nenabled = true\ndirectory = \"tests\"\n\n";
     s = s + "[publish]\nenabled = false\nregistry = \"\"\n\n";
-    s = s + "# مهام مسمّاة:  cakea run ci   (@اسم = مهمة أخرى)\n[tasks]\nci = [\"check\", \"build --release\"]\nall = [\"clean\", \"@ci\"]\n";
+    s = s + "# المهام بنمط الكتل:  task اسم(معامل = \"قيمة\") : اعتماديات \"وصف\" { خطوات }\n";
+    s = s + "# الخطوة = أمر cakea أو إجراء (echo write append copy delete mkdir hash sums bump require fail) أو @مهمة · البادئات: - تتجاهل الفشل · ! بلا طباعة\n";
+    s = s + "# التشغيل: cakea run ci  ·  الاعتماديات: cakea graph  ·  القائمة: cakea tasks\n";
+    s = s + "task verify \"تحقق من الملف والتنسيق\" {\n    check\n    fmt --check\n}\n\n";
+    s = s + "task ci : verify \"تحقق ثم ابنِ للإصدار مع البصمات\" {\n    build --release\n    sums dist/SHA256SUMS dist/${package.name}-${package.version}.cakepkg\n}\n\n";
+    s = s + "task hello(who = \"عالم\") \"مثال بمعامل: cakea run hello Ali\" {\n    echo \"مرحباً ${arg.who} — ${package.name} ${package.version}\"\n}\n";
     s = s + "\n# مساحة عمل متعددة الحزم (اجعلها في جذر مستقل):\n# [workspace]\n# members = [\"packages/*\"]\n";
     return s;
+}
+
+// ============================================================================
+//  26_recipes.rin — نمط الكتل  task name(params) : deps "وصف" { خطوات }
+//
+//  task ci(profile = "release") : verify "تحقق ثم ابنِ" {
+//      build --${arg.profile}
+//      sums dist/SHA256SUMS dist/${package.name}-${package.version}.cakepkg
+//  }
+//
+//  • معاملات بقيم افتراضية  • اعتماديات تُنفَّذ أولاً مرة واحدة  • وصف
+//  • خطوة = أمر cakea  أو  إجراء مدمج (echo write append copy delete mkdir hash sums bump require fail)
+//    أو  @مهمة_أخرى     • بادئات: -  يتجاهل الفشل ·  !  بلا طباعة الخطوة
+//  تتعايش مع [tasks] في TOML؛ الكتل تُستخرج قبل محلّل TOML مع إبقاء أرقام الأسطر.
+// ============================================================================
+
+let CK_ACTIONS = ["echo", "write", "append", "copy", "delete", "mkdir", "hash", "sums", "bump", "require", "fail"];
+let CK_TASKCH = "abcdefghijklmnopqrstuvwxyz0123456789_-";
+
+// ---------------------------------------------------------------- محلّل الترويسة
+fun ckScanQuoteEnd(s, from) {            // فهرس علامة الاقتباس المغلقة التي تبدأ عند from (s[from] == '"') أو -1
+    let i = from + 1;
+    while (i < len(s)) {
+        if (s[i] == "\\") { i = i + 2; continue; }
+        if (s[i] == "\"") { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fun ckUnq(s) { return replace(replace(s, "\\\"", "\""), "\\\\", "\\"); }
+
+// يقسّم على الفواصل خارج علامات الاقتباس
+fun ckSplitTop(s, sep) {
+    let out = [];
+    let cur = "";
+    let i = 0;
+    while (i < len(s)) {
+        let c = s[i];
+        if (c == "\"") {
+            let e = ckScanQuoteEnd(s, i);
+            if (e < 0) { e = len(s) - 1; }
+            cur = cur + substr(s, i, e - i + 1);
+            i = e + 1;
+            continue;
+        }
+        if (c == sep) { push(out, trim(cur)); cur = ""; } else { cur = cur + c; }
+        i = i + 1;
+    }
+    if (trim(cur) != "") { push(out, trim(cur)); }
+    return out;
+}
+
+fun ckIsTaskName(n) {
+    if (len(n) < 1) { return false; }
+    for (let i = 0; i < len(n); i = i + 1) { if (!contains(CK_TASKCH, n[i])) { return false; } }
+    return true;
+}
+
+// task name(p = "x", q) : dep1, dep2 "وصف" {   →  {"name","params","deps","doc"}
+fun ckParseTaskHeader(t, srcName, lineNo) {
+    let where = srcName + ":" + toString(lineNo) + ": ";
+    let s = trim(substr(t, 4, len(t) - 4));
+    if (!ckEnds(s, "{")) { fail(where + "ترويسة task يجب أن تنتهي بـ {   (task اسم(معاملات) : اعتماديات \"وصف\" {)"); }
+    s = trim(substr(s, 0, len(s) - 1));
+    let i = 0;
+    while (i < len(s) && contains(CK_TASKCH, s[i])) { i = i + 1; }
+    let nm = substr(s, 0, i);
+    if (nm == "") { fail(where + "اسم المهمة مطلوب بعد task"); }
+    s = trim(substr(s, i, len(s) - i));
+    let params = [];
+    if (ckStarts(s, "(")) {
+        let j = 1;
+        let close = -1;
+        while (j < len(s)) {
+            if (s[j] == "\"") { let e = ckScanQuoteEnd(s, j); if (e < 0) { break; } j = e + 1; continue; }
+            if (s[j] == ")") { close = j; break; }
+            j = j + 1;
+        }
+        if (close < 0) { fail(where + "قوس المعاملات ( بلا إغلاق )"); }
+        let items = ckSplitTop(substr(s, 1, close - 1), ",");
+        for (let k = 0; k < len(items); k = k + 1) {
+            let it = items[k];
+            let eq = indexOf(it, "=");
+            let pn = it;
+            let dv = "";
+            let hd = false;
+            if (eq > 0) {
+                pn = trim(substr(it, 0, eq));
+                dv = trim(substr(it, eq + 1, len(it) - eq - 1));
+                if (ckStarts(dv, "\"") && ckEnds(dv, "\"") && len(dv) >= 2) { dv = ckUnq(substr(dv, 1, len(dv) - 2)); }
+                hd = true;
+            }
+            if (!ckIsTaskName(pn)) { fail(where + "اسم معامل غير صالح '" + pn + "'"); }
+            push(params, {"name": pn, "default": dv, "hasDefault": hd});
+        }
+        s = trim(substr(s, close + 1, len(s) - close - 1));
+    }
+    let deps = [];
+    if (ckStarts(s, ":")) {
+        s = trim(substr(s, 1, len(s) - 1));
+        let q = indexOf(s, "\"");
+        let dtext = s;
+        if (q >= 0) { dtext = substr(s, 0, q); }
+        let toks = split(replace(dtext, ",", " "), " ");
+        for (let k = 0; k < len(toks); k = k + 1) { if (trim(toks[k]) != "") { push(deps, trim(toks[k])); } }
+        if (q >= 0) { s = substr(s, q, len(s) - q); } else { s = ""; }
+    }
+    let dc = "";
+    if (ckStarts(s, "\"")) {
+        let e = ckScanQuoteEnd(s, 0);
+        if (e < 0) { fail(where + "وصف المهمة بلا علامة اقتباس ختامية"); }
+        dc = ckUnq(substr(s, 1, e - 1));
+        s = trim(substr(s, e + 1, len(s) - e - 1));
+    }
+    if (s != "") { fail(where + "نص غير مفهوم في ترويسة المهمة: '" + s + "'"); }
+    return {"name": nm, "params": params, "deps": deps, "doc": dc};
+}
+
+// يفصل كتل task عن TOML. يعيد {"toml","recipes"}؛ الأسطر المستخرجة تُستبدل بأسطر فارغة (تبقى الأرقام).
+fun ckExtractRecipes(body, srcName) {
+    let lines = split(replace(body, "\r\n", "\n"), "\n");
+    let out = [];
+    let recipes = {};
+    let multi = false;
+    let i = 0;
+    while (i < len(lines)) {
+        let ln = lines[i];
+        let t = trim(ln);
+        let quotes = 0;
+        if (contains(ln, "\"\"\"")) { quotes = len(split(ln, "\"\"\"")) - 1; }
+        if (!multi && ckStarts(t, "task ") && !ckStarts(ln, " ") && !ckStarts(ln, "\t")) {
+            let h = ckParseTaskHeader(t, srcName, i + 1);
+            if (has(recipes, h["name"])) { fail(srcName + ":" + toString(i + 1) + ": المهمة '" + h["name"] + "' معرّفة مرتين"); }
+            let steps = [];
+            let startLine = i + 1;
+            push(out, "");
+            i = i + 1;
+            let closed = false;
+            while (i < len(lines)) {
+                let bt = trim(lines[i]);
+                push(out, "");
+                if (bt == "}") { closed = true; i = i + 1; break; }
+                if (bt != "" && !ckStarts(bt, "#")) { push(steps, {"text": bt, "line": i + 1}); }
+                i = i + 1;
+            }
+            if (!closed) { fail(srcName + ":" + toString(startLine) + ": كتلة task '" + h["name"] + "' بلا إغلاق }"); }
+            h["steps"] = steps;
+            h["line"] = startLine;
+            recipes[h["name"]] = h;
+            continue;
+        }
+        if (quotes % 2 == 1) { multi = !multi; }
+        push(out, ln);
+        i = i + 1;
+    }
+    return {"toml": join(out, "\n"), "recipes": recipes};
+}
+
+// ---------------------------------------------------------------- جدول المهام الموحّد ([tasks] + الكتل)
+fun ckTaskTable(doc) {
+    let tbl = {};
+    if (has(doc, "tasks") && type(doc["tasks"]) == "map") {
+        let tk = keys(doc["tasks"]);
+        for (let i = 0; i < len(tk); i = i + 1) {
+            let sts = [];
+            let raw = ckTaskSteps(doc["tasks"][tk[i]]);
+            for (let k = 0; k < len(raw); k = k + 1) { push(sts, {"text": raw[k], "line": 0}); }
+            tbl[tk[i]] = {"name": tk[i], "params": [], "deps": [], "doc": "", "steps": sts, "line": 0};
+        }
+    }
+    if (has(doc, "_recipes") && type(doc["_recipes"]) == "map") {
+        let rk = keys(doc["_recipes"]);
+        for (let i = 0; i < len(rk); i = i + 1) { tbl[rk[i]] = doc["_recipes"][rk[i]]; }
+    }
+    return tbl;
+}
+
+// أسماء المهام التي تعتمد عليها مهمة: deps + @refs
+fun ckTaskEdges(t) {
+    let out = [];
+    for (let i = 0; i < len(t["deps"]); i = i + 1) { if (!ckContainsItem(out, t["deps"][i])) { push(out, t["deps"][i]); } }
+    for (let i = 0; i < len(t["steps"]); i = i + 1) {
+        let x = ckStepBody(t["steps"][i]["text"]);
+        if (ckStarts(x, "@")) {
+            let r = trim(substr(x, 1, len(x) - 1));
+            if (!ckContainsItem(out, r)) { push(out, r); }
+        }
+    }
+    return out;
+}
+
+// يزيل بادئات الخطوة (- و !)
+fun ckStepBody(stepText) {
+    let x = stepText;
+    while (len(x) > 0 && (x[0] == "-" || x[0] == "!")) { x = trim(substr(x, 1, len(x) - 1)); }
+    return x;
+}
+
+fun ckTableCycle(tbl, name, stack) {
+    if (ckContainsItem(stack, name)) { return join(concat(stack, [name]), " → "); }
+    if (!has(tbl, name)) { return ""; }
+    let es = ckTaskEdges(tbl[name]);
+    for (let i = 0; i < len(es); i = i + 1) {
+        let r = ckTableCycle(tbl, es[i], concat(stack, [name]));
+        if (r != "") { return r; }
+    }
+    return "";
+}
+
+// ---------------------------------------------------------------- الفحص
+fun ckStepArgNames(src) {                 // أسماء ${arg.X} في نص
+    let out = [];
+    let t = src;
+    let at = indexOf(t, "${arg.");
+    while (at >= 0) {
+        let rest = substr(t, at + 6, len(t) - at - 6);
+        let c = indexOf(rest, "}");
+        if (c < 0) { break; }
+        push(out, substr(rest, 0, c));
+        t = substr(rest, c + 1, len(rest) - c - 1);
+        at = indexOf(t, "${arg.");
+    }
+    return out;
+}
+
+fun ckValidateRecipes(doc, errs, warns) {
+    let tbl = ckTaskTable(doc);
+    if (!has(doc, "_recipes")) { return nil; }
+    let rk = ckSortedKeys(doc["_recipes"]);
+    let known = ckSortedKeys(tbl);
+    for (let i = 0; i < len(rk); i = i + 1) {
+        let r = doc["_recipes"][rk[i]];
+        let at = " (السطر " + toString(r["line"]) + ")";
+        if (has(doc, "tasks") && type(doc["tasks"]) == "map" && has(doc["tasks"], rk[i])) { push(errs, "المهمة '" + rk[i] + "' معرّفة في [tasks] وككتلة task معاً" + at); }
+        if (ckContainsItem(CK_BUILTIN_CMDS, rk[i])) { push(warns, "المهمة '" + rk[i] + "' تحجب الأمر المدمج — شغّلها بـ cakea run " + rk[i] + at); }
+        if (len(r["steps"]) == 0 && len(r["deps"]) == 0) { push(errs, "المهمة '" + rk[i] + "' فارغة (لا خطوات ولا اعتماديات)" + at); }
+        let pn = [];
+        for (let k = 0; k < len(r["params"]); k = k + 1) {
+            if (ckContainsItem(pn, r["params"][k]["name"])) { push(errs, "معامل مكرر '" + r["params"][k]["name"] + "' في المهمة " + rk[i] + at); }
+            push(pn, r["params"][k]["name"]);
+        }
+        for (let k = 0; k < len(r["deps"]); k = k + 1) {
+            if (!has(tbl, r["deps"][k])) { push(errs, "المهمة '" + rk[i] + "' تعتمد على مهمة غير موجودة '" + r["deps"][k] + "'" + ckHint(r["deps"][k], known) + at); }
+        }
+        for (let k = 0; k < len(r["steps"]); k = k + 1) {
+            let st = r["steps"][k];
+            let sat = " (السطر " + toString(st["line"]) + ")";
+            let body = ckStepBody(st["text"]);
+            let an = ckStepArgNames(st["text"]);
+            for (let a = 0; a < len(an); a = a + 1) {
+                if (!ckContainsItem(pn, an[a])) { push(errs, "${arg." + an[a] + "} غير معرّف — معاملات " + rk[i] + ": " + (len(pn) > 0 ? join(pn, ", ") : "لا شيء") + ckHint(an[a], pn) + sat); }
+            }
+            if (ckStarts(body, "@")) {
+                let ref = trim(substr(body, 1, len(body) - 1));
+                if (!has(tbl, ref)) { push(errs, "خطوة تشير إلى مهمة غير موجودة '@" + ref + "'" + ckHint(ref, known) + sat); }
+            } else {
+                let w = ckTokenize(body);
+                if (len(w) > 0 && !contains(w[0], "${") && !ckContainsItem(CK_ACTIONS, w[0]) && !ckContainsItem(CK_BUILTIN_CMDS, w[0])) {
+                    push(warns, "أمر غير معروف '" + w[0] + "' في المهمة " + rk[i] + ckHint(w[0], concat(CK_ACTIONS, CK_BUILTIN_CMDS)) + sat);
+                }
+            }
+        }
+    }
+    let all = ckSortedKeys(tbl);
+    for (let i = 0; i < len(all); i = i + 1) {
+        let cyc = ckTableCycle(tbl, all[i], []);
+        if (cyc != "") { let msg = "مهام دائرية: " + cyc; if (!ckContainsItem(errs, msg)) { push(errs, msg); } break; }
+    }
+}
+
+// ---------------------------------------------------------------- التنفيذ
+fun ckSubArgs(s, args) {
+    if (!contains(s, "${arg.")) { return s; }
+    let out = "";
+    let t = s;
+    let at = indexOf(t, "${arg.");
+    while (at >= 0) {
+        out = out + substr(t, 0, at);
+        let rest = substr(t, at + 6, len(t) - at - 6);
+        let c = indexOf(rest, "}");
+        if (c < 0) { fail("${arg. بلا إغلاق } في \"" + s + "\""); }
+        let nm = substr(rest, 0, c);
+        if (!has(args, nm)) { fail("معامل غير معروف ${arg." + nm + "}"); }
+        out = out + args[nm];
+        t = substr(rest, c + 1, len(rest) - c - 1);
+        at = indexOf(t, "${arg.");
+    }
+    return out + t;
+}
+
+fun ckAbs(root, p) {
+    if (!ckSafeRel(p)) { fail("مسار غير آمن في إجراء: '" + p + "' (نسبي داخل المشروع فقط)"); }
+    return ckJoin(root, p);
+}
+fun ckNlEsc(s) { return replace(s, "\\n", "\n"); }
+
+// ينفّذ إجراءً مدمجاً؛ يعيد رمز الخروج
+fun ckAction(root, act, a) {
+    if (act == "echo") { print join(a, " "); return 0; }
+    if (act == "fail") { print ckPaint("1;31", "error:") + " " + join(a, " "); return 1; }
+    if (act == "write" || act == "append") {
+        if (len(a) < 2) { fail(act + ": الاستخدام: " + act + " <مسار> <نص>"); }
+        let p = ckAbs(root, a[0]);
+        let body = ckNlEsc(join(slice(a, 1, len(a)), " "));
+        if (act == "append" && fileExists(p)) { body = readFile(p) + body; }
+        writeFile(p, body);
+        return 0;
+    }
+    if (act == "copy") {
+        if (len(a) != 2) { fail("copy: الاستخدام: copy <مصدر> <وجهة> (ملفات نصية)"); }
+        let src = ckAbs(root, a[0]);
+        if (!fileExists(src)) { print ckPaint("1;31", "error:") + " copy: غير موجود: " + a[0]; return 1; }
+        writeFile(ckAbs(root, a[1]), readFile(src));
+        return 0;
+    }
+    if (act == "delete") {
+        if (len(a) < 1) { fail("delete: الاستخدام: delete <مسار>..."); }
+        for (let i = 0; i < len(a); i = i + 1) {
+            let p = ckAbs(root, a[i]);
+            if (fs.scanDir(p) != nil) { ckRemoveTree(p); } else if (fileExists(p)) { deleteFile(p); }
+        }
+        return 0;
+    }
+    if (act == "mkdir") {
+        if (len(a) < 1) { fail("mkdir: الاستخدام: mkdir <مسار>..."); }
+        for (let i = 0; i < len(a); i = i + 1) { let p = ckJoin(ckAbs(root, a[i]), ".keep"); if (!fileExists(p)) { writeFile(p, ""); } }
+        return 0;
+    }
+    if (act == "hash") {
+        if (len(a) < 1) { fail("hash: الاستخدام: hash <ملف>..."); }
+        for (let i = 0; i < len(a); i = i + 1) {
+            let p = ckAbs(root, a[i]);
+            if (!fileExists(p)) { print ckPaint("1;31", "error:") + " hash: غير موجود: " + a[i]; return 1; }
+            print fs.hash(p, "sha256") + "  " + a[i];
+        }
+        return 0;
+    }
+    if (act == "sums") {
+        if (len(a) < 2) { fail("sums: الاستخدام: sums <ملف_الإخراج> <ملف>..."); }
+        let lines = "";
+        for (let i = 1; i < len(a); i = i + 1) {
+            let p = ckAbs(root, a[i]);
+            if (!fileExists(p)) { print ckPaint("1;31", "error:") + " sums: غير موجود: " + a[i]; return 1; }
+            lines = lines + fs.hash(p, "sha256") + "  " + basenameOf(a[i]) + "\n";
+        }
+        writeFile(ckAbs(root, a[0]), lines);
+        ckStep("Wrote", a[0] + " (" + toString(len(a) - 1) + " بصمة)");
+        return 0;
+    }
+    if (act == "require") {
+        if (len(a) < 1) { fail("require: الاستخدام: require <مسار> [رسالة]"); }
+        if (!fileExists(ckAbs(root, a[0])) && fs.scanDir(ckAbs(root, a[0])) == nil) {
+            let m = "مطلوب وغير موجود: " + a[0];
+            if (len(a) > 1) { m = join(slice(a, 1, len(a)), " "); }
+            print ckPaint("1;31", "error:") + " " + m;
+            return 1;
+        }
+        return 0;
+    }
+    if (act == "bump") {
+        let part = "patch";
+        if (len(a) > 0) { part = a[0]; }
+        return ckBumpFile(root, part, false);
+    }
+    fail("إجراء غير معروف: " + act);
+}
+
+fun basenameOf(p) { let i = lastIndexOf(p, "/"); if (i < 0) { return p; } return substr(p, i + 1, len(p) - i - 1); }
+
+// يربط المعاملات: --اسم=قيمة ثم الموضعية ثم الافتراضي. يعيد {"args","rest"}
+fun ckBindParams(t, pos) {
+    let args = {};
+    let used = 0;
+    for (let i = 0; i < len(t["params"]); i = i + 1) {
+        let p = t["params"][i];
+        if (has(CK_FLAGS, p["name"]) && type(CK_FLAGS[p["name"]]) == "string") { args[p["name"]] = CK_FLAGS[p["name"]]; }
+        else if (used < len(pos)) { args[p["name"]] = pos[used]; used = used + 1; }
+        else if (p["hasDefault"]) { args[p["name"]] = p["default"]; }
+        else { fail("المعامل '" + p["name"] + "' مطلوب للمهمة '" + t["name"] + "' — مرّره موضعياً أو --" + p["name"] + "=قيمة"); }
+    }
+    return {"args": args, "rest": slice(pos, used, len(pos))};
+}
+
+fun ckExecTask(ctx, name, pos, stack) {
+    if (ckContainsItem(stack, name)) { fail("مهام دائرية: " + join(concat(stack, [name]), " → ")); }
+    if (!has(ctx["tbl"], name)) {
+        let avail = ckSortedKeys(ctx["tbl"]);
+        fail("لا توجد مهمة '" + name + "'" + ckHint(name, avail) + (len(avail) > 0 ? " — المهام: " + join(avail, ", ") : " — لا مهام معرّفة"));
+    }
+    if (has(ctx["ran"], name)) { return 0; }
+    let t = ctx["tbl"][name];
+    let st2 = concat(stack, [name]);
+    for (let i = 0; i < len(t["deps"]); i = i + 1) {
+        let c = ckExecTask(ctx, t["deps"][i], [], st2);
+        if (c != 0) { return c; }
+    }
+    let b = ckBindParams(t, pos);
+    ctx["ran"][name] = true;
+    let lastReal = -1;
+    for (let i = 0; i < len(t["steps"]); i = i + 1) { if (!ckStarts(ckStepBody(t["steps"][i]["text"]), "@")) { lastReal = i; } }
+    for (let i = 0; i < len(t["steps"]); i = i + 1) {
+        let raw = t["steps"][i]["text"];
+        let ignore = false;
+        let silent = false;
+        let x = raw;
+        while (len(x) > 0 && (x[0] == "-" || x[0] == "!")) {
+            if (x[0] == "-") { ignore = true; } else { silent = true; }
+            x = trim(substr(x, 1, len(x) - 1));
+        }
+        x = ckSubArgs(x, b["args"]);
+        let code = 0;
+        if (ckStarts(x, "@")) {
+            code = ckExecTask(ctx, trim(substr(x, 1, len(x) - 1)), [], st2);
+        } else {
+            let argv = ckTokenize(x);
+            if (len(argv) == 0) { continue; }
+            if (!silent) { ckStep("Task", name + " › " + x); }
+            if (ckContainsItem(CK_ACTIONS, argv[0])) {
+                code = ckAction(ctx["root"], argv[0], slice(argv, 1, len(argv)));
+            } else {
+                if (i == lastReal) { argv = concat(argv, b["rest"]); }
+                if (!ckContainsItem(argv, "--dir")) { argv = concat(argv, ["--dir", ctx["dir"]]); }
+                if (ctx["inherit"] != "" && !ckContainsItem(argv, "--profile") && !ckContainsItem(argv, "--release") && !ckContainsItem(argv, "--dev")) {
+                    argv = concat(argv, ["--profile", ctx["inherit"]]);
+                }
+                code = ckRun(argv);
+            }
+        }
+        if (code != 0 && !ignore) { return code; }
+    }
+    return 0;
+}
+
+fun ckRunTask(dir, name, extra) {
+    let inherit = CK_PROFILE;
+    let p = ckLoadProject(dir);
+    if (!p["ok"]) { fail("Cakeafile غير صالح — شغّل: cakea check"); }
+    let found = ckFindCakeafile(dir);
+    let ctx = {"dir": dir, "root": found["root"], "tbl": ckTaskTable(p["doc"]), "ran": {}, "inherit": inherit};
+    return ckExecTask(ctx, name, extra, []);
+}
+
+// ---------------------------------------------------------------- رفع الإصدار  bump
+fun ckBumpVersionString(v, part) {
+    let core = v;
+    let dash = indexOf(core, "-");
+    if (dash > 0) { core = substr(core, 0, dash); }
+    let nums = split(core, ".");
+    if (len(nums) != 3) { fail("الإصدار '" + v + "' ليس X.Y.Z"); }
+    if (part == "patch") { return nums[0] + "." + nums[1] + "." + toString(toNumber(nums[2]) + 1); }
+    if (part == "minor") { return nums[0] + "." + toString(toNumber(nums[1]) + 1) + ".0"; }
+    if (part == "major") { return toString(toNumber(nums[0]) + 1) + ".0.0"; }
+    if (semver.valid(part)) { return part; }
+    fail("bump: '" + part + "' غير صالح — patch | minor | major | X.Y.Z");
+}
+
+// يعدّل سطر version داخل [package] في النص؛ يعيد {"text","old","new"}
+fun ckBumpText(src, part) {
+    let lines = split(replace(src, "\r\n", "\n"), "\n");
+    let sec = "";
+    for (let i = 0; i < len(lines); i = i + 1) {
+        let t = trim(lines[i]);
+        if (ckStarts(t, "[") && !ckStarts(t, "[[")) { sec = trim(substr(t, 1, len(t) - 2)); continue; }
+        if (sec == "package" && ckStarts(t, "version")) {
+            let rest = trim(substr(t, 7, len(t) - 7));
+            if (!ckStarts(rest, "=")) { continue; }
+            let val = trim(substr(rest, 1, len(rest) - 1));
+            let q = substr(val, 0, 1);
+            let e = indexOf(substr(val, 1, len(val) - 1), q);
+            if ((q != "\"" && q != "'") || e < 0) { fail("version في Cakeafile ليس نصاً بين علامتي اقتباس"); }
+            let old = substr(val, 1, e);
+            let tail = substr(val, e + 2, len(val) - e - 2);
+            let nw = ckBumpVersionString(old, part);
+            lines[i] = "version = " + q + nw + q + tail;
+            return {"text": join(lines, "\n"), "old": old, "new": nw};
+        }
+    }
+    fail("لم أجد version داخل [package]");
+}
+
+fun ckBumpFile(root, part, dry) {
+    let found = ckFindCakeafile(root);
+    if (found == nil) { fail("لا يوجد Cakeafile"); }
+    let r = ckBumpText(readFile(found["path"]), part);
+    if (!dry) { writeFile(found["path"], r["text"]); }
+    ckStep(dry ? "Would bump" : "Bumped", r["old"] + " → " + r["new"]);
+    return 0;
+}
+
+// ---------------------------------------------------------------- lint
+fun ckLintProject(doc, root) {
+    let out = [];
+    let pkg = doc["package"];
+    if (get_or_empty(pkg, "description") == "") { push(out, {"code": "L001", "msg": "package.description فارغ — يظهر في البحث والتوثيق"}); }
+    if (get_or_empty(pkg, "license") == "") { push(out, {"code": "L002", "msg": "package.license فارغ — حدّد رخصة SPDX مثل MIT"}); }
+    if (root != nil && !fileExists(ckJoin(root, ckGet(pkg, "readme", "README.md")))) { push(out, {"code": "L003", "msg": "لا يوجد ملف README (package.readme)"}); }
+    if (!has(pkg, "icon")) { push(out, {"code": "L004", "msg": "لا package.icon — أضف أيقونة svg"}); }
+    if (!has(pkg, "keywords") || len(ckAsList(pkg["keywords"])) == 0) { push(out, {"code": "L005", "msg": "package.keywords فارغ"}); }
+    let repo = ckSection(doc, "repository");
+    if (ckGet(repo, "type", "none") == "none" || ckGet(repo, "url", "") == "") { push(out, {"code": "L006", "msg": "لا [repository] url — يصعب تتبّع المصدر"}); }
+    if (!ckGet(ckSection(doc, "tests"), "enabled", false)) { push(out, {"code": "L007", "msg": "[tests] معطّل"}); }
+    if (!ckGet(ckSection(doc, "security"), "verify_checksum", true)) { push(out, {"code": "L008", "msg": "security.verify_checksum معطّل"}); }
+    if (has(pkg, "version") && ckStarts(toString(pkg["version"]), "0.")) { push(out, {"code": "L009", "msg": "الإصدار 0.x — الواجهة غير مستقرة بعد"}); }
+    if (has(doc, "dependencies") && type(doc["dependencies"]) == "map") {
+        let dk = ckSortedKeys(doc["dependencies"]);
+        for (let i = 0; i < len(dk); i = i + 1) {
+            let sp = doc["dependencies"][dk[i]];
+            if (type(sp) == "string") {
+                if (sp == "*" || sp == "" || sp == "latest") { push(out, {"code": "L010", "msg": "التبعية " + dk[i] + " بلا قيد إصدار ('" + sp + "') — استعمل ^x.y"}); }
+                if (ckStarts(sp, "http") && !contains(sp, "#sha256=")) { push(out, {"code": "L011", "msg": "التبعية " + dk[i] + " رابط بلا #sha256 — ثبّتها بـ cakea add"}); }
+                if (ckStarts(sp, "path:")) { push(out, {"code": "L012", "msg": "التبعية " + dk[i] + " مسار محلي — لن تعمل خارج جهازك عند النشر"}); }
+            }
+        }
+    }
+    let tbl = ckTaskTable(doc);
+    let tk = ckSortedKeys(tbl);
+    for (let i = 0; i < len(tk); i = i + 1) { if (tbl[tk[i]]["doc"] == "" && tbl[tk[i]]["line"] > 0) { push(out, {"code": "L013", "msg": "المهمة " + tk[i] + " بلا وصف (task " + tk[i] + " \"وصف\" {)"}); } }
+    return out;
+}
+fun get_or_empty(m, k) { if (has(m, k) && m[k] != nil) { return toString(m[k]); } return ""; }
+
+// ---------------------------------------------------------------- graph
+fun ckGraphLines(tbl, name, prefix, isLast, stack, out, top) {
+    let branch = "";
+    let childPrefix = prefix;
+    if (!top) {
+        if (isLast) { branch = "└─ "; childPrefix = prefix + "   "; } else { branch = "├─ "; childPrefix = prefix + "│  "; }
+    }
+    let label = name;
+    if (!has(tbl, name)) { label = name + "  (غير موجودة)"; }
+    else if (ckContainsItem(stack, name)) { label = name + "  (دورة)"; }
+    else if (tbl[name]["doc"] != "") { label = name + "  — " + tbl[name]["doc"]; }
+    push(out, prefix + branch + label);
+    if (!has(tbl, name) || ckContainsItem(stack, name)) { return nil; }
+    let es = ckTaskEdges(tbl[name]);
+    for (let i = 0; i < len(es); i = i + 1) { ckGraphLines(tbl, es[i], childPrefix, i == len(es) - 1, concat(stack, [name]), out, false); }
+}
+
+fun ckGraphText(tbl, only) {
+    let out = [];
+    let names = ckSortedKeys(tbl);
+    if (only != "") { names = [only]; }
+    else {
+        let refd = [];
+        for (let i = 0; i < len(names); i = i + 1) { let es = ckTaskEdges(tbl[names[i]]); for (let k = 0; k < len(es); k = k + 1) { push(refd, es[k]); } }
+        let roots = [];
+        for (let i = 0; i < len(names); i = i + 1) { if (!ckContainsItem(refd, names[i])) { push(roots, names[i]); } }
+        if (len(roots) > 0) { names = roots; }
+    }
+    for (let i = 0; i < len(names); i = i + 1) { ckGraphLines(tbl, names[i], "", true, [], out, true); }
+    return join(out, "\n");
+}
+
+// ---------------------------------------------------------------- doc
+fun ckDocText(p) {
+    let doc = p["doc"];
+    let pkg = doc["package"];
+    let o = [];
+    push(o, "# " + pkg["name"] + " " + toString(pkg["version"]));
+    if (get_or_empty(pkg, "description") != "") { push(o, ""); push(o, pkg["description"]); }
+    push(o, "");
+    push(o, "| | |");
+    push(o, "|---|---|");
+    push(o, "| النوع | " + pkg["type"] + " |");
+    if (get_or_empty(pkg, "license") != "") { push(o, "| الرخصة | " + pkg["license"] + " |"); }
+    push(o, "| اللغات | " + join(ckAsList(doc["language"]["supported"]), ", ") + " |");
+    if (has(pkg, "homepage")) { push(o, "| الصفحة | " + pkg["homepage"] + " |"); }
+    let reg = ckGet(ckSection(doc, "publish"), "registry", "");
+    push(o, "");
+    push(o, "## الاستيراد");
+    push(o, "");
+    push(o, "```");
+    push(o, "cakea add " + pkg["name"] + (reg != "" ? " --registry " + reg : " <رابط>"));
+    push(o, "```");
+    if (has(doc, "dependencies") && type(doc["dependencies"]) == "map" && len(keys(doc["dependencies"])) > 0) {
+        push(o, ""); push(o, "## التبعيات"); push(o, "");
+        let dk = ckSortedKeys(doc["dependencies"]);
+        for (let i = 0; i < len(dk); i = i + 1) { push(o, "- `" + dk[i] + "` — " + toString(doc["dependencies"][dk[i]])); }
+    }
+    let tbl = ckTaskTable(doc);
+    let tk = ckSortedKeys(tbl);
+    if (len(tk) > 0) {
+        push(o, ""); push(o, "## المهام"); push(o, "");
+        for (let i = 0; i < len(tk); i = i + 1) {
+            let t = tbl[tk[i]];
+            let sig = tk[i];
+            let ps = [];
+            for (let k = 0; k < len(t["params"]); k = k + 1) { push(ps, t["params"][k]["name"]); }
+            if (len(ps) > 0) { sig = sig + " <" + join(ps, "> <") + ">"; }
+            let line = "- `cakea run " + sig + "`";
+            if (t["doc"] != "") { line = line + " — " + t["doc"]; }
+            if (len(t["deps"]) > 0) { line = line + "  (بعد: " + join(t["deps"], ", ") + ")"; }
+            push(o, line);
+        }
+    }
+    push(o, "");
+    push(o, "_مولَّد بـ Cakea_Cake255 " + CK_VERSION + " — cakea doc_");
+    return join(o, "\n") + "\n";
+}
+
+fun ckCmdDoc(dir, outPath) {
+    let p = ckLoadProject(dir);
+    if (!p["ok"]) { fail("Cakeafile غير صالح — شغّل: cakea check"); }
+    let found = ckFindCakeafile(dir);
+    let target = outPath;
+    if (target == "") { target = ckJoin(ckJoin(found["root"], p["doc"]["build"]["output"]), "PACKAGE.md"); }
+    else { target = ckJoin(found["root"], target); }
+    writeFile(target, ckDocText(p));
+    ckStep("Wrote", target);
+    return 0;
+}
+
+// ---------------------------------------------------------------- release
+fun ckCmdRelease(dir, part) {
+    let p0 = ckLoadProject(dir);
+    if (!p0["ok"]) { fail("Cakeafile غير صالح — شغّل: cakea check"); }
+    let found = ckFindCakeafile(dir);
+    let root = found["root"];
+    ckStep("Release", p0["doc"]["package"]["name"] + " " + toString(p0["doc"]["package"]["version"]));
+    if (part != "") { ckBumpFile(root, part, false); }
+    let code = ckRun(["build", "--release", "--dir", dir]);
+    if (code != 0) { print ckPaint("1;31", "error:") + " فشل البناء — أُوقف الإصدار" + (part != "" ? " (الإصدار الجديد كُتب في Cakeafile — أعده بـ cakea bump <الإصدار القديم>)" : ""); return code; }
+    let p = ckLoadProject(dir);
+    let out = ckJoin(root, p["doc"]["build"]["output"]);
+    let ents = fs.scanDir(out);
+    let files = [];
+    if (ents != nil) {
+        for (let i = 0; i < len(ents); i = i + 1) {
+            let n = ents[i]["name"];
+            let pre = p["doc"]["package"]["name"] + "-" + toString(p["doc"]["package"]["version"]) + ".";
+            if (!ents[i]["isDir"] && ckStarts(n, pre) && !ckEnds(n, ".sha256")) { push(files, n); }
+        }
+    }
+    files = sort(files);
+    let lines = "";
+    for (let i = 0; i < len(files); i = i + 1) { lines = lines + fs.hash(ckJoin(out, files[i]), "sha256") + "  " + files[i] + "\n"; }
+    writeFile(ckJoin(out, "SHA256SUMS"), lines);
+    ckStep("Wrote", p["doc"]["build"]["output"] + "/SHA256SUMS (" + toString(len(files)) + " ملف)");
+    ckCmdDoc(dir, "");
+    ckStep("Released", p["doc"]["package"]["name"] + " " + toString(p["doc"]["package"]["version"]) + " ✓");
+    return 0;
 }
 
 // ============================================================================
@@ -2515,7 +3142,12 @@ let CK_HELP = "Cakea_Cake255 " + CK_VERSION + " — أداة بناء حزم و�
   fmt [--check]           ينسّق Cakeafile (ترويسة، key = value، أسطر فارغة) — --check للتحقق فقط (رمز خروج 1 إن لم يكن منسّقاً)
   schema [قسم]            يعرض مرجع كل أقسام/مفاتيح Cakeafile مع القيم الافتراضية
   run <مهمة> [وسائط]      ينفّذ مهمة من [tasks] (قائمة أوامر؛ @اسم = مهمة أخرى)
-  tasks                   يسرد المهام
+  tasks                   يسرد المهام (مع المعاملات والوصف والاعتماديات)
+  graph [مهمة]            شجرة اعتماديات المهام
+  bump [patch|minor|major|X.Y.Z] [--dry-run]   يرفع package.version في Cakeafile
+  release [patch|minor|major]   فحص ← (رفع) ← بناء --release ← dist/SHA256SUMS ← dist/PACKAGE.md
+  lint [--strict]         ملاحظات جودة (وصف، رخصة، README، تبعيات غير مثبّتة…)
+  doc [--out ملف]         يولّد dist/PACKAGE.md من Cakeafile
   new <اسم> --kind K      K = library | app | plugin | piano | indsin
   --profile NAME | --release | --dev    ملف تعريف البناء ([profile.NAME] يغيّر [build])
   --all                   ينفّذ check/build/clean/install على كل أعضاء [workspace]
@@ -2529,7 +3161,7 @@ fun ckParseArgs(argv) {
     let pos = [];
     let cmd = "";
     let i = 0;
-    let withValue = ["dir", "format", "name", "to", "registry", "profile", "kind"];
+    let withValue = ["dir", "format", "name", "to", "registry", "profile", "kind", "out"];
     while (i < len(argv)) {
         let a = argv[i];
         if (ckStarts(a, "--")) {
@@ -2770,6 +3402,7 @@ fun ckRun(argv) {
     if (has(fl, "color")) { CK_COLOR = true; }
     if (cmd == "" || cmd == "help" || has(fl, "help")) { print CK_HELP; return 0; }
     if (cmd == "version" || has(fl, "version")) { print CK_BUILDER + " " + CK_VERSION; return 0; }
+    CK_FLAGS = fl;
     CK_PROFILE = "";
     if (has(fl, "profile") && fl["profile"] != true) { CK_PROFILE = fl["profile"]; }
     if (has(fl, "release")) { CK_PROFILE = "release"; }
@@ -2793,10 +3426,56 @@ fun ckRun(argv) {
         }
         if (cmd == "tasks") {
             let p = ckLoadProject(dir);
-            let tk = ckSortedKeys(p["doc"]["tasks"]);
-            if (len(tk) == 0) { ckSay("لا مهام في [tasks]"); return 0; }
-            for (let i = 0; i < len(tk); i = i + 1) { print "  " + ckPadRight(tk[i], 14) + join(ckTaskSteps(p["doc"]["tasks"][tk[i]]), "  →  "); }
+            let tbl = ckTaskTable(p["doc"]);
+            let tk = ckSortedKeys(tbl);
+            if (len(tk) == 0) { ckSay("لا مهام — عرّف [tasks] أو كتلة task"); return 0; }
+            for (let i = 0; i < len(tk); i = i + 1) {
+                let t = tbl[tk[i]];
+                let ps = [];
+                for (let k = 0; k < len(t["params"]); k = k + 1) { push(ps, t["params"][k]["name"]); }
+                let sig = tk[i];
+                if (len(ps) > 0) { sig = sig + "(" + join(ps, ", ") + ")"; }
+                let sts = [];
+                for (let k = 0; k < len(t["steps"]); k = k + 1) { push(sts, t["steps"][k]["text"]); }
+                let desc = t["doc"];
+                if (desc == "") { desc = join(sts, "  →  "); }
+                if (len(t["deps"]) > 0) { desc = desc + "   [بعد: " + join(t["deps"], ", ") + "]"; }
+                print "  " + ckPadRight(sig, 22) + desc;
+            }
             return 0;
+        }
+        if (cmd == "bump") {
+            let part = "patch";
+            if (len(pa["pos"]) > 0) { part = pa["pos"][0]; }
+            return ckBumpFile(dir, part, has(fl, "dry-run"));
+        }
+        if (cmd == "release") {
+            let part = "";
+            if (len(pa["pos"]) > 0) { part = pa["pos"][0]; }
+            return ckCmdRelease(dir, part);
+        }
+        if (cmd == "lint") {
+            let p = ckLoadProject(dir);
+            if (!p["ok"]) { fail("Cakeafile غير صالح — شغّل: cakea check"); }
+            let found = ckFindCakeafile(dir);
+            let items = ckLintProject(p["doc"], found["root"]);
+            for (let i = 0; i < len(items); i = i + 1) { print "  " + ckPaint("1;33", items[i]["code"]) + "  " + items[i]["msg"]; }
+            if (len(items) == 0) { ckStep("Lint", "نظيف ✓"); return 0; }
+            print toString(len(items)) + " ملاحظة";
+            if (has(fl, "strict")) { return 1; }
+            return 0;
+        }
+        if (cmd == "graph") {
+            let p = ckLoadProject(dir);
+            let only = "";
+            if (len(pa["pos"]) > 0) { only = pa["pos"][0]; }
+            print ckGraphText(ckTaskTable(p["doc"]), only);
+            return 0;
+        }
+        if (cmd == "doc") {
+            let outp = "";
+            if (has(fl, "out") && fl["out"] != true) { outp = fl["out"]; }
+            return ckCmdDoc(dir, outp);
         }
         if (cmd == "run") {
             if (len(pa["pos"]) < 1) { fail("الاستخدام: cakea run <مهمة> [وسائط]"); }
@@ -2979,7 +3658,7 @@ fun ckRun(argv) {
         let fp = ckFindCakeafile(dir);
         if (fp != nil) {
             let pj = ckLoadProject(dir);
-            if (has(pj["doc"]["tasks"], cmd)) { return ckRunTask(dir, cmd, pa["pos"]); }
+            if (has(ckTaskTable(pj["doc"]), cmd)) { return ckRunTask(dir, cmd, pa["pos"]); }
         }
         print "أمر غير معروف: " + cmd + ckHint(cmd, CK_BUILTIN_CMDS) + "\n";
         print CK_HELP;
