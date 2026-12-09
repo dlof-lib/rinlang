@@ -100,10 +100,92 @@ for (let i = 0; i < len(kinds); i = i + 1) {
     check("template valid: " + kinds[i], tv["ok"] && len(tv["warnings"]) == 0);
     check("template type: " + kinds[i], td["package"]["type"] == ckKindInfo(kinds[i])["type"]);
 }
-check("template tasks", ckParseCakeafile(ckTemplateKind("zed", "app"), "t")["doc"]["tasks"]["ci"][1] == "build --release");
+let td2 = ckParseCakeafile(ckTemplateKind("zed", "app"), "t")["doc"];
+check("template recipes", td2["_recipes"]["ci"]["deps"][0] == "verify" && td2["_recipes"]["hello"]["params"][0]["default"] == "عالم");
 check("schema text", contains(ckSchemaText("build"), "optimize") && contains(ckSchemaText(""), "[workspace]"));
 check("schema unknown section", throws(fun() { ckSchemaText("buidl"); }));
 check("sections derived", ckContainsItem(CK_SECTIONS["package"], "icon") && ckContainsItem(CK_SECTIONS["workspace"], "members"));
+
+
+// ---- نمط الكتل  task { }
+let RB = HEAD + PKG + "[build]\noptimize = false\n\n" +
+    "task verify \"تحقق\" {\n    check\n    fmt --check\n}\n\n" +
+    "task extra {\n    echo hi\n}\n\n" +
+    "task ci(profile = \"release\", n) : verify, extra \"ابنِ\" {\n    # تعليق\n    -echo \"x ${arg.profile} ${arg.n}\"\n    !build --${arg.profile}\n}\n";
+let rx = ckExtractRecipes(RB, "t");
+let ci = rx["recipes"]["ci"];
+check("recipes count", len(keys(rx["recipes"])) == 3);
+check("params parsed", ci["params"][0]["name"] == "profile" && ci["params"][0]["default"] == "release" && ci["params"][0]["hasDefault"] && !ci["params"][1]["hasDefault"]);
+check("deps+doc parsed", ci["deps"] == ["verify", "extra"] && ci["doc"] == "ابنِ");
+check("steps parsed (comment skipped)", len(ci["steps"]) == 2 && ckStarts(ci["steps"][0]["text"], "-echo"));
+check("line numbers preserved", len(split(rx["toml"], "\n")) == len(split(RB, "\n")) && rx["recipes"]["verify"]["line"] == 9);
+let rd = load(RB);
+check("toml still parses", rd["build"]["optimize"] == false && has(rd, "_recipes"));
+check("recipes validate", ckValidate(rd, nil)["ok"]);
+check("arg deferred through vars", contains(rd["_recipes"]["ci"]["steps"][0]["text"], "${arg.profile}"));
+check("unknown dep", hasMsg(ckValidate(load(HEAD + PKG + "task a : nope {\n    check\n}\n"), nil)["errors"], "nope"));
+check("unknown arg", hasMsg(ckValidate(load(HEAD + PKG + "task a(x) {\n    echo ${arg.y}\n}\n"), nil)["errors"], "arg.y"));
+check("dep cycle", hasMsg(ckValidate(load(HEAD + PKG + "task a : b {\n    check\n}\ntask b : a {\n    check\n}\n"), nil)["errors"], "دائرية"));
+check("empty task", hasMsg(ckValidate(load(HEAD + PKG + "task a {\n}\n"), nil)["errors"], "فارغة"));
+check("collision with [tasks]", hasMsg(ckValidate(load(HEAD + PKG + "[tasks]\na = \"check\"\ntask a {\n    check\n}\n"), nil)["errors"], "معاً"));
+check("unknown command warns", hasMsg(ckValidate(load(HEAD + PKG + "task a {\n    frobnicate x\n}\n"), nil)["warnings"], "frobnicate"));
+check("duplicate task throws", throws(fun() { ckExtractRecipes("task a {\n    check\n}\ntask a {\n    check\n}\n", "t"); }));
+check("unclosed block throws", throws(fun() { ckExtractRecipes("task a {\n    check\n", "t"); }));
+check("header without brace throws", throws(fun() { ckExtractRecipes("task a\n", "t"); }));
+check("task keyword inside multiline string ignored", len(keys(ckExtractRecipes("[x]\nk = \"\"\"\ntask a {\n\"\"\"\n", "t")["recipes"])) == 0);
+
+// ---- معاملات وتنفيذ
+check("subargs", ckSubArgs("a ${arg.x} b ${arg.y}", {"x": "1", "y": "2"}) == "a 1 b 2");
+check("subargs missing throws", throws(fun() { ckSubArgs("${arg.z}", {}); }));
+CK_FLAGS = {"profile": "dev"};
+let bd = ckBindParams(ci, ["7", "extra1"]);
+check("bind: flag > positional > default", bd["args"]["profile"] == "dev" && bd["args"]["n"] == "7" && bd["rest"] == ["extra1"]);
+CK_FLAGS = {};
+check("bind: positional order", ckBindParams(ci, ["x", "7"])["args"]["profile"] == "x" && ckBindParams(ci, ["x", "7"])["args"]["n"] == "7");
+check("bind: default used", ckBindParams({"name": "h", "params": [{"name": "who", "default": "عالم", "hasDefault": true}]}, [])["args"]["who"] == "عالم");
+check("bind: required missing throws", throws(fun() { ckBindParams(ci, []); }));
+
+// ---- الإجراءات المدمجة
+let AR = ".cakea_t_actions";
+check("act echo", ckAction(AR, "echo", ["a", "b"]) == 0);
+check("act write", ckAction(AR, "write", ["a/x.txt", "hello\\nworld"]) == 0 && readFile(AR + "/a/x.txt") == "hello\nworld");
+check("act append", ckAction(AR, "append", ["a/x.txt", "!"]) == 0 && readFile(AR + "/a/x.txt") == "hello\nworld!");
+check("act copy", ckAction(AR, "copy", ["a/x.txt", "b/y.txt"]) == 0 && readFile(AR + "/b/y.txt") == "hello\nworld!");
+check("act copy missing", ckAction(AR, "copy", ["nope.txt", "z.txt"]) == 1);
+check("act sums", ckAction(AR, "sums", ["SUMS", "a/x.txt", "b/y.txt"]) == 0 && contains(readFile(AR + "/SUMS"), "  x.txt\n") && len(split(trim(readFile(AR + "/SUMS")), "\n")) == 2);
+check("act hash", ckAction(AR, "hash", ["a/x.txt"]) == 0);
+check("act require ok/missing", ckAction(AR, "require", ["a/x.txt"]) == 0 && ckAction(AR, "require", ["nope"]) == 1);
+check("act fail", ckAction(AR, "fail", ["boom"]) == 1);
+check("act unsafe path", throws(fun() { ckAction(AR, "write", ["../evil.txt", "x"]); }) && throws(fun() { ckAction(AR, "write", ["/abs.txt", "x"]); }));
+check("act delete", ckAction(AR, "delete", ["a", "b"]) == 0 && !fileExists(AR + "/a/x.txt") && !fileExists(AR + "/b/y.txt"));
+ckRemoveTree(AR);
+
+// ---- bump
+check("bump patch", ckBumpVersionString("1.2.3", "patch") == "1.2.4");
+check("bump minor", ckBumpVersionString("1.2.3", "minor") == "1.3.0");
+check("bump major", ckBumpVersionString("1.2.3", "major") == "2.0.0");
+check("bump explicit", ckBumpVersionString("1.2.3", "3.1.4") == "3.1.4");
+check("bump prerelease", ckBumpVersionString("1.0.0-beta", "patch") == "1.0.1");
+check("bump bad part throws", throws(fun() { ckBumpVersionString("1.2.3", "huge"); }));
+let bt = ckBumpText(HEAD + "[package]\nname = \"d\"\nversion = \"1.2.3\"  # c\n[engine]\nversion = \"0.2.0\"\n", "minor");
+check("bump text edits only [package]", contains(bt["text"], "version = \"1.3.0\"  # c") && contains(bt["text"], "[engine]\nversion = \"0.2.0\"") && bt["old"] == "1.2.3" && bt["new"] == "1.3.0");
+
+// ---- graph / lint / doc / fmt للكتل
+let gt = ckGraphText(ckTaskTable(rd), "");
+check("graph tree", contains(gt, "ci") && contains(gt, "├─ verify") && contains(gt, "└─ extra"));
+check("graph shows doc", contains(gt, "تحقق"));
+let lintBare = ckLintProject(load(HEAD + "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n[dependencies]\nfoo = \"*\"\nbar = \"https://x.io/b.og.rin\"\nbaz = \"path:../baz\"\n"), nil);
+let codes = [];
+for (let i = 0; i < len(lintBare); i = i + 1) { push(codes, lintBare[i]["code"]); }
+check("lint codes", ckContainsItem(codes, "L001") && ckContainsItem(codes, "L002") && ckContainsItem(codes, "L009") && ckContainsItem(codes, "L010") && ckContainsItem(codes, "L011") && ckContainsItem(codes, "L012"));
+check("lint task without doc", ckContainsItem((fun() { let c = []; let l = ckLintProject(load(HEAD + PKG + "task a {\n    check\n}\n"), nil); for (let i = 0; i < len(l); i = i + 1) { push(c, l[i]["code"]); } return c; })(), "L013"));
+let dt = ckDocText({"doc": rd});
+check("doc text", contains(dt, "# demo 1.2.3") && contains(dt, "cakea run ci <profile> <n>") && contains(dt, "بعد: verify, extra"));
+let fb = ckFormatCakeafile(RB);
+check("fmt keeps block indentation", contains(fb, "task verify \"تحقق\" {\n    check\n    fmt --check\n}\n"));
+check("fmt blocks idempotent", ckFormatCakeafile(fb) == fb);
+check("fmt blank before task", contains(fb, "}\n\ntask extra {"));
+check("fmt block still parses", has(ckParseCakeafile(fb, "t")["doc"], "_recipes"));
 
 print "cakeafile2 tests: " + toString(passed) + " passed, " + toString(failed) + " failed";
 if (failed > 0) { exit(1); }
