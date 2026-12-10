@@ -26,6 +26,10 @@
         "extensions": [
           ".rin",
           ".og.rin",
+          ".rint",
+          ".rinh",
+          ".rinm",
+          ".rind",
           ".pia",
           ".piano"
         ],
