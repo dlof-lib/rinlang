@@ -436,4 +436,17 @@ print \"Hello, \" + name + \"!\";
     <string name="indsin_background_changed_toast">تم تغيير الخلفية الافتراضية</string>
     <string name="indsin_background_aurora">تدرّج الشفق</string>
     <string name="indsin_background_ocean">تدرّج المحيط</string>
+    <!-- to2b Live -->
+    <string name="menu_run_to2b_live">معاينة to2b الحيّة</string>
+    <string name="to2b_live_title">to2b Live</string>
+    <string name="to2b_live_grid">الشبكة</string>
+    <string name="to2b_live_vectors">السرعة</string>
+    <string name="to2b_live_contacts">التماس</string>
+    <string name="to2b_live_labels">الأسماء</string>
+    <string name="to2b_live_trails">الأثر</string>
+    <string name="to2b_live_events">الأحداث حتى هذا الإطار</string>
+    <string name="to2b_live_tap_hint">انقر على جسم لفحصه</string>
+    <string name="to2b_live_running">جارٍ التشغيل…</string>
+    <string name="to2b_live_no_source">لا يوجد كود للتشغيل</string>
+    <string name="to2b_live_no_world">لا يوجد عالم to2b مسجَّل — استعمل tb_live(w, {name: \"…\"})</string>
 </resources>
