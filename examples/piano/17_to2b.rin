@@ -1,0 +1,21 @@
+// piano × to2b: مشهد تصادم مرسوم بثيمات piano — إطار ثابت + SVG متحرك + صفحة HTML
+//   rin examples/piano/17_to2b.rin
+@import "to2b";
+@import "piano";
+
+let w = tb_scene({
+    name: "rack", w: 200, h: 120, gravity: [0, 320],
+    bodies: [
+        { kind: "box", id: "floor", x: 100, y: 114, w: 190, h: 8, fixed: true },
+        { kind: "box", id: "shelf", x: 60, y: 70, w: 70, h: 5, fixed: true },
+        { kind: "circle", id: "a", x: 30, y: 15, r: 9, vx: 60, color: 4 },
+        { kind: "circle", id: "b", x: 120, y: 10, r: 7, vx: -30, color: 9 },
+        { kind: "box", id: "c", x: 160, y: 25, w: 16, h: 16, color: 8 }
+    ]
+});
+tb_simulate(w, 3, 30);
+
+pn_save(pn_to2b_scene(w, 30, 480, {"theme": "ocean", "vectors": true}), "to2b_rack_frame.svg");
+pn_save(pn_to2b_film(w, 480, {"theme": "dark", "every": 2}), "to2b_rack.svg");
+pn_to2b_save(w, "to2b_rack.html", {"theme": "dark", "every": 3});
+pn_to2b_print(w, {});
