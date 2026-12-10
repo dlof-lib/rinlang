@@ -1,0 +1,26 @@
+<!-- to2b داخل indsin: مشهد تصادم يُتصفَّح إطاراً بإطار بمكوّن <To2bView> الجاهز
+     rin indsin examples/to2b_indsin.rin
+     ملاحظة: لأن الملف فيه واجهة indsin، يفتح RinStudio معاينة indsin (لا شاشة «to2b Live»).
+     <To2bView> يستورد to2b تلقائياً؛ الاستيراد هنا لإنشاء العالم فقط. -->
+<warp frame={0} />
+<warp seed={7} />
+<Rin>
+@import "to2b";
+
+fun build(s) {
+    let w = tb_demo("drop", s);
+    tb_name(w, "drop");
+    tb_simulate(w, 3, 30);
+    frame = 0;
+}
+fun reseed() { seed = seed + 1; build(seed); }
+build(seed);
+</Rin>
+<Column#root padding=16 gap=12>
+  <Text#heading text="to2b · تصادم الأجسام والتباعد" size="title" />
+  <To2bView world="drop" frame={frame} scale=2 width=340 />
+  <Wrap#actions gap=8>
+    <Button#again onTap={reseed()}>مشهد جديد</Button>
+    <Button#mid variant=outline onTap={frame = 45}>منتصف الحركة</Button>
+  </Wrap>
+</Column>
