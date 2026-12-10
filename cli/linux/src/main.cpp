@@ -12,7 +12,7 @@
 //    rin build [file] [-o out] [--release]  بناء تنفيذي أصلي (عبر rinc)
 //    rin run [file]                         تشغيل برنامج Rin
 //    rin check <file> [--format=plain|short|json|lsp]
-//    rin test [dir]                         تشغيل اختبارات .rin
+//    rin test [dir]                         تشغيل اختبارات .rin و.rint
 //    rin fmt <file> [--write]               إعادة محاذاة المسافات البادئة
 //    rin clean                              حذف مخرجات ./build
 //    rin doctor                             فحص بيئة التطوير الفعلية
@@ -24,6 +24,7 @@
 // ============================================================================
 #include "rin_version.h"
 #include "rin_lexer.h"
+#include "rin_filetypes.h"   // امتدادات الأدوار .rint .rinh .rinm .rind (docs/FILE_EXTENSIONS.md)
 #include "rin_preproc.h"   // المعالج المسبق: -D -U -I -E --no-preprocess (docs/PREPROCESSOR.md)
 #include "rin_shebang.h"
 #include "rin_parser.h"
@@ -227,7 +228,8 @@ void printUsage() {
         "  rin toolchain-new <name>                generate a complete toolchain project skeleton\n"
         "  rin app <new|info|check|head|export|inject|bump|changelog|urin|list>  هوية التطبيق/الموقع: اسم وإصدار وأيقونات ووصف وSEO في حاوية واحدة — rin app --help\n"
         "  rin lib <new|check|info|list|run>      مكتبات Rin المقسَّمة (.og.rin: Disconom + .zpp + .rinz) — rin lib --help\n"
-        "  rin test [dir]                         تشغيل اختبارات .rin\n"
+        "  rin test [dir]                         تشغيل اختبارات .rin و.rint\n"
+        "  rin run|check x.rint|.rinh|.rinm|.rind  امتدادات الأدوار: اختبارات · إعلانات · ماكرو · بيانات (docs/FILE_EXTENSIONS.md)\n"
         "  rin fmt <file> [--write]               إعادة محاذاة المسافات البادئة\n"
         "  rin clean                              حذف مخرجات ./build\n"
         "  rin doctor                             فحص بيئة التطوير\n"
@@ -273,12 +275,15 @@ bool runSource(const std::string& source, const std::string& sourceName, rin::In
     }
 }
 
+static int checkRoleFile(const std::string& path, const std::string& source, rin::diag::OutputFormat fmt);
+
 int runCheck(const std::string& path, rin::diag::OutputFormat fmt) {
     std::string source;
     if (!readFile(path, source)) {
         std::cerr << "rin check: تعذّر فتح الملف '" << path << "'\n";
         return 2;
     }
+    { int rrc = checkRoleFile(path, source, fmt); if (rrc >= 0) return rrc; }   // .rinh/.rinm/.rind
     rin::diag::DiagnosticEngine engine;
     try {
         rin::Lexer lexer(source, path);
@@ -290,6 +295,101 @@ int runCheck(const std::string& path, rin::diag::OutputFormat fmt) {
     }
     std::cout << rin::diag::renderAll(engine, rin::diag::globalSourceManager(), fmt);
     return engine.hasErrors() ? 1 : 0;
+}
+
+
+// ---------------------------------------------------------------------------
+// امتدادات الأدوار الأربعة (docs/FILE_EXTENSIONS.md):  .rint اختبارات · .rinh إعلانات · .rinm ماكرو · .rind بيانات
+//   rin check x.rinh|x.rinm|x.rind   فحص الدور (إعلانات فقط / ماكروات فقط / بيانات صرفة) — رمز 1 عند المخالفة
+//   rin run   x.rinh|x.rinm|x.rind   فحص + ملخّص (إعلانات الترويسة / ماكروات الملف / طباعة البيانات)
+//   rin run   x.rint  ،  rin test    تشغيل الاختبارات (المقدمة تُحقَن تلقائياً)
+// ---------------------------------------------------------------------------
+static std::string jsonEsc(const std::string& s) {
+    std::string o;
+    for (char c : s) { if (c == '"' || c == '\\') { o += '\\'; o += c; } else if (c == '\n') o += "\\n"; else o += c; }
+    return o;
+}
+
+static int reportRoleProblems(const std::string& path, const std::vector<rin::ft::Problem>& probs, rin::diag::OutputFormat fmt) {
+    if (fmt == rin::diag::OutputFormat::Json) {
+        std::cout << "[";
+        for (size_t i = 0; i < probs.size(); ++i)
+            std::cout << (i ? "," : "") << "{\"file\":\"" << jsonEsc(path) << "\",\"line\":" << probs[i].line
+                      << ",\"severity\":\"error\",\"message\":\"" << jsonEsc(probs[i].message) << "\"}";
+        std::cout << "]\n";
+    } else {
+        for (auto& p : probs) {
+            std::cout << path << ":" << p.line << ": error: " << p.message << "\n";
+            if (fmt == rin::diag::OutputFormat::Plain && !p.hint.empty()) std::cout << "    hint: " << p.hint << "\n";
+        }
+    }
+    return probs.empty() ? 0 : 1;
+}
+
+// يفحص ملفاً من الأدوار .rinh/.rinm/.rind. يعيد -1 لغيرها (فيُكمل الفحص العادي).
+static int checkRoleFile(const std::string& path, const std::string& source, rin::diag::OutputFormat fmt) {
+    using rin::ft::Role;
+    const Role role = rin::ft::roleOf(path);
+    std::vector<rin::ft::Problem> probs;
+    if (role == Role::Macro) {
+        probs = rin::ft::checkMacroText(source);
+        if (probs.empty()) {   // ماكروات سليمة الصياغة؟ (define ناقص، endif مفقود…) — يمرّ على المعالج الحقيقي
+            rin::pp::Options o;
+            auto r = rin::pp::process(source, path, o);
+            for (auto& m : r.messages) if (m.isError) probs.push_back({m.line, m.text, ""});
+        }
+        if (probs.empty() && fmt != rin::diag::OutputFormat::Json) std::cout << path << ": OK (macro file)\n";
+        return reportRoleProblems(path, probs, fmt);
+    }
+    if (role == Role::Header || role == Role::Data) {
+        std::vector<rin::StmtPtr> stmts;
+        try {
+            rin::Lexer lexer(role == Role::Data ? rin::ft::dataWrap(source) : source, path);
+            auto tokens = lexer.scanTokens();
+            rin::Parser parser(tokens, path);
+            stmts = parser.parse();
+        } catch (rin::RinError& e) {
+            probs.push_back({e.line, e.message, ""});
+            return reportRoleProblems(path, probs, fmt);
+        }
+        probs = role == Role::Header ? rin::ft::checkHeader(stmts) : rin::ft::checkDataStatements(stmts);
+        if (probs.empty() && fmt != rin::diag::OutputFormat::Json)
+            std::cout << path << ": OK (" << (role == Role::Header ? "header" : "data") << " file)\n";
+        return reportRoleProblems(path, probs, fmt);
+    }
+    return -1;
+}
+
+// rin run على .rinh/.rinm/.rind: فحص ثم ملخّص. يعيد -1 لغيرها (.rint يُشغَّل كبرنامج بمقدمته، و.rin كالمعتاد).
+static int runRoleFile(const std::string& path, const std::string& source) {
+    using rin::ft::Role;
+    const Role role = rin::ft::roleOf(path);
+    if (role == Role::None || role == Role::Test) return -1;
+    int rc = checkRoleFile(path, source, rin::diag::OutputFormat::Plain);
+    if (rc != 0) return rc;
+    if (role == Role::Data) {   // بيانات صرفة مُتحقَّق منها: آمن تقييمها وطباعتها
+        rin::Interpreter interp;
+        return runSource(rin::ft::dataWrap(source) + "print " + rin::ft::kDataVar + ";\n", path, interp) ? 0 : 1;
+    }
+    if (role == Role::Header) {
+        rin::Lexer lexer(source, path);
+        auto tokens = lexer.scanTokens();
+        rin::Parser parser(tokens, path);
+        auto stmts = parser.parse();
+        for (auto& st : stmts) {
+            if (!st) continue;
+            std::string kind, name;
+            if (auto f = std::dynamic_pointer_cast<rin::FunctionStmt>(st)) { kind = "fun"; name = f->name; }
+            else if (auto c = std::dynamic_pointer_cast<rin::ClassStmt>(st)) { kind = c->isStruct ? "struct" : "class"; name = c->name; }
+            else if (auto e = std::dynamic_pointer_cast<rin::EnumStmt>(st)) { kind = "enum"; name = e->name; }
+            else if (auto l = std::dynamic_pointer_cast<rin::LetStmt>(st)) { kind = "let"; name = l->name; }
+            else if (auto t = std::dynamic_pointer_cast<rin::TextStmt>(st)) { kind = "text"; name = t->name; }
+            else if (st->stmtKind == rin::StmtKind::ImportStmt || st->stmtKind == rin::StmtKind::ImportSelectedStmt) { kind = "import"; }
+            else continue;
+            std::cout << "  " << kind << (name.empty() ? "" : " " + name) << "\n";
+        }
+    }
+    return 0;
 }
 
 // REPL التفاعلي = الطرفية الكاملة (terminal/rin_terminal.cpp): تحرير سطر حقيقي، تاريخ دائم، إكمال Tab،
@@ -1035,9 +1135,11 @@ int cmdRun(const std::vector<std::string>& args) {
     }
     // ملف واجهة بصيغة الوسوم → مسار indsin (وإلا فشل lexer العادي عند أول `<!--` بخطأ E0011)
     if (rin::terminal::isIndsinTagSource(source)) return rin::terminal::runIndsinCommand({file, "--plain"});
+    { int rrc = runRoleFile(file, source); if (rrc >= 0) return rrc; }   // .rinh/.rinm/.rind: فحص + ملخّص
     rin::Interpreter interp;
     rin::stripShebang(source);   // #!/bin/rin قبل البادئة كي لا تُزاح عن بداية الملف
     source = rinzPrelude(file, interp) + source;   // ملف .rinz داخل مكتبة: اربط أجزاءها أولاً
+    source = rin::ft::wrapSource(file, source);    // ملف .rint: مقدمة الاختبارات + المُشغِّل
     // --import-progress اختياري تماماً: بدونه السلوك مطابق تماماً لما كان عليه قبل هذه الميزة
     // (لا شريط تحميل، لا أي فرق في الناتج). راجع rin::loaderui في app/src/main/cpp/loader_ui/.
     if (importProgress) interp.setImportUIMode(rin::loaderui::Mode::Verbose);
@@ -1070,7 +1172,7 @@ int cmdRun(const std::vector<std::string>& args) {
 }
 
 // ---------------------------------------------------------------------------
-// rin test [dir]  — يشغّل كل ملفات .rin تحت tests/ (أو المجلد المُعطى)
+// rin test [dir]  — يشغّل كل ملفات .rin و.rint تحت tests/ (أو المجلد المُعطى)
 // النجاح = تنفيذ بلا استثناء (RinError). لا يوجد بعد إطار assert مخصص في اللغة؛
 // هذا سلوك حقيقي (ليس مُصطنعاً) يطابق ما هو متاح فعلياً في المفسّر اليوم.
 // ---------------------------------------------------------------------------
@@ -1091,7 +1193,7 @@ int cmdTest(const std::string& dirArg) {
     struct dirent* ent;
     while ((ent = readdir(d)) != nullptr) {
         std::string name = ent->d_name;
-        if (name.size() > 4 && name.substr(name.size() - 4) == ".rin") {
+        if ((name.size() > 4 && name.substr(name.size() - 4) == ".rin") || rin::ft::roleOf(name) == rin::ft::Role::Test) {   // .rin و.rint
             files.push_back(dir + "/" + name);
         }
     }
@@ -1099,7 +1201,7 @@ int cmdTest(const std::string& dirArg) {
     std::sort(files.begin(), files.end());
 
     if (files.empty()) {
-        std::cout << "rin test: لا توجد ملفات .rin في " << dir << "\n";
+        std::cout << "rin test: لا توجد ملفات .rin/.rint في " << dir << "\n";
         return 0;
     }
 
@@ -1119,6 +1221,10 @@ int cmdTest(const std::string& dirArg) {
             bar.note(Glyph::Fail, "FAIL  " + f + " (تعذّر القراءة)");
             bar.advance();
             continue;
+        }
+        if (rin::ft::roleOf(f) == rin::ft::Role::Test) {   // .rint: مقدمة الاختبارات + المُشغِّل
+            rin::stripShebang(source);
+            source = rin::ft::wrapSource(f, source);
         }
         rin::Interpreter interp;
         std::ostringstream captured;
@@ -2100,6 +2206,7 @@ static int realMain(int argc, char** argv) {
         }
         sourceName = argv[1];
         if (rin::terminal::isIndsinTagSource(source)) return rin::terminal::runIndsinCommand({argv[1], "--plain"});
+        { int rrc = runRoleFile(argv[1], source); if (rrc >= 0) return rrc; }   // .rinh/.rinm/.rind
         for (int i = 2; i < argc; i++) rest.emplace_back(argv[i]);
     } else if (isatty(fileno(stdin))) {
         return runRepl();
@@ -2120,7 +2227,7 @@ static int realMain(int argc, char** argv) {
     }
     rin::Interpreter interp;
     if (g_runtimeBudget > 0) interp.setExecutionBudget(g_runtimeBudget);
-    if (sourceName != "<stdin>" && sourceName != "<inline>") { rin::stripShebang(source); source = headerPrelude + rinzPrelude(sourceName, interp) + source; }
+    if (sourceName != "<stdin>" && sourceName != "<inline>") { rin::stripShebang(source); source = rin::ft::wrapSource(sourceName, headerPrelude + rinzPrelude(sourceName, interp) + source); }
     interp.setProgramArgs(rest);
     bool ok = runSource(source, sourceName, interp);
     return ok ? 0 : 1;
