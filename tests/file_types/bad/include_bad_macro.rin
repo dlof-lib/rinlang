@@ -1,0 +1,2 @@
+RIN___include "macro_code.rinm"
+print "unreachable";
