@@ -102,6 +102,10 @@ object NewFileDialog {
         })
         section(activity.getString(R.string.nfd_ext), listOf(
             chipView(".rin") { val p = split(input.text.toString()); setText(p.dir + p.base + ".rin") },
+            chipView(".rint") { val p = split(input.text.toString()); setText(p.dir + p.base + ".rint") },
+            chipView(".rinh") { val p = split(input.text.toString()); setText(p.dir + p.base + ".rinh") },
+            chipView(".rinm") { val p = split(input.text.toString()); setText(p.dir + p.base + ".rinm") },
+            chipView(".rind") { val p = split(input.text.toString()); setText(p.dir + p.base + ".rind") },
             chipView(".") {
                 val t = input.text.toString()
                 if (!t.substringAfterLast('/').contains('.')) setText("$t.")
