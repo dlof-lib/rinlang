@@ -380,4 +380,17 @@ print \"Hello, \" + name + \"!\";
     <string name="action_duplicate">Duplicar</string>
     <string name="action_select_line">Seleccionar línea</string>
     <string name="action_copy_markdown">Copiar como Markdown</string>
+    <!-- to2b Live -->
+    <string name="menu_run_to2b_live">Vista previa to2b en vivo</string>
+    <string name="to2b_live_title">to2b Live</string>
+    <string name="to2b_live_grid">Cuadrícula</string>
+    <string name="to2b_live_vectors">Velocidad</string>
+    <string name="to2b_live_contacts">Contactos</string>
+    <string name="to2b_live_labels">Nombres</string>
+    <string name="to2b_live_trails">Estelas</string>
+    <string name="to2b_live_events">Eventos hasta este fotograma</string>
+    <string name="to2b_live_tap_hint">Toca un cuerpo para inspeccionarlo</string>
+    <string name="to2b_live_running">Ejecutando…</string>
+    <string name="to2b_live_no_source">No hay código para ejecutar</string>
+    <string name="to2b_live_no_world">No hay ningún mundo to2b registrado — usa tb_live(w, {name: \"…\"})</string>
 </resources>
