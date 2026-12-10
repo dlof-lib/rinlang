@@ -1058,8 +1058,6 @@ class MainActivity : RinBaseActivity() {
      * أثناء التعديل — تبقى المعاينة على آخر إطار سليم بدل أن تتحوّل إلى خطأ فارغ.
      */
     private fun scheduleLivePreviewPush() {
-        // شاشة «to2b Live» المفتوحة تُعيد التشغيل حيّاً (لها تأخيرها الخاص وتتجاهل الكود المربوط بـ indsin).
-        if (To2bPreviewActivity.isOpen) To2bPreviewActivity.pushLiveEdit(editCode.text.toString())
         // livePanel يُنشأ في onCreate بعد أول setText؛ وفجوة «اللوحة ظاهرة تنتظر أول قياس» لا جلسة فيها بعد.
         val panelWaiting = ::livePanel.isInitialized && livePanel.hasPendingStart
         if (!IndsinPreviewManager.isRunning && !panelWaiting && !IndsinLiveServer.isRunning) return
@@ -1515,6 +1513,8 @@ class MainActivity : RinBaseActivity() {
         }
         m.add(1, 3, 30, R.string.menu_run_live_panel)
         m.add(1, 7, 40, R.string.menu_run_live_fullscreen)
+        // شاشة to2b الخاصة (Run Live Preview) — تظهر فقط حين يستعمل الملف مكتبة to2b
+        if (To2bLive.usesTo2b(editCode.text.toString())) m.add(1, 8, 45, R.string.menu_run_to2b_live)
         // معاينة المشروع (HTML أو Rin) في متصفح الجهاز على http://localhost:7700/
         if (currentProject != null) m.add(1, 6, 50, R.string.menu_run_open_localhost)
         m.addSubMenu(2, 100, 60, R.string.menu_group_check).apply {
@@ -1527,6 +1527,7 @@ class MainActivity : RinBaseActivity() {
                 2 -> checkBrackets()
                 3 -> openLivePreviewManually()
                 7 -> openLivePreviewFullscreenManually()
+                8 -> openTo2bLive()
                 4 -> checkContainerTags()
                 5 -> runAsHtmlPage()
                 6 -> openOnLocalhost()
@@ -1654,9 +1655,6 @@ class MainActivity : RinBaseActivity() {
         // دون فقدان حالة Warp (كعدّاد ضُغط عليه).
         if (IndsinViewTracer.containsView(source)) {
             showLivePanel(source)
-        } else if (To2bTracer.shouldOpenTo2bPreview(source)) {
-            // to2b وحدها (بلا واجهة indsin) ⇒ شاشتها الخاصة «to2b Live». المربوطة بـ indsin تبقى في معاينة indsin أعلاه.
-            To2bPreviewActivity.open(this, source, currentProjectFile?.name)
         }
     }
 
@@ -1720,8 +1718,16 @@ class MainActivity : RinBaseActivity() {
     }
 
     /** فتح يدوي من قائمة التشغيل (زر "معاينة حية"): يتحقق من وجود @view أو @loop root. */
+    /** شاشة to2b Live الخاصة: تشغّل الملف الحالي وتعرض عوالمه (tb_live) بالرسم الأصلي. */
+    private fun openTo2bLive() {
+        val source = editCode.text.toString()
+        if (!To2bLive.usesTo2b(source)) return
+        To2bLiveActivity.start(this, source, currentProjectFile?.name?.let { "to2b · $it" })
+    }
+
     private fun openLivePreviewManually() {
         val source = editCode.text.toString()
+        if (!IndsinViewTracer.containsView(source) && To2bLive.usesTo2b(source)) { openTo2bLive(); return }
         if (!IndsinViewTracer.containsView(source)) {
             Toast.makeText(this, getString(R.string.indsin_no_view_toast), Toast.LENGTH_SHORT).show()
             return
@@ -1734,6 +1740,7 @@ class MainActivity : RinBaseActivity() {
     private fun openLivePreviewFullscreenManually() {
         rememberBrowserTarget()
         val source = editCode.text.toString()
+        if (!IndsinViewTracer.containsView(source) && To2bLive.usesTo2b(source)) { openTo2bLive(); return }
         if (!IndsinViewTracer.containsView(source)) {
             Toast.makeText(this, getString(R.string.indsin_no_view_toast), Toast.LENGTH_SHORT).show()
             return
