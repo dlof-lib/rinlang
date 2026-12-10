@@ -433,4 +433,17 @@ print \"Hello, \" + name + \"!\";
     <string name="indsin_background_changed_toast">Default background changed</string>
     <string name="indsin_background_aurora">Aurora gradient</string>
     <string name="indsin_background_ocean">Ocean gradient</string>
+    <!-- to2b Live -->
+    <string name="menu_run_to2b_live">to2b Live Preview</string>
+    <string name="to2b_live_title">to2b Live</string>
+    <string name="to2b_live_grid">Grid</string>
+    <string name="to2b_live_vectors">Velocity</string>
+    <string name="to2b_live_contacts">Contacts</string>
+    <string name="to2b_live_labels">Names</string>
+    <string name="to2b_live_trails">Trails</string>
+    <string name="to2b_live_events">Events up to this frame</string>
+    <string name="to2b_live_tap_hint">Tap a body to inspect it</string>
+    <string name="to2b_live_running">Running…</string>
+    <string name="to2b_live_no_source">No code to run</string>
+    <string name="to2b_live_no_world">No to2b world registered — use tb_live(w, {name: \"…\"})</string>
 </resources>
