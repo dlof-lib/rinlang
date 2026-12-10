@@ -1,0 +1,348 @@
+// ============================================================================
+//  lib/to2b_joints.og.rin  —  امتداد to2b: المفاصل والنوابض والحبال والسلاسل
+// ============================================================================
+//  استيراد:
+//    @import "lib/to2b.og.rin";
+//    @import "lib/to2b_joints.og.rin";
+//
+//  كل دالة عامة تبدأ بـ tj_ (والداخلية tj__). الحالة داخل العالم: world["joints"].
+//  أنواع المفاصل:
+//    spring  نابض (قانون هوك + تخميد). stiffness = ω² (1/ث²) فهو مستقل عن الكتلة.
+//    rope    حبل: يمنع تجاوز الطول الأقصى فقط (يرتخي إذا اقترب الجسمان).
+//    rod     قضيب: مسافة ثابتة بين الجسمين.
+//  أي مفصل يمكن أن يُثبَّت بنقطة في الفضاء بدل جسم ثانٍ (tj_pin) — بندول، لعبة معلّقة…
+//  الربط: tj_attach(world) يضيف حلّ المفاصل قبل كل خطوة في tb_run (يتسلسل مع onTick السابق).
+//  أو يدوياً: tj_step(world, dt) بدل tb_step. حدث الكسر: "joint_break" عبر tb_on.
+// ============================================================================
+
+let TJ_VERSION = "1.0.0";
+
+fun tj_version() { return TJ_VERSION; }
+
+fun tj__opt(opts, key, dflt) {
+    if (opts == nil) { return dflt; }
+    if (has(opts, key)) { return opts[key]; }
+    return dflt;
+}
+
+fun tj__ensure(world) {
+    if (has(world, "joints") == false) { world["joints"] = []; }
+    if (has(world, "jointSeq") == false) { world["jointSeq"] = 0; }
+}
+
+fun tj_count(world) {
+    tj__ensure(world);
+    return len(world["joints"]);
+}
+
+fun tj_get(world, jid) {
+    tj__ensure(world);
+    for (let j in world["joints"]) { if (str(j["id"]) == str(jid)) { return j; } }
+    return nil;
+}
+
+// إنشاء مفصل عام بين جسمين (أو بين جسم ونقطة إذا كان b == nil مع opts.ax/ay)
+fun tj__make(world, kind, a, b, len0, opts) {
+    tj__ensure(world);
+    let ba = tb_get(world, a);
+    if (ba == nil) { return nil; }
+    let bb = nil;
+    let ax = tj__opt(opts, "ax", 0);
+    let ay = tj__opt(opts, "ay", 0);
+    if (b != nil) {
+        bb = tb_get(world, b);
+        if (bb == nil) { return nil; }
+    }
+    if (len0 == nil) {
+        let px = ax;
+        let py = ay;
+        if (bb != nil) { px = bb["x"]; py = bb["y"]; }
+        let dx = px - ba["x"];
+        let dy = py - ba["y"];
+        len0 = sqrt(dx * dx + dy * dy);
+    }
+    world["jointSeq"] = world["jointSeq"] + 1;
+    let jid = tj__opt(opts, "id", "j" + str(world["jointSeq"]));
+    let j = {
+        id: jid, kind: kind, a: a, b: b, len: len0,
+        ax: ax, ay: ay,
+        k: tj__opt(opts, "stiffness", 60),
+        c: tj__opt(opts, "damping", 4),
+        breakAt: tj__opt(opts, "breakAt", 0),
+        color: tj__opt(opts, "color", "#9aa4b2"),
+        broken: false
+    };
+    push(world["joints"], j);
+    return j;
+}
+
+// نابض بين جسمين. opts: length (الطول الحرّ، الافتراضي = المسافة الحالية)، stiffness، damping، breakAt (نسبة تمدّد تكسره)
+fun tj_spring(world, a, b, opts) {
+    return tj__make(world, "spring", a, b, tj__opt(opts, "length", nil), opts);
+}
+
+// حبل بطول أقصى maxLen
+fun tj_rope(world, a, b, maxLen, opts) {
+    return tj__make(world, "rope", a, b, maxLen, opts);
+}
+
+// قضيب صلب بطول ثابت (الافتراضي = المسافة الحالية)
+fun tj_rod(world, a, b, opts) {
+    return tj__make(world, "rod", a, b, tj__opt(opts, "length", nil), opts);
+}
+
+// يثبّت جسماً بنقطة (x, y): opts.kind = "rod" (افتراضي) | "rope" | "spring"
+fun tj_pin(world, id, x, y, opts) {
+    let o = {};
+    if (opts != nil) { for (let k in keys(opts)) { o[k] = opts[k]; } }
+    o["ax"] = x;
+    o["ay"] = y;
+    let kind = tj__opt(opts, "kind", "rod");
+    return tj__make(world, kind, id, nil, tj__opt(opts, "length", nil), o);
+}
+
+fun tj_remove(world, jid) {
+    tj__ensure(world);
+    let kept = [];
+    for (let j in world["joints"]) { if (str(j["id"]) != str(jid)) { push(kept, j); } }
+    let removed = len(world["joints"]) - len(kept);
+    world["joints"] = kept;
+    return removed > 0;
+}
+
+// يحذف كل مفاصل جسم (يُستدعى تلقائياً عند الكسر)
+fun tj_removeBody(world, id) {
+    tj__ensure(world);
+    let kept = [];
+    for (let j in world["joints"]) {
+        if (str(j["a"]) != str(id) and (j["b"] == nil or str(j["b"]) != str(id))) { push(kept, j); }
+    }
+    world["joints"] = kept;
+    return world;
+}
+
+// سلسلة n حلقة (دوائر) من (x0,y0) إلى (x1,y1) موصولة بقضبان/حبال/نوابض.
+// opts: r، kind ("rod"|"rope"|"spring")، pinStart (true = تثبيت أول حلقة بنقطة البداية)، color، mass
+// تُرجع مصفوفة معرّفات الأجسام: prefix0, prefix1, …
+fun tj_chain(world, prefix, x0, y0, x1, y1, n, opts) {
+    let r = tj__opt(opts, "r", 2);
+    let kind = tj__opt(opts, "kind", "rod");
+    let ids = [];
+    let i = 0;
+    while (i < n) {
+        let t = 0;
+        if (n > 1) { t = i / (n - 1); }
+        let id = prefix + str(i);
+        let bo = { color: tj__opt(opts, "color", "orange") };
+        if (opts != nil and has(opts, "mass")) { bo["mass"] = opts["mass"]; }
+        tb_circle(world, id, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, r, bo);
+        push(ids, id);
+        i = i + 1;
+    }
+    i = 1;
+    while (i < n) {
+        let jo = { stiffness: tj__opt(opts, "stiffness", 80), damping: tj__opt(opts, "damping", 4) };
+        if (kind == "rod") { tj_rod(world, ids[i - 1], ids[i], jo); }
+        else if (kind == "rope") { tj_rope(world, ids[i - 1], ids[i], nil, jo); }
+        else { tj_spring(world, ids[i - 1], ids[i], jo); }
+        i = i + 1;
+    }
+    if (tj__opt(opts, "pinStart", false) and n > 0) {
+        tj_pin(world, ids[0], x0, y0, { kind: "rod", length: 0 });
+        world["bodies"][world["index"][str(ids[0])]]["fixed"] = false;
+    }
+    return ids;
+}
+
+fun tj__inv(b) {
+    if (b == nil) { return 0; }
+    return b["invMass"];
+}
+
+// حلّ مفصل واحد. dt لقوة النوابض فقط؛ الحبال/القضبان موضعية + إسقاط سرعة.
+fun tj__solve(world, j, dt, pass) {
+    let a = tb_get(world, j["a"]);
+    if (a == nil) { return "gone"; }
+    let b = nil;
+    let bx = j["ax"];
+    let by = j["ay"];
+    if (j["b"] != nil) {
+        b = tb_get(world, j["b"]);
+        if (b == nil) { return "gone"; }
+        bx = b["x"];
+        by = b["y"];
+    }
+    let dx = bx - a["x"];
+    let dy = by - a["y"];
+    let dist = sqrt(dx * dx + dy * dy);
+    if (dist < 0.000001) { return "ok"; }
+    let nx = dx / dist;
+    let ny = dy / dist;
+    let ia = tj__inv(a);
+    let ib = tj__inv(b);
+    let w = ia + ib;
+    if (w <= 0) { return "ok"; }
+    let bvx = 0;
+    let bvy = 0;
+    if (b != nil) { bvx = b["vx"]; bvy = b["vy"]; }
+    let rv = (bvx - a["vx"]) * nx + (bvy - a["vy"]) * ny;
+    if (j["breakAt"] > 0 and j["len"] > 0 and dist > j["len"] * j["breakAt"]) { return "break"; }
+    if (j["kind"] == "spring") {
+        if (pass == 0) {
+            let mred = 1 / w;
+            let f = (j["k"] * (dist - j["len"]) + j["c"] * rv) * mred * dt;
+            a["vx"] = a["vx"] + nx * f * ia;
+            a["vy"] = a["vy"] + ny * f * ia;
+            if (b != nil) {
+                b["vx"] = b["vx"] - nx * f * ib;
+                b["vy"] = b["vy"] - ny * f * ib;
+            }
+        }
+        return "ok";
+    }
+    let diff = dist - j["len"];
+    let active = true;
+    if (j["kind"] == "rope" and diff <= 0) { active = false; }
+    if (active) {
+        let k1 = diff * ia / w;
+        let k2 = diff * ib / w;
+        a["x"] = a["x"] + nx * k1;
+        a["y"] = a["y"] + ny * k1;
+        if (b != nil) {
+            b["x"] = b["x"] - nx * k2;
+            b["y"] = b["y"] - ny * k2;
+        }
+        if (j["kind"] == "rod" or rv > 0) {
+            let imp = rv / w;
+            a["vx"] = a["vx"] + nx * imp * ia;
+            a["vy"] = a["vy"] + ny * imp * ia;
+            if (b != nil) {
+                b["vx"] = b["vx"] - nx * imp * ib;
+                b["vy"] = b["vy"] - ny * imp * ib;
+            }
+        }
+    }
+    return "ok";
+}
+
+// يحلّ كل المفاصل (قبل tb_step). iterations: تكرارات القضبان/الحبال (الافتراضي 6)
+fun tj_apply(world, dt, iterations) {
+    tj__ensure(world);
+    if (len(world["joints"]) == 0) { return world; }
+    let its = iterations;
+    if (its == nil or its < 1) { its = 6; }
+    let dead = [];
+    let it = 0;
+    while (it < its) {
+        for (let j in world["joints"]) {
+            if (j["broken"] == false) {
+                let st = tj__solve(world, j, dt, it);
+                if (st == "break") {
+                    j["broken"] = true;
+                    push(dead, j);
+                } else if (st == "gone") {
+                    j["broken"] = true;
+                }
+            }
+        }
+        it = it + 1;
+    }
+    let kept = [];
+    for (let j in world["joints"]) { if (j["broken"] == false) { push(kept, j); } }
+    world["joints"] = kept;
+    for (let j in dead) {
+        tb__fire(world, { type: "joint_break", frame: world["frame"], id: j["id"], a: j["a"], b: j["b"] });
+    }
+    return world;
+}
+
+// خطوة كاملة: حلّ المفاصل ثم tb_step
+fun tj_step(world, dt) {
+    tj_apply(world, dt, 6);
+    return tb_step(world, dt);
+}
+
+// يربط الحلّ بـ tb_run تلقائياً (يتسلسل مع أي onTick موجود). opts.dt الافتراضي 1/fps
+fun tj_attach(world, opts) {
+    tj__ensure(world);
+    if (has(world, "tjAttached") and world["tjAttached"]) { return world; }
+    world["tjAttached"] = true;
+    let dt = tj__opt(opts, "dt", 1 / world["fps"]);
+    let its = tj__opt(opts, "iterations", 6);
+    let prev = world["onTick"];
+    world["onTick"] = fun(w, frame) {
+        if (prev != nil) { prev(w, frame); }
+        tj_apply(w, dt, its);
+    };
+    return world;
+}
+
+// طاقة تمدّد النوابض + طول كل مفصل الآن (للتشخيص)
+fun tj_info(world) {
+    tj__ensure(world);
+    let out = [];
+    for (let j in world["joints"]) {
+        let a = tb_get(world, j["a"]);
+        let bx = j["ax"];
+        let by = j["ay"];
+        if (j["b"] != nil) {
+            let b = tb_get(world, j["b"]);
+            if (b != nil) { bx = b["x"]; by = b["y"]; }
+        }
+        let dx = bx - a["x"];
+        let dy = by - a["y"];
+        push(out, { id: j["id"], kind: j["kind"], length: j["len"], now: sqrt(dx * dx + dy * dy) });
+    }
+    return out;
+}
+
+// طبقة SVG للمفاصل بحالتها الحالية (تُدمج داخل رسم tb_svgFrame). النوابض متعرّجة
+fun tj_svgLayer(world) {
+    tj__ensure(world);
+    let out = "<g class=\"tj\" stroke-linecap=\"round\" fill=\"none\">";
+    for (let j in world["joints"]) {
+        let a = tb_get(world, j["a"]);
+        if (a != nil) {
+            let bx = j["ax"];
+            let by = j["ay"];
+            if (j["b"] != nil) {
+                let b = tb_get(world, j["b"]);
+                if (b != nil) { bx = b["x"]; by = b["y"]; }
+            }
+            let sw = "0.8";
+            if (j["kind"] == "rope") { sw = "0.5"; }
+            if (j["kind"] == "spring") {
+                let dx = bx - a["x"];
+                let dy = by - a["y"];
+                let d = sqrt(dx * dx + dy * dy);
+                let d2 = max(d, 0.001);
+                let nx = dx / d2;
+                let ny = dy / d2;
+                let path = "M" + str(round(a["x"] * 100) / 100) + " " + str(round(a["y"] * 100) / 100);
+                let z = 1;
+                while (z <= 8) {
+                    let t = z / 9;
+                    let off = 1.6;
+                    if (z % 2 == 0) { off = 0 - 1.6; }
+                    path = path + "L" + str(round((a["x"] + dx * t - ny * off) * 100) / 100) + " " +
+                           str(round((a["y"] + dy * t + nx * off) * 100) / 100);
+                    z = z + 1;
+                }
+                path = path + "L" + str(round(bx * 100) / 100) + " " + str(round(by * 100) / 100);
+                out = out + "<path d=\"" + path + "\" stroke=\"" + j["color"] + "\" stroke-width=\"" + sw + "\"/>";
+            } else {
+                out = out + "<line x1=\"" + str(round(a["x"] * 100) / 100) + "\" y1=\"" + str(round(a["y"] * 100) / 100) +
+                      "\" x2=\"" + str(round(bx * 100) / 100) + "\" y2=\"" + str(round(by * 100) / 100) +
+                      "\" stroke=\"" + j["color"] + "\" stroke-width=\"" + sw + "\"/>";
+            }
+        }
+    }
+    return out + "</g>";
+}
+
+// SVG للحالة الحالية + طبقة المفاصل
+fun tj_svg(world, opts) {
+    let s = tb_svgFrame(world, -1, opts);
+    let n = len(s);
+    return substr(s, 0, n - 6) + tj_svgLayer(world) + "</svg>";
+}
