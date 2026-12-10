@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- أيقونة مكتبة to2b: دائرتان تتصادمان (نقطة تماس في المنتصف) مع أسهم تباعد بعد الاصطدام،
+     بنفس أسلوب الخط البسيط (stroke-only) لبقية أيقونات شاشة "المكتبات" في RinStudio. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- الدائرة اليسرى -->
+    <path
+        android:strokeColor="#AEB4BD"
+        android:strokeWidth="1.6"
+        android:pathData="M3,12 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0" />
+
+    <!-- الدائرة اليمنى (لون التمييز) -->
+    <path
+        android:strokeColor="#7C5CFF"
+        android:strokeWidth="1.8"
+        android:pathData="M11,12 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0" />
+
+    <!-- نقطة التماس / الوميض -->
+    <path
+        android:strokeColor="#FFD54F"
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round"
+        android:pathData="M12,8.5 V10 M12,14 V15.5 M10.2,12 H8.8 M15.2,12 H13.8" />
+
+    <!-- سهما التباعد -->
+    <path
+        android:strokeColor="#7C5CFF"
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M3,21 H8 M4.5,19.6 L3,21 L4.5,22.4 M21,21 H16 M19.5,19.6 L21,21 L19.5,22.4" />
+</vector>
