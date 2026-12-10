@@ -1,0 +1,29 @@
+// roles.rint — يختبر الامتدادات الأربعة نفسها بالامتداد .rint
+@import "../../examples/file_types/geometry.rinh";
+@import "../../examples/file_types/settings.rind" as cfg;
+
+suite("rinh", fun() {
+    test("ثوابت وأنواع ودوال", fun() {
+        expect_eq(UNIT, "cm");
+        expect_eq(Shape.Circle, Shape.Circle);
+        expect_near(circle_area(2), 12.56636, 0.0001);
+    });
+});
+
+suite("rind", fun() {
+    test("خريطة متداخلة", fun() {
+        expect_eq(cfg.name, "rin-demo");
+        expect_eq(cfg.limits.retries, 3);
+        expect_len(cfg.ports, 3);
+        expect_nil(cfg.owner);
+    });
+    test("حساب حرفي بسيط", fun() { expect_eq(cfg.limits.ratio, 3); });
+});
+
+suite("rint", fun() {
+    before_each(fun() { __rint["counter"] = 0; });
+    test("before_each يعمل", fun() { expect_eq(__rint["counter"], 0); __rint["counter"] = 5; });
+    test("وكل اختبار يبدأ نظيفاً", fun() { expect_eq(__rint["counter"], 0); });
+    test("expect_throws مع نص", fun() { expect_throws(fun() { throw "disk full"; }, "full"); });
+    skip("متخطّى", fun() { test_fail("never"); });
+});
