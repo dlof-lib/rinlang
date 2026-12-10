@@ -101,6 +101,7 @@ Rin
 | `events.og.rin` | نظام أحداث بسيط (اشتراك/إطلاق). |
 | `behaviorkit.og.rin` | مفهوم موحّد لبرمجة سلوك التفاعل. |
 | `movingmask.og.rin` | أقنعة متحركة فوق الحاويات والحلقات. |
+| `to2b.og.rin` | تصادم الأجسام والتباعد، وتسجيل الحركة إطاراً بإطار وتصدير لقطات PNG / GIF (انظر [`to2b.md`](./to2b.md)). |
 | `maskkit.og.rin` | أدوات تحقّق أقنعة (`mask_isValid`...). |
 | `passkit.og.rin` | Password kit: policies, strength/entropy, secure generation, salted hashing, lockout, reset tokens, redaction (see [`passkit.md`](./passkit.md)). |
 | `passkitcrypt.og.rin` | Encryption and signing: authenticated Seal/Open, HKDF/PBKDF2, keyrings, envelopes, signed tokens/URLs/requests, TOTP, Shamir. |
