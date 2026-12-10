@@ -1,0 +1,13 @@
+// piano × to2b — رسم عالم تصادم كمشهد piano ثابت وفيلم متحرك، وبألوان ثيم piano
+//   rin examples/piano/19_to2b_scene.rin
+@import "to2b";
+@import "piano";
+
+let w = tb_demo("balls", 3);
+tb_name(w, "pool");
+tb_run(w, 120, 1 / 30);
+
+pn_save(pn_to2b_scene(w, 60, {"theme": "dark", "width": 480, "labels": true, "vectors": true}), "to2b_pool_frame.svg");
+pn_save(pn_to2b_film("pool", {"theme": "ocean", "width": 420, "every": 2, "fps": 30, "colors": "theme", "glow": true}), "to2b_pool_film.svg");
+pn_to2b_save(w, "to2b_pool_auto.svg", {"theme": "light"});   // فيلم تلقائياً لأن هناك إطارات
+print(pn_to2b_text(w, {}));
