@@ -1,0 +1,51 @@
+// to2b_ai: حارس دورية يرى المتسلّل ويطارده + سرب يتجنّب العوائق
+@import "lib/to2b.og.rin";
+@import "lib/to2b_ai.og.rin";
+
+let w = tb_world(220, 140);
+w["seed"] = 2024;
+
+// عوائق
+tb_circle(w, "rock1", 80, 60, 12, { fixed: true });
+tb_box(w, "wall", 140, 100, 8, 60, { fixed: true });
+
+// حارس يدور على 4 نقاط
+tb_circle(w, "guard", 20, 20, 4, { color: "red" });
+ta_agent(w, "guard", { maxSpeed: 35, maxForce: 160 });
+ta_patrol(w, "guard", [[20, 20], [190, 20], [190, 60], [20, 60]], { wait: 6 });
+ta_avoid(w, "guard", {});
+
+// متسلّل يعبر المنطقة
+tb_circle(w, "thief", 200, 125, 3, { color: "green" });
+ta_agent(w, "thief", { maxSpeed: 32 });
+ta_arrive(w, "thief", 20, 125, { slow: 25, reach: 3 });
+
+// سرب من 8
+let i = 0;
+while (i < 8) {
+    let id = "bird" + str(i);
+    tb_circle(w, id, 30 + i * 6, 90 + (i % 3) * 5, 2, { vx: 10, color: "yellow" });
+    ta_agent(w, id, { maxSpeed: 28 });
+    ta_flock(w, id, {});
+    ta_wander(w, id, { weight: 0.5 });
+    ta_avoid(w, id, {});
+    i = i + 1;
+}
+
+let chasing = [false];
+tb_onTick(w, fun(ww, f) {
+    if (chasing[0] == false and ta_canSee(ww, "guard", "thief", 90, 120)) {
+        chasing[0] = true;
+        ta_clear(ww, "guard");
+        ta_follow(ww, "guard", "thief", { stopAt: 6 });
+        ta_avoid(ww, "guard", {});
+        print("الحارس رأى المتسلّل في الإطار " + str(f));
+    }
+});
+tb_on(w, "ai_waypoint", fun(e) { print("نقطة " + str(e["index"]) + " (إطار " + str(e["frame"]) + ")"); });
+tb_on(w, "ai_arrive", fun(e) { print(str(e["id"]) + " وصل"); });
+
+ta_attach(w, {});
+tb_run(w, 360, 1 / 30);
+writeFile("to2b_ext_out/ai.svg", tb_svg(w, { width: 660, every: 3 }));
+print("كُتب to2b_ext_out/ai.svg (SVG متحرك)");
