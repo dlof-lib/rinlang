@@ -230,6 +230,18 @@ int main(int argc, char** argv) {
         if (both.find("fun containerBody(") == std::string::npos || both.find("fun toolBody(") == std::string::npos || lines(both) != 4) { ++fails; std::cerr << "FAIL ContainerView + ToolView together\n" << both << "\n"; }
     }
 
+    { // To2bView: مشهد to2b في indsin + استيراد to2b تلقائياً عند الاستعمال فقط، والأسطر محفوظة
+        ++runs;
+        std::string src = "<Column#r>\n<To2bView world=\"sim\" frame={f} />\n</Column>\n";
+        std::string got = indsin::tags::desugar(src);
+        bool ok = got.find("@import \"to2b\";") != std::string::npos && got.find("tb_view(\"sim\", f, 3)") != std::string::npos &&
+                  got.find("tb_viewLabel(\"sim\", f)") != std::string::npos && lines(got) == lines(src);
+        if (!ok) { ++fails; std::cerr << "FAIL To2bView expansion\n" << got << "\n"; }
+        ++runs;
+        std::string plain = indsin::tags::desugar("<Column#r>\n</Column>\n");
+        if (plain.find("to2b") != std::string::npos) { ++fails; std::cerr << "FAIL to2b prelude leaked into unrelated source\n"; }
+    }
+
     // ── field ==> body · head.X · rin--g==> (docs/field-head-ring.md) ──
     auto has = [&](const char* name, const std::string& src, std::initializer_list<const char*> parts, std::initializer_list<const char*> absent = {}) {
         ++runs;
