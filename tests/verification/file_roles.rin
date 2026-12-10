@@ -1,0 +1,11 @@
+// امتدادات الأدوار: .rinm (ماكرو) · .rinh (إعلانات) · .rind (بيانات) — docs/FILE_EXTENSIONS.md
+RIN___include "../../examples/file_types/palette.rinm"
+@import "../../examples/file_types/geometry.rinh";
+@import "../../examples/file_types/settings.rind" as cfg;
+import { version, debug } from "../../examples/file_types/settings.rind";
+
+print APP_NAME, version, debug;
+print cfg.ports, cfg.limits.ratio, cfg.owner;
+print SQUARE(6), CLAMP(-5, 0, 10);
+print circle_area(1), UNIT, ORIGIN;
+print describe("square", 3);
