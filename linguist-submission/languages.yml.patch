@@ -16,5 +16,9 @@ Rin:
   color: "#7C5CFF"
   extensions:
   - ".rin"
+  - ".rind"
+  - ".rinh"
+  - ".rinm"
+  - ".rint"
   tm_scope: source.rin
   ace_mode: text
