@@ -1,0 +1,29 @@
+// to2b_zones: ماء (طفو + سحب) + رياح + منصّة إطلاق + بوابة نقل آني + منطقة تتبّع الدخول
+@import "lib/to2b.og.rin";
+@import "lib/to2b_zones.og.rin";
+
+let w = tb_world(220, 120);
+tb_setGravity(w, 0, 260);
+tb_box(w, "floor", 110, 116, 220, 8, { fixed: true });
+
+tz_rect(w, "wind", 70, 40, 60, 80, { fx: 300, color: "#a3e635" });
+tz_rect(w, "water", 150, 98, 50, 36, { buoyancy: 0.6, drag: 1.5, color: "#3b82f6" });
+tz_circle(w, "gate", 104, 106, 8, { teleport: [20, 12], color: "#c084fc" });
+tz_circle(w, "pad", 196, 108, 7, { launch: [-40, -250], color: "#f59e0b" });
+tz_rect(w, "goal", 205, 30, 14, 14, { dwell: 15, color: "#22c55e" });
+
+let i = 0;
+while (i < 6) {
+    tb_circle(w, "b" + str(i), 14 + i * 7, 20 + (i % 2) * 8, 4, { vx: 20, color: i + 4 });
+    i = i + 1;
+}
+tb_on(w, "zone_enter", fun(e) { print("f" + str(e["frame"]) + ": " + str(e["id"]) + " ⟵ " + str(e["zone"])); });
+tb_on(w, "zone_dwell", fun(e) { print("★ " + str(e["id"]) + " بقي في " + str(e["zone"])); });
+
+tz_attach(w, {});
+tb_run(w, 300, 1 / 30);
+
+for (let st in tz_stats(w)) {
+    print(str(st["id"]) + ": دخول " + str(st["enters"]) + " / داخلها الآن " + str(st["inside"]));
+}
+writeFile("to2b_ext_out/zones.svg", tz_svg(w, { width: 660 }));
