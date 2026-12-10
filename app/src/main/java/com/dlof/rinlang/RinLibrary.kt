@@ -57,7 +57,7 @@ object BuiltinLibraries {
     fun categoryOf(displayName: String): LibCategory = when (displayName) {
         "indsinicons", "indsinlive", "inputkit", "rinxg", "previewkit", "twinkling-stars" -> LibCategory.UI
         "oglang", "ringo", "langkit", "astwalk", "envkit", "lexkit", "parsekit", "runkit", "bob" -> LibCategory.LANGUAGE
-        "movingmask", "physics", "to2b" -> LibCategory.GAMES
+        "movingmask", "physics", "to2b", "to2b_joints", "to2b_zones", "to2b_ai", "to2b_level" -> LibCategory.GAMES
         "syskit", "cakea", "ghpublish", "passkit", "passkitlang", "passkitcrypt", "passkitdb" -> LibCategory.SYSTEM
         else -> LibCategory.DATA
     }
@@ -233,8 +233,32 @@ object BuiltinLibraries {
         ),
         BuiltinLibraryInfo(
             "lib/to2b.og.rin", "to2b",
-            "أداة تصادم الأجسام والتباعد: دوائر ومستطيلات، كشف تداخل ومسافة دقيقة، ارتداد واحتكاك، إبقاء مسافة دنيا وتنافر وانفجار طارد، أحداث تصادم/تباعد، وتسجيل الحركة إطاراً بإطار مع تصدير لقطات PNG وشريط لقطات وGIF متحرك؛ مواصفة JSON عامة وحفظ/تحميل، استعلام نقطة وشعاع وإرجاع الزمن، رسم SVG ثابت ومتحرك، شاشة Run Live Preview خاصة، مكوّنات indsin جاهزة (<To2bView>/<To2bPlayer>) وتكامل مع piano (pn_to2b_scene/pn_to2b_film)",
-            "tb_world • tb_fromSpec • tb_add • tb_collide • tb_keepApart • tb_burst • tb_run • tb_raycast • tb_rewind • tb_svg • tb_animSvg • tb_live • tb_exportGif",
+            "أداة تصادم الأجسام والتباعد مع جويستيك (عصا تحكّم باللمس/الكيبورد تقود الأجسام + صفحة لعب تفاعلية tb_exportPlay): دوائر ومستطيلات ومضلعات، تعمل أيضاً على أي كائنات عادية بلا عالم (tb_pointIn/tb_pushOut/tb_raycast) وتحرّك أي رسم حر (tb_animate)، كشف تداخل ومسافة دقيقة، ارتداد واحتكاك، إبقاء مسافة دنيا وتنافر وانفجار طارد، أحداث تصادم/تباعد، وتسجيل الحركة إطاراً بإطار مع تصدير لقطات PNG وشريط لقطات وGIF متحرك، ومشاهد وصفية (tb_scene) وحفظ/استعادة JSON، وSVG متحرك ومشغّل HTML تفاعلي، وشاشة «to2b Live» خاصة في RinStudio، ومكوّن <To2bView> في indsin، ورسم بثيمات piano (pn_to2b_*)",
+            "tb_world • tb_scene • tb_circle • tb_box • tb_collide • tb_gap • tb_keepApart • tb_repel • tb_burst • tb_run • tb_simulate • tb_describe • tb_toJson • tb_svg • tb_html • tb_view • tb_indsin • tb_exportGif",
+            iconRes = R.drawable.ic_lib_to2b
+        ),
+        BuiltinLibraryInfo(
+            "lib/to2b_joints.og.rin", "to2b_joints",
+            "امتداد to2b للمفاصل: نوابض (قانون هوك + تخميد مستقل عن الكتلة)، حبال بطول أقصى، قضبان صلبة، تثبيت جسم بنقطة (بندول)، سلاسل جاهزة، كسر المفصل عند تمدّد محدّد مع حدث joint_break، وطبقة SVG للمفاصل (النوابض متعرّجة). يُربط بـ tb_run بسطر واحد: tj_attach",
+            "tj_spring • tj_rope • tj_rod • tj_pin • tj_chain • tj_attach • tj_step • tj_apply • tj_remove • tj_info • tj_svg",
+            iconRes = R.drawable.ic_lib_to2b
+        ),
+        BuiltinLibraryInfo(
+            "lib/to2b_zones.og.rin", "to2b_zones",
+            "امتداد to2b للمناطق الحسّاسة ومجالات القوى: مناطق دائرية/مستطيلة بأحداث دخول/خروج/مكوث، رياح، سحب، طفو، جاذبية نقطية ودوّامة، مقياس جاذبية، منصّات إطلاق، نقل آني بفترة تبريد، إزالة الأجسام، فلتر only وردود onEnter/onExit، وطبقة SVG",
+            "tz_rect • tz_circle • tz_attach • tz_step • tz_apply • tz_bodiesIn • tz_zonesOf • tz_isInside • tz_dwellFrames • tz_stats • tz_move • tz_enable • tz_svg",
+            iconRes = R.drawable.ic_lib_to2b
+        ),
+        BuiltinLibraryInfo(
+            "lib/to2b_ai.og.rin", "to2b_ai",
+            "امتداد to2b للذكاء والتوجيه (Steering): seek/flee/arrive/follow بالتنبؤ/evade/wander حتمي/patrol بنقاط/سرب Boids/تجنّب عوائق بالأشعة/سلوك مخصّص، رؤية بمدى وزاوية وحجب (ta_canSee)، وأحداث ai_arrive وai_waypoint",
+            "ta_agent • ta_seek • ta_flee • ta_arrive • ta_follow • ta_evade • ta_wander • ta_patrol • ta_flock • ta_avoid • ta_custom • ta_attach • ta_canSee • ta_visible",
+            iconRes = R.drawable.ic_lib_to2b
+        ),
+        BuiltinLibraryInfo(
+            "lib/to2b_level.og.rin", "to2b_level",
+            "امتداد to2b لمحمّل المراحل: ارسم المرحلة كنص (# جدار، = منصّة، o كرة، x صندوق، P لاعب، $ عملة، ^ خطر، G هدف) فتُبنى كعالم كامل بجدران مدموجة، مع جمع العملات والأرواح وإعادة الظهور والفوز (requireAll)، وربط عصا تحكّم تلقائي، وأحداث coin/hurt/dead/win، وطبقة SVG",
+            "tl_load • tl_attach • tl_tick • tl_step • tl_stats • tl_reset • tl_respawn • tl_cell • tl_worldPos • tl_gridPos • tl_toText • tl_svg",
             iconRes = R.drawable.ic_lib_to2b
         ),
         BuiltinLibraryInfo(
