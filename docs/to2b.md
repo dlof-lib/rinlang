@@ -1,0 +1,176 @@
+# to2b — أداة تصادم الأجسام والتباعد
+
+مكتبة Rin خالصة: `@import "lib/to2b.og.rin";` — تعمل على أندرويد/سطح المكتب/الويب بلا أي تعديل على المحرّك.
+كل الدوال تبدأ بـ `tb_`. الحالة صريحة: `let w = tb_world(160, 100);` ثم تمرّر `w`.
+
+الإحداثيات: المركز (x, y)، تزداد يميناً ولأسفل. الأجسام: **circle** و**box** (محاذٍ للمحاور، بلا دوران).
+
+## البدء السريع
+
+```rin
+@import "lib/to2b.og.rin";
+let w = tb_world(160, 100);
+tb_setGravity(w, 0, 400);
+tb_box(w, "floor", 80, 92, 120, 8, { fixed: true });
+tb_circle(w, "a", 40, 20, 8, { vx: 60, color: "red" });
+tb_circle(w, "b", 120, 20, 10, { vx: -50, color: "blue" });
+tb_on(w, "collide", fun(ev) { print(str(ev["a"]) + " × " + str(ev["b"])); });
+tb_run(w, 90, 1 / 30);                         // محاكاة + تسجيل 91 إطاراً
+tb_exportGif(w, "out/hit.gif", { scale: 3 });  // GIF متحرك
+tb_exportFrames(w, "out/frames", {});          // PNG لكل إطار (لقطة لقطة)
+tb_exportSheet(w, "out/sheet.png", {});        // شريط لقطات في صورة واحدة
+```
+
+## الأجسام والعالم
+| الدالة | الوصف |
+|---|---|
+| `tb_world(w, h)` | عالم جديد. حقول قابلة للضبط: `walls` (جدران، افتراضي true)، `restitution` (0.85)، `friction` (0.2)، `iterations` (4)، `substeps` (1)، `damping`، `palette`، `seed` |
+| `tb_setGravity(w, gx, gy)` | الجاذبية (وحدات/ث²) |
+| `tb_circle(w, id, x, y, r, opts)` | دائرة |
+| `tb_box(w, id, x, y, bw, bh, opts)` | مستطيل |
+| `opts` | `vx, vy, mass, fixed, restitution, friction, color` (اسم مثل `"red"` أو فهرس 0–15) |
+| `tb_get / tb_has / tb_remove / tb_count` | وصول وحذف |
+| `tb_setVelocity / tb_setPosition` | تعديل حالة جسم |
+| `tb_rand(w)` | عشوائي حتمي (نفس `seed` ⇒ نفس النتيجة) |
+
+جسم `fixed` كتلته لانهائية؛ وإن أعطيته `vx/vy` يتحرك كمنصّة متحركة تدفع غيرها.
+
+## التصادم (دوال نقية على أي جسمين)
+| الدالة | الوصف |
+|---|---|
+| `tb_collide(a, b)` | `nil` أو `{ nx, ny, depth, px, py }` — الاتجاه من a إلى b، العمق، نقطة التماس |
+| `tb_overlaps(a, b)` | هل متداخلان؟ |
+| `tb_gap(a, b)` | المسافة الموقّعة بين السطحين: موجبة = فراغ، 0 = تماس، سالبة = تداخل |
+| `tb_pairs(w)` | كل الأزواج المتداخلة الآن |
+| `tb_isColliding(w, idA, idB)` / `tb_gapBetween(w, idA, idB)` | بالمعرّفات |
+| `tb_nearest(w, id)` | أقرب جسم `{ id, gap }` |
+| `tb_minGap(w)` | أصغر مسافة بين أي جسمين |
+
+## التباعد
+| الدالة | الوصف |
+|---|---|
+| `tb_keepApart(w, minGap, iterations)` | يفرض مسافة دنيا بين كل جسمين (تباعد موضعي) — مفيد لتوزيع المشهد دون تداخل |
+| `tb_repel(w, range, strength, dt)` | تنافر ناعم يتناسب مع القرب |
+| `tb_burst(w, x, y, radius, strength)` | انفجار طارد من نقطة |
+
+أثناء المحاكاة: التصادم يصحّح الموضع (فصل الجسمين) ويطبّق دفعة سرعة بارتداد واحتكاك.
+للأجسام السريعة جداً ارفع `w["substeps"]` لتفادي العبور من خلال الجسم الرقيق.
+
+## المحاكاة والأحداث
+| الدالة | الوصف |
+|---|---|
+| `tb_step(w, dt)` | خطوة واحدة (بلا تسجيل) |
+| `tb_record(w)` | يسجّل لقطة الحالة كإطار |
+| `tb_run(w, steps, dt)` | خطوات + تسجيل كل إطار (ولقطة البداية) |
+| `tb_on(w, type, fn)` | مستمع: `"collide"` (بدء التلامس) و`"separate"` (التباعد) و`"wall"` |
+| `tb_events(w, type)` | كل الأحداث المسجَّلة (`""` = الكل) |
+| `tb_frameCount / tb_clearFrames` | إدارة الإطارات |
+
+حقول الحدث: `type, frame, a, b, x, y, nx, ny, speed` (للجدار: `id, side, speed`).
+
+## التصدير (لقطة لقطة / GIF)
+| الدالة | الوصف |
+|---|---|
+| `tb_exportFrames(w, dir, opts)` | PNG لكل إطار: `dir/frame_0001.png`… (`every`, `prefix`) |
+| `tb_exportSheet(w, path, opts)` | شريط لقطات واحد (`count`, `cols`, `scale`) |
+| `tb_exportSnapshot(w, path, opts)` | لقطة PNG للحالة الحالية |
+| `tb_exportGif(w, path, opts)` | GIF متحرك → `{ frames, bytes }` (`delay` بأجزاء المئة من الثانية، `loop`, `every`) |
+
+خيارات الرسم المشتركة: `scale` (2)، `grid` (true)، `contacts` (علامة عند بدء التلامس)، `vectors` (أسهم السرعة). عند الاصطدام يومض حدّ الجسم أبيض لبضعة إطارات.
+
+### مستوى أدنى (لأي رسوم تصنعها بنفسك)
+`tb_canvas`, `tb_fillRect`, `tb_fillCircle`, `tb_drawLine`, `tb_strokeRect`, `tb_blit` ثم
+`tb_png(cv, pal)` / `tb_savePng(cv, path, pal)` وللـ GIF المتدفّق `tb_gifBegin` → `tb_gifAdd(enc, cv, delay)` → `tb_gifEnd(enc)`
+(أو `tb_gif(canvases, delay, loop, pal)`). اللوحة 16 لوناً افتراضياً (`TB_PALETTE`)، ويمكن استبدالها بـ `w["palette"]`.
+
+## ملاحظات
+- PNG فهرسي 8-بت بضغط DEFLATE حقيقي؛ GIF بترميز LZW ويكتب المستطيل المتغيّر فقط بين الإطارات.
+- الرسم بكسلي داخل المفسّر: نحو 0.2–0.3 ث لكل إطار بقياس 480×300. استعمل `scale: 2` و`every` لتسريع المعاينة.
+- `tb_demo("balls" | "drop" | "burst", seed)` تُنشئ مشاهد جاهزة للتجربة.
+- أمثلة: `examples/to2b_demo.rin` • اختبارات: `tests/to2b_tests.rin`.
+
+---
+
+## الإصدار 1.1 — استخدام عام، تكامل مع Rin وpiano وindsin، وشاشة «to2b Live»
+
+### مشاهد وصفية والتكامل مع Rin
+```rin
+@import "to2b";
+let w = tb_scene({ name: "pool", w: 200, h: 120, gravity: [0, 300],
+    bodies: [ { kind: "box", id: "floor", x: 100, y: 114, w: 180, h: 8, fixed: true },
+              { kind: "circle", id: "ball", x: 40, y: 20, r: 8, vx: 90, color: "red" } ] });
+tb_simulate(w, 2, 30);      // ثانيتان بمعدّل 30 إطاراً (تُسجَّل كل الإطارات)
+tb_print(w);                // جدول الأجسام في الطرفية
+print(tb_describe(w));      // خريطة ملخّص: bodies/frames/seconds/collisions...
+tb_save(w, "pool.json");    // وتُستعاد بـ tb_load("pool.json") أو tb_fromJson(نص)
+```
+| الدالة | الوصف |
+|---|---|
+| `tb_scene(spec)` | عالم من خريطة أو نص JSON: `w h gravity walls restitution friction substeps seed palette fps name bodies keepApart` |
+| `tb_add(w, spec)` | جسم واحد من خريطة (`kind`/`type`: `circle` أو `box`) |
+| `tb_simulate(w, secs, fps)` | محاكاة بالثواني |
+| `tb_name` · `tb_named` · `tb_worlds` | سجلّ العوالم (كل عالم يُسجَّل تلقائياً باسم `worldN`) |
+| `tb_describe` · `tb_print` | ملخّص كخريطة / جدول نصّي |
+| `tb_toJson` · `tb_fromJson` · `tb_save` · `tb_load` | حفظ الحالة واستعادتها (بلا الإطارات والمستمعين) |
+
+### رسم متجهي سريع ومشغّل تفاعلي
+أسرع بكثير من الرسم البكسلي، ويصلح للويب وindsin:
+`tb_svgFrame(w, i, opts)` · `tb_svg(w, opts)` (SVG متحرك SMIL) · `tb_svgUri` · `tb_animUri` · `tb_exportSvg(w, path, opts)` ·
+`tb_html(worlds, opts)` / `tb_exportHtml(worlds, path, opts)`. الأخيرة تنتج صفحة مستقلة فيها: تشغيل/إيقاف، خطوة، شريط زمن، سرعة، شبكة، أسهم السرعة، نقاط التماس، أثر الحركة، تكرار، إحصائيات، وسجل أحداث تضغط عليه فتقفز إلى الإطار.
+خيارات: `scale` (3) · `grid` · `contacts` · `vectors` · `every` · `bg` · `loop`.
+
+### شاشة «to2b Live» في RinStudio
+عند تشغيل ملف يستورد to2b وينشئ عالماً (`tb_world/tb_scene/tb_demo/tb_load`) **دون واجهة indsin**، تُفتح شاشة المعاينة الخاصة بـ to2b:
+تعرض المشغّل التفاعلي لكل العوالم (تبويب لكل عالم)، والمخرجات النصية، وزر إعادة التشغيل، وتُعيد التشغيل حيّاً أثناء الكتابة في المحرر دون فقد إعدادات العرض.
+العالم الذي لم تُسجَّل له إطارات يُحاكى تلقائياً 3 ثوانٍ في المعاينة. يدوياً: `tb_live(opts)` يطبع بيانات المعاينة.
+
+> **عند ربط to2b بـ indsin** (أي ملف فيه واجهة indsin، ومنه `<To2bView>`) لا تظهر شاشة to2b إطلاقاً، بل تظهر **معاينة indsin** نفسها.
+
+### indsin: `<To2bView>`
+```html
+<warp frame={0} />
+<Rin>
+@import "to2b";
+let w = tb_demo("drop", 7); tb_name(w, "drop"); tb_simulate(w, 3, 30);
+</Rin>
+<Column#root padding=16 gap=12>
+  <To2bView world="drop" frame={frame} scale=2 width=340 />
+</Column>
+```
+الخصائص: `world` (اسم العالم، أو `""` لآخر عالم) · `frame` (خلية الإطار، يلتفّ) · `scale` · `width` · `controls` · `tint`.
+المكوّن يستورد to2b تلقائياً. دوال مساعدة آمنة داخل خصائص indsin: `tb_view(world, frame, scale)` · `tb_viewLabel` · `tb_viewCount` · `tb_indsin(w, name, opts)` (يسمّي العالم ويُرجع الوسم). مثال: `examples/to2b_indsin.rin`.
+
+### piano: `pn_to2b_*` (الجزء 15)
+`pn_to2b(parent, x, y, width, world, i, o)` · `pn_to2b_scene(world, i, width, o)` · `pn_to2b_film(world, width, o)` (متحرك) ·
+`pn_to2b_uri(world, i, width, theme, o)` (`i = nil` ⇒ متحرك) · `pn_to2b_save(world, path, o)` · `pn_to2b_text` · `pn_to2b_print`.
+بألوان ثيم piano افتراضياً (`colors: "world"` للوحة to2b)، ولا تعتمد على استيراد to2b. مثال: `examples/piano/17_to2b.rin`.
+
+## الإصدار 1.2 — مضلعات واستخدام عام بلا عالم
+
+### مضلعات (`poly`)
+| الدالة | الوصف |
+|---|---|
+| `tb_polygon(w, id, x, y, pts, opts)` | مضلع محدّب من نقاط نسبية (يُوسَّط حول صندوقه المحيط) |
+| `tb_regular(w, id, x, y, radius, sides, opts)` | مضلع منتظم (مثلث، سداسي…) — `opts.angle` لزاوية البدء |
+| `tb_rotatedBox(w, id, x, y, bw, bh, angle, opts)` | مستطيل مُدار (راديان) |
+| `tb_regularPts / tb_rotatedBoxPts` | نقاط جاهزة للاستعمال في كائنات عادية |
+
+المضلعات تتحرك وتتصادم وترتدّ مع كل الأشكال (SAT) لكنها لا تدور ديناميكياً — دوّرها عند الإنشاء. المسافة بين مضلعين متباعدين تقدير محافظ على محاور الأضلاع؛ التداخل وعمقه دقيقان.
+في المشاهد الوصفية: `{ kind: "poly", pts: [[x,y],…] }` أو `{ kind: "poly", radius: 8, sides: 6 }` أو `{ kind: "rotatedBox", w, h, angle }`، وتُحفظ في JSON وتُرسم في SVG (الثابت والمتحرك) وفي المشغّل التفاعلي وشاشة «to2b Live».
+
+### استخدام عام بلا عالم
+كل دوال الكشف تقبل **خرائط عادية** بلا `kind`: `{x,y,r}` دائرة • `{x,y,w,h}` مستطيل • `{left,top,right,bottom}` • `{x,y,pts:[[px,py],…]}` مضلع (`tb_any` تطبّعها).
+| الدالة | الوصف |
+|---|---|
+| `tb_pointIn(obj, x, y)` | هل النقطة داخل الكائن؟ |
+| `tb_pushOut(obj, others)` | يُخرج كائناً عادياً من تداخله مع قائمة كائنات (حركة «تصادم وانزلاق») |
+| `tb_raycast(objs, ox, oy, dx, dy, maxDist)` | أقرب إصابة لشعاع: `{index, t, x, y, nx, ny}` أو `nil` |
+| `tb_animate(w, h, count, drawFn, opts)` | يحرّك **أي رسم حر**: `drawFn(cv, i, count)` → `gif` و`dir` (لقطات PNG) و`sheet` |
+| `tb_fillPoly(cv, pts, c)` | ملء مضلع محدّب على اللوحة |
+
+```rin
+tb_animate(80, 50, 20, fun(cv, i, n) {
+    tb_fillCircle(cv, 10 + i * 3, 25, 6, 4);
+}, { gif: "out/anim.gif", sheet: "out/anim_sheet.png" });
+```
+`tb_keepApart` يعتمد الآن المسافة الموقّعة `tb_gap` فيعمل مع كل الأشكال.
