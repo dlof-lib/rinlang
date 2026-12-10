@@ -1,0 +1,12 @@
+// palette.rinm — ملف ماكرو: توجيهات RIN___ وتعليقات فقط (تُضمَّن بـ RIN___include).
+RIN___pragma once
+
+RIN___define COLOR_PRIMARY "#3b82f6"
+RIN___define COLOR_DANGER  "#ef4444"
+RIN___define SQUARE(x) ((x) * (x))
+RIN___define CLAMP(v, lo, hi) \
+    ((v) < (lo) ? (lo) : ((v) > (hi) ? (hi) : (v)))
+
+RIN___ifndef APP_NAME
+RIN___define APP_NAME "rin-demo"
+RIN___endif
