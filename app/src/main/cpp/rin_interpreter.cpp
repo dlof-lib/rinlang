@@ -7,6 +7,7 @@
 #include "rin_artifact.h"
 #include "rin_lexer.h"
 #include "rin_parser.h"
+#include "rin_filetypes.h" // امتدادات الأدوار .rint .rinh .rinm .rind (docs/FILE_EXTENSIONS.md)
 #include "rin_stdlib_libs.h"
 #include "rin_http.h"
 #include "rin_json.h"
@@ -10887,12 +10888,18 @@ Interpreter::Flow Interpreter::exec(const StmtPtr& stmt, const EnvPtr& env, Valu
         //      مدمجة قياسية أو مكتبة مستخدم حقيقية أنشأها/رفعها المستخدم من قسم "المكتبات" في المحرر
         //      (تُحفَظ داخل مجلد lib/ الخاص بمشروعه). المسارات الصريحة (تحتوي على '/') تبقى تماماً كما
         //      كُتبت لضمان التوافق الكامل مع أي شيفرة سابقة تستخدم @import "lib/xxx.og.rin" مباشرة.
+        if (ft::roleOf(rawPath) == ft::Role::Macro) {   // .rinm: ماكروات تُضمَّن بالمعالج المسبق، لا تُستورَد وقت التشغيل
+            auto d = diagErr(diag::Code::E0028_ImportError, s->line, "@import: `" + rawPath + "` is a .rinm macro file");
+            d.diagnostic->withReason("macro files are expanded by the preprocessor before parsing, so they cannot be imported at run time")
+                         .withHint("use  RIN___include \"" + rawPath + "\"  on its own line instead");
+            throw d;
+        }
         loaderui::LoadSession importUI(importUISink_, rawPath, importDepth_);
         importUI.stage(loaderui::LoadStage::Resolving);
 
         std::string libPath = rawPath;
         // ملفات .pia (مشاهد/أكواد piano): اسم عارٍ ينتهي بـ .pia يُحمَّل كملف نسبي كما هو، لا من lib/
-        const bool isPiaFile = libPath.size() > 4 && libPath.compare(libPath.size() - 4, 4, ".pia") == 0;
+        const bool isPiaFile = (libPath.size() > 4 && libPath.compare(libPath.size() - 4, 4, ".pia") == 0) || ft::isRoleFile(libPath);   // + .rint/.rinh/.rinm/.rind: ملف نسبي كما هو
         if (!isPiaFile && libPath.find('/') == std::string::npos) {
             static const std::string kLibExt = ".og.rin";
             bool hasExt = libPath.size() >= kLibExt.size() &&
@@ -11037,6 +11044,7 @@ Interpreter::Flow Interpreter::exec(const StmtPtr& stmt, const EnvPtr& env, Valu
         importUI.stage(loaderui::LoadStage::Reading);
 
         std::vector<StmtPtr> importedStatements;
+        std::vector<ft::Problem> headerProblems;
         try {
             if (isSplitLib) {
                 loadLibraryUnit(splitRoot, s->line, libUnit);
@@ -11048,6 +11056,7 @@ Interpreter::Flow Interpreter::exec(const StmtPtr& stmt, const EnvPtr& env, Valu
             importUI.stage(loaderui::LoadStage::Parsing);
             Parser importedParser(importedTokens, libPath);
             importedStatements = importedParser.parse();
+            if (ft::roleOf(libPath) == ft::Role::Header) headerProblems = ft::checkHeader(importedStatements);   // .rinh: إعلانات فقط
             }
         } catch (RinError& e) {
             if (isSplitLib) {
@@ -11062,6 +11071,15 @@ Interpreter::Flow Interpreter::exec(const StmtPtr& stmt, const EnvPtr& env, Valu
             auto d = diagErr(diag::Code::E0028_ImportError, s->line, "@import: error parsing library \"" + libPath + "\"");
             d.diagnostic->withReason("line " + std::to_string(e.line) + " of \"" + libPath + "\": " + e.message);
             if (e.diagnostic) d.diagnostic->withCause(diag::renderShort(*e.diagnostic));
+            throw d;
+        }
+
+        if (!headerProblems.empty()) {   // .rinh يحوي شيفرة تنفيذية
+            loaderui::LoadOutcome failed; failed.success = false; failed.errorMessage = headerProblems[0].message;
+            importUI.finish(failed);
+            auto d = diagErr(diag::Code::E0028_ImportError, s->line, "@import: `" + libPath + "` is a .rinh header but contains executable code");
+            d.diagnostic->withReason("line " + std::to_string(headerProblems[0].line) + " of \"" + libPath + "\": " + headerProblems[0].message);
+            if (!headerProblems[0].hint.empty()) d.diagnostic->withHint(headerProblems[0].hint);
             throw d;
         }
 
@@ -11226,12 +11244,18 @@ Interpreter::Flow Interpreter::exec(const StmtPtr& stmt, const EnvPtr& env, Valu
             return Flow::None;
         }
 
+        if (ft::roleOf(rawPath) == ft::Role::Macro) {   // .rinm: ماكروات تُضمَّن بالمعالج المسبق، لا تُستورَد وقت التشغيل
+            auto d = diagErr(diag::Code::E0028_ImportError, s->line, "@import: `" + rawPath + "` is a .rinm macro file");
+            d.diagnostic->withReason("macro files are expanded by the preprocessor before parsing, so they cannot be imported at run time")
+                         .withHint("use  RIN___include \"" + rawPath + "\"  on its own line instead");
+            throw d;
+        }
         loaderui::LoadSession importUI(importUISink_, rawPath, importDepth_);
         importUI.stage(loaderui::LoadStage::Resolving);
 
         std::string libPath = rawPath;
         // ملفات .pia (مشاهد/أكواد piano): اسم عارٍ ينتهي بـ .pia يُحمَّل كملف نسبي كما هو، لا من lib/
-        const bool isPiaFile = libPath.size() > 4 && libPath.compare(libPath.size() - 4, 4, ".pia") == 0;
+        const bool isPiaFile = (libPath.size() > 4 && libPath.compare(libPath.size() - 4, 4, ".pia") == 0) || ft::isRoleFile(libPath);   // + .rint/.rinh/.rinm/.rind: ملف نسبي كما هو
         if (!isPiaFile && libPath.find('/') == std::string::npos) {
             static const std::string kLibExt = ".og.rin";
             bool hasExt = libPath.size() >= kLibExt.size() &&
@@ -11313,6 +11337,7 @@ Interpreter::Flow Interpreter::exec(const StmtPtr& stmt, const EnvPtr& env, Valu
         importUI.stage(loaderui::LoadStage::Reading);
 
         std::vector<StmtPtr> importedStatements;
+        std::vector<ft::Problem> headerProblems;
         try {
             if (isSplitLib) {
                 loadLibraryUnit(splitRoot, s->line, libUnit);
@@ -11324,6 +11349,7 @@ Interpreter::Flow Interpreter::exec(const StmtPtr& stmt, const EnvPtr& env, Valu
             importUI.stage(loaderui::LoadStage::Parsing);
             Parser importedParser(importedTokens, libPath);
             importedStatements = importedParser.parse();
+            if (ft::roleOf(libPath) == ft::Role::Header) headerProblems = ft::checkHeader(importedStatements);   // .rinh: إعلانات فقط
             }
         } catch (RinError& e) {
             if (isSplitLib) {
@@ -11338,6 +11364,15 @@ Interpreter::Flow Interpreter::exec(const StmtPtr& stmt, const EnvPtr& env, Valu
             auto d = diagErr(diag::Code::E0028_ImportError, s->line, "import: error parsing module \"" + libPath + "\"");
             d.diagnostic->withReason("line " + std::to_string(e.line) + " of \"" + libPath + "\": " + e.message);
             if (e.diagnostic) d.diagnostic->withCause(diag::renderShort(*e.diagnostic));
+            throw d;
+        }
+
+        if (!headerProblems.empty()) {   // .rinh يحوي شيفرة تنفيذية
+            loaderui::LoadOutcome failed; failed.success = false; failed.errorMessage = headerProblems[0].message;
+            importUI.finish(failed);
+            auto d = diagErr(diag::Code::E0028_ImportError, s->line, "@import: `" + libPath + "` is a .rinh header but contains executable code");
+            d.diagnostic->withReason("line " + std::to_string(headerProblems[0].line) + " of \"" + libPath + "\": " + headerProblems[0].message);
+            if (!headerProblems[0].hint.empty()) d.diagnostic->withHint(headerProblems[0].hint);
             throw d;
         }
 
@@ -11670,7 +11705,7 @@ Interpreter::Flow Interpreter::exec(const StmtPtr& stmt, const EnvPtr& env, Valu
             if (alias.empty()) {
                 std::string base = s->filePath;
                 size_t sl = base.find_last_of('/'); if (sl != std::string::npos) base = base.substr(sl + 1);
-                for (const char* ext : {".og.rin", ".rin", ".pia"}) {
+                for (const char* ext : {".og.rin", ".rin", ".pia", ".rinh", ".rint", ".rind"}) {
                     std::string e = ext;
                     if (base.size() > e.size() && base.compare(base.size() - e.size(), e.size(), e) == 0) { base.resize(base.size() - e.size()); break; }
                 }
@@ -12029,7 +12064,7 @@ bool Interpreter::isJsonModulePath(const std::string& p) {
     if (p.size() < 6) return false;
     std::string tail = p.substr(p.size() - 5);
     for (auto& c : tail) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return tail == ".json" && p.rfind("http://", 0) != 0 && p.rfind("https://", 0) != 0;
+    return (tail == ".json" || tail == ".rind") && p.rfind("http://", 0) != 0 && p.rfind("https://", 0) != 0;   // .rind: بيانات بحرفيات Rin (docs/FILE_EXTENSIONS.md)
 }
 
 Value Interpreter::loadJsonModule(const std::string& rawPath, int line) {
@@ -12046,6 +12081,31 @@ Value Interpreter::loadJsonModule(const std::string& rawPath, int line) {
             throw d;
         }
         std::ostringstream buf; buf << in.rdbuf(); text = buf.str();
+    }
+    if (ft::roleOf(rawPath) == ft::Role::Data) {
+        // .rind: نص Rin بحرفيات فقط. يُلَفّ كتصريح واحد ويمرّ على Lexer/Parser الحقيقيين، ثم يُفحَص أنه بيانات صرفة
+        // (لا متغيّرات ولا نداءات ولا دوال) قبل تقييمه — فلا ينفَّذ أي كود مهما كان محتوى الملف.
+        auto fail = [&](const std::string& why, const std::string& hint) {
+            auto d = diagErr(diag::Code::E0028_ImportError, line, "@import: invalid .rind data in `" + rawPath + "`");
+            d.diagnostic->withReason(why);
+            if (!hint.empty()) d.diagnostic->withHint(hint);
+            return d;
+        };
+        std::vector<StmtPtr> dstmts;
+        try {
+            Lexer dlex(ft::dataWrap(text), rawPath);
+            auto dtoks = dlex.scanTokens();
+            Parser dpar(dtoks, rawPath);
+            dstmts = dpar.parse();
+        } catch (RinError& e) {
+            throw fail("line " + std::to_string(e.line) + ": " + e.message, "fix the syntax error; a .rind file is one { key: value, ... } map");
+        }
+        auto bad = ft::checkDataStatements(dstmts);
+        if (!bad.empty()) throw fail("line " + std::to_string(bad[0].line) + ": " + bad[0].message, bad[0].hint);
+        auto denv = std::make_shared<Environment>(globals);
+        Value droot = evaluate(std::static_pointer_cast<LetStmt>(dstmts[0])->initializer, denv);
+        if (droot.type != Value::Type::MAP || !droot.map) throw fail("the root of the file must be a { ... } map", "each top-level key becomes a variable on import");
+        return droot;
     }
     json::Decoder dec(text);
     Value root; std::string err;
