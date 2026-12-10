@@ -1,0 +1,34 @@
+// to2b Live — شاشة المعاينة الحيّة الخاصة بـ to2b
+// في RinStudio: قائمة التشغيل ← «معاينة to2b الحيّة» (أو «المعاينة الحية» لأي ملف to2b بلا واجهة indsin).
+// تُرسم العوالم المعلَّمة بـ tb_live أصلياً: تشغيل/إيقاف، إطاراً بإطار، سرعة، أثر الحركة، نقر لفحص جسم، سجل الأحداث.
+// في التشغيل العادي (Run) يطبع البرنامج ملخّصه فقط — tb_live لا تطبع شيئاً.
+@import "to2b";
+
+// 1) عالم من مواصفة (يمكن حفظها/تحميلها كـ JSON)
+let arena = tb_fromSpec({
+    name: "arena", w: 200, h: 120, gravity: [0, 380], restitution: 0.6,
+    bodies: [
+        { id: "floor", kind: "box", x: 100, y: 116, w: 200, h: 8, fixed: true },
+        { id: "ramp",  kind: "box", x: 60, y: 70, w: 70, h: 5, fixed: true, color: "gray" },
+        { id: "peg",   x: 140, y: 60, r: 6, fixed: true, color: "yellow" },
+        { id: "ball",  x: 30, y: 20, r: 7, vx: 60, color: "red" },
+        { id: "crate", x: 150, y: 15, w: 14, h: 14, color: "teal" },
+        { id: "pebble", x: 100, y: 10, r: 4, vx: -30, color: "pink" }
+    ]
+});
+tb_on(arena, "collide", fun(ev) {
+    if (ev["speed"] > 80) { tb_get(arena, ev["a"])["color"] = 6; }
+});
+tb_live(arena, { title: "ساحة to2b", steps: 240, dt: 1 / 60 });
+
+// 2) عالم جاهز ثانٍ يظهر في المبدّل ⇄
+let burst = tb_demo("burst", 4);
+tb_live(burst, { name: "burst", title: "انفجار", steps: 180 });
+
+// ملخص للتشغيل العادي
+tb_run(arena, 240, 1 / 60);
+let st = tb_stats(arena);
+print("arena: " + str(st["bodies"]) + " أجسام · " + str(st["collisions"]) + " تصادم · " + str(st["frames"]) + " إطار");
+let hit = tb_raycast(arena, 0, 60, 1, 0, 300, nil);
+if (hit != nil) { print("شعاع أفقي عند y=60 يصيب " + hit["id"] + " بعد " + str(round(hit["dist"])) + " وحدة"); }
+tb_saveSvg(arena, "arena_anim.svg", { width: 480 });
