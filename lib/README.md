@@ -99,6 +99,7 @@
 | `stats_plus` | Rin Statistics Pro — descriptive statistics. | 1.0 KB |
 | `strings` | امتدادات نصوص فوق stdlib الأساسية (upper/lower/trim/substr/split/join...) | 6.1 KB |
 | `syskit` | عدّة نظام (System Kit): معلومات المحرّك + مسارات + | 11.5 KB |
+| `to2b` | تصادم الأجسام (دوائر/مستطيلات/مضلعات) والتباعد + استخدام عام بلا عالم + مشاهد/JSON/SVG/HTML + شاشة to2b Live + تصدير لقطات PNG وGIF | 102.2 KB |
 | `tree` | Rin Tree Pro — general-purpose tree values. | 0.9 KB |
 | `units` | Rin Units Pro — common metric, temperature and time conversions. | 0.7 KB |
 | `urlkit` | Rin URLKit Pro — URL parsing and query helpers. | 0.8 KB |
