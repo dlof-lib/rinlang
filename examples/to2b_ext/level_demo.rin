@@ -1,0 +1,31 @@
+// to2b_level: مرحلة منصّات بالرسم النصّي + عصا تحكّم + صفحة لعب تفاعلية
+@import "lib/to2b.og.rin";
+@import "lib/to2b_level.og.rin";
+
+let level = [
+    "####################",
+    "#..................#",
+    "#...====......====.#",
+    "#..................#",
+    "#..................#",
+    "#P.$.....^...$..$.G#",
+    "####################"
+];
+
+let w = tl_load(level, { tile: 10, gravity: [0, 320], bind: "platformer", bindOpts: { jump: 300 }, requireAll: true, lives: 3, name: "level1" });
+let lv = tl_level(w);
+print("جدران مدموجة: " + str(lv["wallCount"]) + " • عملات: " + str(lv["total"]));
+
+tb_on(w, "coin", fun(e) { print("عملة! النتيجة " + str(e["score"])); });
+tb_on(w, "hurt", fun(e) { print("أوه! أرواح متبقية " + str(e["lives"])); });
+tb_on(w, "win", fun(e) { print("فزت! " + str(e["collected"]) + "/" + str(e["total"])); });
+
+// سيناريو آلي: يمشي يميناً ويقفز فوق الشوكة [من, إلى, nx, ny, زر]
+tb_joyPlay(w, lv["joy"], [[0, 12, 1, 0, ""], [12, 18, 1, 0, "A"], [18, 200, 1, 0, ""]]);
+tl_attach(w, {});
+tb_run(w, 200, 1 / 30);
+
+print(str(tl_stats(w)));
+writeFile("to2b_ext_out/level.svg", tl_svg(w, { width: 800 }));
+// صفحة لعب تفاعلية (عصا باللمس/كيبورد) — العملات والأخطار تظهر في طبقة المرحلة عبر tl_svg
+print("طول صفحة اللعب: " + str(tb_exportPlay(w, "to2b_ext_out/level_play.html", {})));
