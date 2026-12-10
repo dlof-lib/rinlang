@@ -146,18 +146,15 @@
             android:theme="@style/Theme.RinLang" />
 
         <activity
+            android:name=".To2bLiveActivity"
+            android:exported="false"
+            android:theme="@style/Theme.RinLang" />
+
+        <activity
             android:name=".IndsinPreviewActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
             android:launchMode="singleTask"
-            android:theme="@style/Theme.RinLang" />
-
-        <!-- to2b Live: معاينة خاصة بمكتبة to2b (لا تُفتح للملفات المربوطة بـ indsin؛ تلك تُعرض في معاينة indsin). -->
-        <activity
-            android:name=".To2bPreviewActivity"
-            android:exported="false"
-            android:launchMode="singleTop"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:theme="@style/Theme.RinLang" />
 
         <!-- File association for .indsin documents ("Open with" / tapping a .indsin file in any file
