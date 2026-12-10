@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Embeds the passkit family libraries into app/src/main/cpp/rin_stdlib_libs.h (RinLibrary.kt entries are added by hand).
-Run after any change to lib/passkit*.og.rin:   python3 tools/gen_passkitlang.py && python3 tools/embed_libs.py"""
+Run after any change to lib/passkit*.og.rin or lib/to2b.og.rin:   python3 tools/gen_passkitlang.py && python3 tools/embed_libs.py"""
 import pathlib, re
 root = pathlib.Path(__file__).resolve().parent.parent
 header = root / "app/src/main/cpp/rin_stdlib_libs.h"
@@ -9,6 +9,7 @@ LIBS = [  # (file name, constant name, raw string delimiter)
     ("passkitcrypt", "kLib_passkitcrypt_og_rin", "PKCRYPTOGRIN"),
     ("passkitdb", "kLib_passkitdb_og_rin", "PKDBOGRIN"),
     ("passkitlang", "kLib_passkitlang_og_rin", "PASSKITLANGOGRIN"),
+    ("to2b", "kLib_to2b_og_rin", "TO2BOGRIN"),  # موجودة مسبقاً في الترويسة ⇒ تُستبدَل في مكانها
 ]
 s = header.read_text(encoding="utf-8")
 prev_end = None
