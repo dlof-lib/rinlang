@@ -1,0 +1,30 @@
+<!-- to2b داخل indsin: المكوّنان الجاهزان <To2bView> و<To2bPlayer> + لوحة to2b Live التي تظهر تلقائياً
+     أسفل معاينة indsin عندما يرتبط الملف بـ to2b (⤢ يفتح الشاشة الخاصة كاملة).
+     frame={f} خلية warp يكتبها المشغّل؛ tick={n} تُزاد بعد أي تغيير في العالم لإعادة الرسم.
+     rin indsin examples/to2b/indsin_player.rin -->
+<warp f={0} />
+<warp n={0} />
+<warp lv={false} />
+<Rin>
+@import "to2b";
+let w = tb_demo("drop", 7);
+tb_live(w, { name: "drop", title: "سقوط" });
+tb_run(w, 90, 1 / 30);
+
+fun shake() {
+    tb_rewind(w, 0);
+    tb_burst(w, 80, 40, 200, 160);
+    tb_run(w, 90, 1 / 30);
+    f = 0;
+    n = n + 1;
+}
+</Rin>
+<Column#root padding=16 gap=12>
+  <Text#h size=title>to2b × indsin</Text>
+  <To2bPlayer name="drop" frame={f} tick={n} width=320 step=3 />
+  <Row#r gap=8>
+    <Button#shake onTap={shake()}>انفجار طارد</Button>
+    <Toggle#tl label="SVG متحرك" cell={lv} />
+  </Row>
+  <To2bView name="drop" frame={f} tick={n} width=320 theme="light" live={lv} />
+</Column>
