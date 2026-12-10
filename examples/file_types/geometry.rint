@@ -1,0 +1,19 @@
+// geometry.rint — ملف اختبارات: test/suite/expect_* متاحة تلقائياً، ويُشغَّل بـ  rin run  أو  rin test.
+@import "./geometry.rinh";
+
+suite("المساحات", fun() {
+    test("دائرة نصف قطرها 1", fun() { expect_near(circle_area(1), PI); });
+    test("مربع ضلعه 4", fun() { expect_eq(square_area(4), 16); });
+    test("الوصف", fun() { expect_contains(describe("square", 3), "9"); });
+});
+
+test("الثوابت", fun() {
+    expect_eq(UNIT, "cm");
+    expect_eq(ORIGIN, {x: 0, y: 0});
+});
+
+test("الأخطاء المتوقعة", fun() {
+    expect_throws(fun() { throw "boom"; }, "boo");
+});
+
+skip("اختبار مؤجَّل", fun() { test_fail("لا يجب أن يعمل"); });
