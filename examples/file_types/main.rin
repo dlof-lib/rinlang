@@ -1,0 +1,11 @@
+// main.rin — يجمع الامتدادات الأربعة في برنامج واحد.
+// .rinm : ماكروات (معالج مسبق)
+RIN___include "palette.rinm"
+
+@import "./geometry.rinh";               // .rinh : إعلانات
+@import "./settings.rind" as cfg;        // .rind : بيانات
+
+print "التطبيق:", APP_NAME, "الإصدار:", cfg.version;
+print "المنافذ:", cfg.ports, "المهلة:", cfg.limits.timeout, "النسبة:", cfg.limits.ratio;
+print describe("circle", 2);
+print "المربع:", SQUARE(7), "ثابت:", COLOR_PRIMARY, "قصّ:", CLAMP(15, 0, 10);
