@@ -1,0 +1,27 @@
+// to2b_joints: بندول + جسر نوابض + سلسلة معلّقة → SVG للحالة النهائية
+@import "lib/to2b.og.rin";
+@import "lib/to2b_joints.og.rin";
+
+let w = tb_world(200, 120);
+w["walls"] = false;
+tb_setGravity(w, 0, 320);
+
+// بندول: كرة مثبّتة بقضيب
+tb_circle(w, "bob", 40, 30, 5, { color: "red" });
+tj_pin(w, "bob", 20, 20, { kind: "rod", color: "#ffffff" });
+
+// نابض معلّق بسقف
+tb_box(w, "ceil", 90, 10, 24, 5, { fixed: true });
+tb_circle(w, "m", 90, 50, 5, { color: "blue" });
+tj_spring(w, "ceil", "m", { length: 25, stiffness: 50, damping: 2, color: "#7fdbff" });
+
+// سلسلة بحبل من 7 حلقات مثبّتة من طرفها
+tj_chain(w, "ch", 130, 12, 185, 12, 7, { r: 2.5, pinStart: true, kind: "rod" });
+
+tb_on(w, "joint_break", fun(ev) { print("انكسر المفصل " + str(ev["id"])); });
+tj_attach(w, {});
+tb_run(w, 150, 1 / 30);
+
+print("مفاصل: " + str(tj_count(w)));
+writeFile("to2b_ext_out/joints.svg", tj_svg(w, { width: 600 }));
+print("كُتب to2b_ext_out/joints.svg");
