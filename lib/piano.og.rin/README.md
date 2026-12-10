@@ -6,7 +6,7 @@
 التوثيق الكامل: [`docs/PIANO.md`](../../docs/PIANO.md) · الأمثلة: `examples/piano/` · المعاينة: `web/piano/index.html`.
 
 ```
-disconom.json   main.zpp   core/{style,shapes,path,transform,render,chart,design,indsin,dsl,film}.zpp
+disconom.json   main.zpp   core/{style,shapes,path,transform,render,chart,design,indsin,dsl,film,app,container,tool,to2b}.zpp
 data/themes.json   native/{piano.hpp,piano_cli.cpp,piano.js}
 ```
 
@@ -14,4 +14,4 @@ data/themes.json   native/{piano.hpp,piano_cli.cpp,piano.js}
 
 حركة بكود المستخدم: `pn_film(w, h, fps, secs, theme, draw)` — انظر docs/PIANO.md.
 
-رسم عوالم to2b (الجزء 15، `core/to2b.zpp`): `pn_to2b_scene` · `pn_to2b_film` · `pn_to2b_uri` · `pn_to2b_save` — انظر docs/to2b.md.
+رسم عوالم to2b: `pn_to2b_scene(w, i, o)` · `pn_to2b_film(w, o)` · `pn_to2b_uri(w, i, width, theme, o)` — انظر docs/to2b.md.
