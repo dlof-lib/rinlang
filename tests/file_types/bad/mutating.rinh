@@ -1,0 +1,5 @@
+// خطأ: إعلانات فقط
+let X = 1;
+print "side effect";
+let Y = compute();
+for i in [1, 2] { print i; }
