@@ -87,90 +87,69 @@ tb_exportSheet(w, "out/sheet.png", {});        // شريط لقطات في صو�
 - PNG فهرسي 8-بت بضغط DEFLATE حقيقي؛ GIF بترميز LZW ويكتب المستطيل المتغيّر فقط بين الإطارات.
 - الرسم بكسلي داخل المفسّر: نحو 0.2–0.3 ث لكل إطار بقياس 480×300. استعمل `scale: 2` و`every` لتسريع المعاينة.
 - `tb_demo("balls" | "drop" | "burst", seed)` تُنشئ مشاهد جاهزة للتجربة.
-- أمثلة: `examples/to2b_demo.rin` • اختبارات: `tests/to2b_tests.rin`.
+- أمثلة: `examples/to2b_demo.rin` و`examples/to2b/` و`examples/piano/19_to2b_scene.rin` • اختبارات: `tests/to2b_tests.rin` و`tests/to2b_v11_tests.rin`.
 
----
+## الجديد في 1.1 — استعمال عام
 
-## الإصدار 1.1 — استخدام عام، تكامل مع Rin وpiano وindsin، وشاشة «to2b Live»
+`@import "to2b";` (الاسم القصير يكفي) ثم صِف العالم كبيانات:
 
-### مشاهد وصفية والتكامل مع Rin
 ```rin
-@import "to2b";
-let w = tb_scene({ name: "pool", w: 200, h: 120, gravity: [0, 300],
-    bodies: [ { kind: "box", id: "floor", x: 100, y: 114, w: 180, h: 8, fixed: true },
-              { kind: "circle", id: "ball", x: 40, y: 20, r: 8, vx: 90, color: "red" } ] });
-tb_simulate(w, 2, 30);      // ثانيتان بمعدّل 30 إطاراً (تُسجَّل كل الإطارات)
-tb_print(w);                // جدول الأجسام في الطرفية
-print(tb_describe(w));      // خريطة ملخّص: bodies/frames/seconds/collisions...
-tb_save(w, "pool.json");    // وتُستعاد بـ tb_load("pool.json") أو tb_fromJson(نص)
+let w = tb_fromSpec({ name: "arena", w: 200, h: 120, gravity: [0, 380],
+    bodies: [ { id: "floor", kind: "box", x: 100, y: 116, w: 200, h: 8, fixed: true },
+              { id: "ball", x: 30, y: 20, r: 7, vx: 60, color: "red" } ] });
+tb_save(w, "arena.tb.json");          // ‏tb_load / tb_toJson / tb_fromJson / tb_toSpec
 ```
+
 | الدالة | الوصف |
 |---|---|
-| `tb_scene(spec)` | عالم من خريطة أو نص JSON: `w h gravity walls restitution friction substeps seed palette fps name bodies keepApart` |
-| `tb_add(w, spec)` | جسم واحد من خريطة (`kind`/`type`: `circle` أو `box`) |
-| `tb_simulate(w, secs, fps)` | محاكاة بالثواني |
-| `tb_name` · `tb_named` · `tb_worlds` | سجلّ العوالم (كل عالم يُسجَّل تلقائياً باسم `worldN`) |
-| `tb_describe` · `tb_print` | ملخّص كخريطة / جدول نصّي |
-| `tb_toJson` · `tb_fromJson` · `tb_save` · `tb_load` | حفظ الحالة واستعادتها (بلا الإطارات والمستمعين) |
+| `tb_fromSpec(spec)` | من خريطة أو نص JSON أو مسار ملف. المفاتيح: name, w, h, gravity, walls, restitution, friction, iterations, substeps, damping, seed, palette, keepApart, bodies |
+| `tb_add(w, d)` | جسم من وصف `{id, kind, x, y, r \| w, h, …}` (النوع يُستنتج من `r`) |
+| `tb_name(w, name)` · `tb_named(name)` · `tb_names()` | سجل العوالم المسمّاة (يستعمله indsin وpiano والمعاينة) |
+| `tb_pointQuery(w, x, y)` · `tb_bodyAt(w, x, y)` | الأجسام تحت نقطة |
+| `tb_raycast(w, x0, y0, dx, dy, maxDist, opts)` | أول إصابة `{id, dist, x, y}`؛ ‏opts: ignore, fixedOnly, movingOnly |
+| `tb_stats(w)` · `tb_energy(w)` | ملخّص: أجسام/إطارات/تصادمات/أزواج/طاقة |
+| `tb_restore(w, i)` · `tb_rewind(w, i)` | الرجوع إلى إطار مسجَّل (rewind يقصّ ما بعده للتجربة من جديد) |
 
-### رسم متجهي سريع ومشغّل تفاعلي
-أسرع بكثير من الرسم البكسلي، ويصلح للويب وindsin:
-`tb_svgFrame(w, i, opts)` · `tb_svg(w, opts)` (SVG متحرك SMIL) · `tb_svgUri` · `tb_animUri` · `tb_exportSvg(w, path, opts)` ·
-`tb_html(worlds, opts)` / `tb_exportHtml(worlds, path, opts)`. الأخيرة تنتج صفحة مستقلة فيها: تشغيل/إيقاف، خطوة، شريط زمن، سرعة، شبكة، أسهم السرعة، نقاط التماس، أثر الحركة، تكرار، إحصائيات، وسجل أحداث تضغط عليه فتقفز إلى الإطار.
-خيارات: `scale` (3) · `grid` · `contacts` · `vectors` · `every` · `bg` · `loop`.
+اسم لون غير معروف يصبح رمادياً بدل أن يُفشل البرنامج.
 
-### شاشة «to2b Live» في RinStudio
-عند تشغيل ملف يستورد to2b وينشئ عالماً (`tb_world/tb_scene/tb_demo/tb_load`) **دون واجهة indsin**، تُفتح شاشة المعاينة الخاصة بـ to2b:
-تعرض المشغّل التفاعلي لكل العوالم (تبويب لكل عالم)، والمخرجات النصية، وزر إعادة التشغيل، وتُعيد التشغيل حيّاً أثناء الكتابة في المحرر دون فقد إعدادات العرض.
-العالم الذي لم تُسجَّل له إطارات يُحاكى تلقائياً 3 ثوانٍ في المعاينة. يدوياً: `tb_live(opts)` يطبع بيانات المعاينة.
+## رسم SVG (سريع)
 
-> **عند ربط to2b بـ indsin** (أي ملف فيه واجهة indsin، ومنه `<To2bView>`) لا تظهر شاشة to2b إطلاقاً، بل تظهر **معاينة indsin** نفسها.
+`tb_svg(w, i, opts)` للإطار `i` (‎-1 = الآن) · `tb_uri(…)` ‏data URI · `tb_animSvg(w, opts)` SVG متحرك لكل الإطارات · `tb_saveSvg(w, path, opts)`.
+الخيارات: width, theme ("dark" | "light"), grid, gridStep, contacts, vectors, labels, hud, fps, loop.
 
-### indsin: `<To2bView>`
+## شاشة Run Live Preview الخاصة
+
+```rin
+tb_live(w, { name: "arena", title: "ساحة", steps: 240, dt: 1 / 60 });
+```
+
+- في RinStudio: قائمة التشغيل ← **معاينة to2b الحيّة**. وزر «المعاينة الحية» يفتحها تلقائياً لأي ملف to2b بلا واجهة indsin.
+- الرسم أصلي (Canvas) بمعدّل الشاشة مع استيفاء بين الإطارات: تشغيل/إيقاف، إطاراً بإطار، شريط، سرعة 0.25×–4×، تكرار، شبكة/سرعة/تماس/أسماء/أثر، نقر لفحص جسم، سجل الأحداث حتى الإطار الحالي، مبدّل ⇄ بين العوالم، ومخرجات print أسفلها.
+- إن لم تكن هناك إطارات مسجَّلة تُشغَّل `steps` خطوة تلقائياً.
+- البروتوكول: المضيف يُلحق `tb_liveEmit();` فتطبع المكتبة `@@TO2B@@{json}` لكل عالم. التشغيل العادي لا يطبع شيئاً منه. `tb_liveData(w)` يعيد البيانات نفسها كخريطة.
+
+## داخل indsin
+
 ```html
-<warp frame={0} />
-<Rin>
-@import "to2b";
-let w = tb_demo("drop", 7); tb_name(w, "drop"); tb_simulate(w, 3, 30);
-</Rin>
-<Column#root padding=16 gap=12>
-  <To2bView world="drop" frame={frame} scale=2 width=340 />
-</Column>
+<warp f={0} />
+<Rin> @import "to2b"; let w = tb_demo("drop", 7); tb_live(w, { name: "drop" }); tb_run(w, 90, 1 / 30); </Rin>
+<To2bPlayer name="drop" frame={f} width=320 step=3 />
+<To2bView name="drop" frame={f} width=320 theme="light" live={lv} />
 ```
-الخصائص: `world` (اسم العالم، أو `""` لآخر عالم) · `frame` (خلية الإطار، يلتفّ) · `scale` · `width` · `controls` · `tint`.
-المكوّن يستورد to2b تلقائياً. دوال مساعدة آمنة داخل خصائص indsin: `tb_view(world, frame, scale)` · `tb_viewLabel` · `tb_viewCount` · `tb_indsin(w, name, opts)` (يسمّي العالم ويُرجع الوسم). مثال: `examples/to2b_indsin.rin`.
 
-### piano: `pn_to2b_*` (الجزء 15)
-`pn_to2b(parent, x, y, width, world, i, o)` · `pn_to2b_scene(world, i, width, o)` · `pn_to2b_film(world, width, o)` (متحرك) ·
-`pn_to2b_uri(world, i, width, theme, o)` (`i = nil` ⇒ متحرك) · `pn_to2b_save(world, path, o)` · `pn_to2b_text` · `pn_to2b_print`.
-بألوان ثيم piano افتراضياً (`colors: "world"` للوحة to2b)، ولا تعتمد على استيراد to2b. مثال: `examples/piano/17_to2b.rin`.
+- `<To2bView>`: صورة الإطار + سطر إحصاءات؛ `live={خلية}` يعرض SVG المتحرك. الخصائص: name, frame, width, theme, tick, live, tint.
+- `<To2bPlayer>`: نفسه مع ⏮ ◀ ▶ ⏭ تكتب في خلية `frame`، و`step` لحجم القفزة.
+- عند ربط ملف indsin بـ to2b تظهر **لوحة to2b Live** أسفل معاينة indsin تلقائياً (قابلة للطي، تُعاد بعد كل تعديل، و⤢ يفتح الشاشة الخاصة). تُجمع كتل `<Rin>` وتتحوّل خلايا `<warp>` إلى `let`.
+- دوال الجسر: `tb_indsinUri` · `tb_indsinAnimUri` · `tb_indsinInfo` · `tb_indsinNext` · `tb_indsinLast` · `tb_indsinHeight` · `tb_indsinFrames`.
 
-## الإصدار 1.2 — مضلعات واستخدام عام بلا عالم
-
-### مضلعات (`poly`)
-| الدالة | الوصف |
-|---|---|
-| `tb_polygon(w, id, x, y, pts, opts)` | مضلع محدّب من نقاط نسبية (يُوسَّط حول صندوقه المحيط) |
-| `tb_regular(w, id, x, y, radius, sides, opts)` | مضلع منتظم (مثلث، سداسي…) — `opts.angle` لزاوية البدء |
-| `tb_rotatedBox(w, id, x, y, bw, bh, angle, opts)` | مستطيل مُدار (راديان) |
-| `tb_regularPts / tb_rotatedBoxPts` | نقاط جاهزة للاستعمال في كائنات عادية |
-
-المضلعات تتحرك وتتصادم وترتدّ مع كل الأشكال (SAT) لكنها لا تدور ديناميكياً — دوّرها عند الإنشاء. المسافة بين مضلعين متباعدين تقدير محافظ على محاور الأضلاع؛ التداخل وعمقه دقيقان.
-في المشاهد الوصفية: `{ kind: "poly", pts: [[x,y],…] }` أو `{ kind: "poly", radius: 8, sides: 6 }` أو `{ kind: "rotatedBox", w, h, angle }`، وتُحفظ في JSON وتُرسم في SVG (الثابت والمتحرك) وفي المشغّل التفاعلي وشاشة «to2b Live».
-
-### استخدام عام بلا عالم
-كل دوال الكشف تقبل **خرائط عادية** بلا `kind`: `{x,y,r}` دائرة • `{x,y,w,h}` مستطيل • `{left,top,right,bottom}` • `{x,y,pts:[[px,py],…]}` مضلع (`tb_any` تطبّعها).
-| الدالة | الوصف |
-|---|---|
-| `tb_pointIn(obj, x, y)` | هل النقطة داخل الكائن؟ |
-| `tb_pushOut(obj, others)` | يُخرج كائناً عادياً من تداخله مع قائمة كائنات (حركة «تصادم وانزلاق») |
-| `tb_raycast(objs, ox, oy, dx, dy, maxDist)` | أقرب إصابة لشعاع: `{index, t, x, y, nx, ny}` أو `nil` |
-| `tb_animate(w, h, count, drawFn, opts)` | يحرّك **أي رسم حر**: `drawFn(cv, i, count)` → `gif` و`dir` (لقطات PNG) و`sheet` |
-| `tb_fillPoly(cv, pts, c)` | ملء مضلع محدّب على اللوحة |
+## مع piano
 
 ```rin
-tb_animate(80, 50, 20, fun(cv, i, n) {
-    tb_fillCircle(cv, 10 + i * 3, 25, 6, 4);
-}, { gif: "out/anim.gif", sheet: "out/anim_sheet.png" });
+@import "to2b";  @import "piano";
+pn_save(pn_to2b_scene(w, 60, {"theme": "dark", "width": 480, "labels": true}), "frame.svg");
+pn_save(pn_to2b_film("arena", {"theme": "ocean", "colors": "theme", "every": 2}), "film.svg");
 ```
-`tb_keepApart` يعتمد الآن المسافة الموقّعة `tb_gap` فيعمل مع كل الأشكال.
+
+`pn_to2b(parent, x, y, width, world, i, o)` · `pn_to2b_scene` · `pn_to2b_film` · `pn_to2b_uri` · `pn_to2b_film_uri` · `pn_to2b_save` · `pn_to2b_text`.
+الخيارات: theme, width, margin, colors ("to2b" | "theme"), grid, gridStep, contacts, vectors, labels, hud, caption, title, fps, every, glow.
+piano لا يستورد to2b: يقرأ خريطة العالم فقط، ويقبل الاسم المسجَّل إذا كانت to2b مستوردة.
