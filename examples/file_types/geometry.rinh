@@ -1,0 +1,13 @@
+// geometry.rinh — ملف إعلانات (header): ثوابت وأنواع ودوال نقية فقط، بلا أي أثر جانبي عند الاستيراد.
+let PI = 3.14159;
+let UNIT = "cm";
+let ORIGIN = {x: 0, y: 0};
+
+enum Shape { Circle, Square, Triangle }
+
+fun circle_area(r) { return PI * r * r; }
+fun square_area(s) { return s * s; }
+fun describe(kind, size) {
+    if (kind == "circle") { return "دائرة مساحتها " + str(circle_area(size)) + " " + UNIT + "²"; }
+    return "مربع مساحته " + str(square_area(size)) + " " + UNIT + "²";
+}
