@@ -1,159 +1,201 @@
-// piano — الجزء 15: رسم عوالم to2b (تصادم الأجسام والتباعد) كمشاهد piano متجهية
+// piano — الجزء 15: رسم عوالم to2b (تصادم الأجسام والتباعد) كمشاهد piano — ثابتة أو أفلام متحركة
 //
-// يقرأ خريطة العالم التي تُنشئها `tb_world/tb_scene` من lib/to2b.og.rin (الحقول bodies/frames/w/h فقط)،
-// فلا يعتمد على to2b نفسه ولا على المفسّر — والناتج مشهد piano عادي: SVG/HTML/.puo، داخل indsin عبر <Image>،
-// ومتحرك (anim) حين تكون في العالم إطارات مسجّلة (tb_run / tb_simulate).
+// يقرأ خريطة العالم التي يبنيها lib/to2b.og.rin (أو اسمه المسجَّل بـ tb_name/tb_live) — لا يعتمد على to2b عند الاستيراد،
+// فيعمل piano وحده كما هو، ويرسم أي عالم بالشكل ذاته {w, h, bodies, frames, palette, events}.
 //
-//   @import "to2b";
-//   @import "piano";
-//   let w = tb_demo("drop", 7);
-//   tb_simulate(w, 3, 30);
-//   pn_save(pn_to2b_film(w, 480, {"theme": "dark", "every": 2}), "drop.svg");   // SVG متحرك بثيم piano
-//   pn_save(pn_to2b_scene(w, 40, 480, {"theme": "ocean"}), "frame40.svg");     // إطار واحد
-//   <Image src={pn_to2b_uri(w, frame, 360, "dark", {})} width=360 />            // داخل indsin (frame=nil ⇒ متحرك)
-//   pn_to2b_print(w, {});                                                       // جدول نصّي
+//   @import "to2b";  @import "piano";
+//   let w = tb_demo("drop", 7);  tb_run(w, 90, 1 / 30);
+//   let c = pn_to2b_scene(w, 45, {"theme": "dark", "width": 480, "caption": true});  pn_save(c, "drop.svg");
+//   let film = pn_to2b_film(w, {"theme": "dark", "width": 480, "fps": 30});         pn_save(film, "drop_anim.svg");
+//   <Image src={pn_to2b_uri(w, f, 340, "dark", {})} width=340 />                       // داخل indsin (f خلية warp)
 //
 // الدوال:
-//   pn_to2b(parent, x, y, width, world, i, o)  ← يرسم الإطار i (nil = الحالة الحالية) في مجموعة؛ _h = الارتفاع
-//   pn_to2b_scene(world, i, width, o)          ← لوحة جديدة لإطار واحد
-//   pn_to2b_film(world, width, o)              ← لوحة متحركة من كل الإطارات المسجّلة (every لتخفيفها)
-//   pn_to2b_uri(world, i, width, theme, o)     ← data-URI · pn_to2b_save(world, path, o) ← بالامتداد
-//   pn_to2b_text(world, o) · pn_to2b_print(world, o)
-// خيارات: theme · colors ("theme" افتراضياً: ألوان ثيم piano | "world": لوحة to2b) · grid(true) · contacts(true)
-//   · vectors(false) · caption(true: سطر الإطار/الزمن أسفل المشهد) · every(1) · fps · radius(6)
+//   pn_to2b(parent, x, y, w, world, i, o)   ← مجموعة فيها العالم بعرض w (i = رقم الإطار، ‎-1 = الحالة الحالية)؛ _h = الارتفاع
+//   pn_to2b_scene(world, i, o)              ← لوحة جديدة جاهزة (عنوان + مسرح + سطر إحصاءات)
+//   pn_to2b_film(world, o)                  ← لوحة متحركة من كل الإطارات المسجَّلة (pn_frame_uri / pn_save / pn_next تعمل عليها)
+//   pn_to2b_uri(world, i, w, theme, o) · pn_to2b_film_uri(world, o) · pn_to2b_save(world, path, o) · pn_to2b_text(world, o)
+// خيارات (كلها اختيارية): theme("dark") · width(480) · margin(12) · colors("to2b" | "theme": ألوان ثيم piano بدل لوحة to2b)
+//   grid(true) · gridStep(20) · contacts(true) · vectors(false) · labels(false) · hud(true) · caption(true) · title · fps(30) · every(1) · glow(false)
 
+let PN_TB_PAL = ["#101420", "#1e2436", "#4c5878", "#f0f2f8", "#ef5350", "#ffa726", "#ffd54f", "#66bb6a",
+                 "#26c6da", "#42a5f5", "#ab47bc", "#f06292", "#080a12", "#ffffff", "#788296", "#cddc39"];
+
+fun pn_tb_world(w) {
+    if (type(w) == "map") { return w; }
+    let r = tb_named(w);
+    if (r == nil) { throw "piano: لا يوجد عالم to2b بالاسم «" + str(w) + "» (سجّله بـ tb_name أو tb_live)"; }
+    return r;
+}
+fun pn_tb_hex3(c) {
+    return "#" + pn_tb_h2(c[0]) + pn_tb_h2(c[1]) + pn_tb_h2(c[2]);
+}
+fun pn_tb_h2(v) {
+    let n = pn_clamp(floor(v), 0, 255);
+    return substr(PN_HEXD, floor(n / 16), 1) + substr(PN_HEXD, n - floor(n / 16) * 16, 1);
+}
+// لون الجسم: لوحة العالم (أو لوحة to2b الافتراضية)، أو لوحة ثيم piano إن كان colors = "theme"
+fun pn_tb_color(parent, world, idx, o) {
+    if (pn_opt(o, "colors", "to2b") == "theme") { return pn_color(parent, idx); }
+    if (pn_has(world, "palette")) {
+        let pal = world["palette"];
+        return pn_tb_hex3(pal[pn_clamp(floor(idx), 0, len(pal) - 1)]);
+    }
+    return PN_TB_PAL[pn_clamp(floor(idx), 0, 15)];
+}
 fun pn_tb_snap(world, i) {
     let fr = world["frames"];
-    if (i == nil or i < 0 or len(fr) == 0) { return {"frame": world["frame"], "time": world["time"], "bodies": world["bodies"], "contacts": []}; }
-    let n = len(fr);
-    let k = floor(i) - floor(floor(i) / n) * n;
-    return fr[k];
-}
-fun pn_tb_fill(parent, world, b, o) {
-    if (pn_opt(o, "colors", "theme") == "world") {
-        let pal = world["palette"];
-        if (pal == nil) {
-            pal = [[16, 20, 32], [30, 36, 54], [76, 88, 120], [240, 242, 248], [239, 83, 80], [255, 167, 38], [255, 213, 79], [102, 187, 106],
-                   [38, 198, 218], [66, 165, 245], [171, 71, 188], [240, 98, 146], [8, 10, 18], [255, 255, 255], [120, 130, 150], [205, 220, 57]];
-        }
-        let p = pal[b["color"] - floor(b["color"] / len(pal)) * len(pal)];
-        return "rgb(" + str(p[0]) + "," + str(p[1]) + "," + str(p[2]) + ")";
+    if (i == nil or i < 0 or len(fr) == 0) {
+        let bs = [];
+        for (let b in world["bodies"]) { push(bs, b); }
+        return {"frame": world["frame"], "time": world["time"], "bodies": bs, "contacts": []};
     }
-    if (b["fixed"]) { return pn_muted(parent); }
-    return pn_color(parent, b["color"]);
+    return fr[pn_mod(floor(i), len(fr))];
 }
-fun pn_to2b(parent, x, y, width, world, i, o) {
+fun pn_tb_body(g, parent, world, b, s, o) {
+    let col = pn_tb_color(parent, world, b["color"], o);
+    let edge = pn_ink(parent);
+    let sw = 1.2;
+    if (b["hit"] > 0) { edge = pn_accent(parent); sw = 2.4; }
+    let st = {"fill": col, "stroke": edge, "sw": sw};
+    if (pn_opt(o, "glow", false) and b["fixed"] == false) { st["glow"] = col; }
+    if (b["kind"] == "circle") {
+        pn_circle(g, b["x"] * s, b["y"] * s, b["r"] * s, st);
+    } else {
+        st["r"] = 1.5;
+        pn_rect(g, (b["x"] - b["w"] / 2) * s, (b["y"] - b["h"] / 2) * s, b["w"] * s, b["h"] * s, st);
+    }
+    if (pn_opt(o, "labels", false)) {
+        pn_text(g, b["x"] * s, b["y"] * s + 4, str(b["id"]), {"size": 10, "anchor": "middle", "fill": pn_ink(parent), "family": "monospace"});
+    }
+}
+fun pn_to2b(parent, x, y, w, world, i, o) {
     o = pn_o(o);
-    let snap = pn_tb_snap(world, i);
-    let s = width / world["w"];
+    world = pn_tb_world(world);
+    let s = w / world["w"];
     let h = world["h"] * s;
     let g = pn_at(parent, x, y, {});
-    pn_rrect(g, 0, 0, width, h, pn_opt(o, "radius", 6), {"fill": pn_alpha(pn_ink(parent), 0.04), "stroke": pn_gridc(parent), "sw": 1});
+    let snap = pn_tb_snap(world, i);
+    pn_rect(g, 0, 0, w, h, {"fill": pn_opt(o, "stage", pn_opt(parent, "bg", "#101420")), "stroke": pn_gridc(parent), "sw": 1, "r": 8});
     if (pn_opt(o, "grid", true)) {
         let step = pn_opt(o, "gridStep", 20);
         let gx = step;
         while (gx < world["w"]) { pn_line(g, gx * s, 0, gx * s, h, {"stroke": pn_gridc(parent), "sw": 0.6, "op": 0.7}); gx = gx + step; }
         let gy = step;
-        while (gy < world["h"]) { pn_line(g, 0, gy * s, width, gy * s, {"stroke": pn_gridc(parent), "sw": 0.6, "op": 0.7}); gy = gy + step; }
+        while (gy < world["h"]) { pn_line(g, 0, gy * s, w, gy * s, {"stroke": pn_gridc(parent), "sw": 0.6, "op": 0.7}); gy = gy + step; }
     }
     let pass = 0;
     while (pass < 2) {
         for (let b in snap["bodies"]) {
-            if ((pass == 0 and b["fixed"]) or (pass == 1 and b["fixed"] == false)) {
-                let st = {"fill": pn_tb_fill(parent, world, b, o), "stroke": pn_alpha(pn_ink(parent), 0.35), "sw": 1};
-                if (b["hit"] > 0) { st["stroke"] = pn_ink(parent); st["sw"] = 2; }
-                if (b["kind"] == "circle") { pn_circle(g, b["x"] * s, b["y"] * s, b["r"] * s, st); }
-                else { pn_rrect(g, (b["x"] - b["w"] / 2) * s, (b["y"] - b["h"] / 2) * s, b["w"] * s, b["h"] * s, min(3, b["w"] * s / 6), st); }
-            }
+            if ((pass == 0 and b["fixed"]) or (pass == 1 and b["fixed"] == false)) { pn_tb_body(g, parent, world, b, s, o); }
         }
         pass = pass + 1;
     }
     if (pn_opt(o, "vectors", false)) {
         for (let b in snap["bodies"]) {
-            if (b["fixed"] == false and (b["vx"] != 0 or b["vy"] != 0)) {
-                pn_arrow(g, b["x"] * s, b["y"] * s, (b["x"] + b["vx"] * 0.15) * s, (b["y"] + b["vy"] * 0.15) * s, {"stroke": pn_ink(parent), "sw": 1.2, "head": 5});
+            if (b["fixed"] == false) {
+                pn_line(g, b["x"] * s, b["y"] * s, (b["x"] + b["vx"] * 0.15) * s, (b["y"] + b["vy"] * 0.15) * s, {"stroke": pn_ink(parent), "sw": 1.4});
             }
         }
     }
     if (pn_opt(o, "contacts", true)) {
         for (let c in snap["contacts"]) {
-            if (c["fresh"]) { pn_circle(g, c["x"] * s, c["y"] * s, 3, {"fill": "none", "stroke": pn_accent(parent), "sw": 1.5}); }
+            if (c["fresh"]) {
+                let arm = 3 * s;
+                pn_line(g, c["x"] * s - arm, c["y"] * s, c["x"] * s + arm, c["y"] * s, {"stroke": pn_accent(parent), "sw": 2});
+                pn_line(g, c["x"] * s, c["y"] * s - arm, c["x"] * s, c["y"] * s + arm, {"stroke": pn_accent(parent), "sw": 2});
+            }
         }
     }
-    let used = h;
-    if (pn_opt(o, "caption", true)) {
-        let n = len(world["frames"]);
-        let cap = str(world["name"]);
-        if (n > 0 and i != nil and i >= 0) { cap = cap + "  ·  " + str(floor(i) - floor(floor(i) / n) * n + 1) + "/" + str(n) + "  ·  " + pn_nf(snap["time"], 2) + "s"; }
-        else { cap = cap + "  ·  " + str(len(snap["bodies"])) + " bodies"; }
-        pn_text(g, 4, h + 16, cap, {"size": 12, "fill": pn_muted(parent)});
-        used = h + 22;
+    if (pn_opt(o, "hud", true)) {
+        pn_text(g, 8, 16, "f " + str(snap["frame"]) + " · t " + pn_nf(snap["time"], 2) + "s", {"size": 11, "fill": pn_muted(parent), "family": "monospace"});
     }
-    g["_h"] = used;
+    g["_h"] = h;
     return g;
 }
-fun pn_tb_height(world, width, o) {
-    let h = world["h"] * width / world["w"];
-    if (pn_opt(pn_o(o), "caption", true)) { h = h + 22; }
-    return h;
+fun pn_to2b_caption(world, i) {
+    let snap = pn_tb_snap(world, i);
+    let moving = 0;
+    for (let b in snap["bodies"]) { if (b["fixed"] == false) { moving = moving + 1; } }
+    let hits = 0;
+    for (let e in world["events"]) { if (e["type"] == "collide" and e["frame"] <= snap["frame"]) { hits = hits + 1; } }
+    let fr = "";
+    if (len(world["frames"]) > 0) { fr = " · " + str(len(world["frames"])) + " frames"; }
+    return str(len(snap["bodies"])) + " bodies (" + str(moving) + " moving) · " + str(hits) + " hits" + fr;
 }
-fun pn_to2b_scene(world, i, width, o) {
+fun pn_to2b_scene(world, i, o) {
     o = pn_o(o);
-    let pad = pn_opt(o, "pad", 10);
-    let c = pn_canvas(width + pad * 2, pn_tb_height(world, width, o) + pad * 2);
+    world = pn_tb_world(world);
+    let w = pn_opt(o, "width", 480);
+    let m = pn_opt(o, "margin", 12);
+    let c = pn_canvas(w + m * 2, 10);
     pn_theme(c, pn_opt(o, "theme", "dark"));
-    pn_to2b(c, pad, pad, width, world, i, o);
+    let ttl = pn_opt(o, "title", "");
+    if (ttl == "" and pn_has(world, "name")) { ttl = world["name"]; }
+    pn_title(c, "to2b " + ttl);
+    let y = m;
+    if (ttl != "") { pn_text(c, m, y + 16, ttl, {"size": 15, "weight": 700}); y = y + 26; }
+    let g = pn_to2b(c, m, y, w, world, i, o);
+    y = y + g["_h"];
+    if (pn_opt(o, "caption", true)) { pn_text(c, m, y + 18, pn_to2b_caption(world, i), {"size": 11, "fill": pn_muted(c)}); y = y + 26; }
+    pn_size(c, w + m * 2, y + m);
     return c;
 }
-fun pn_to2b_film(world, width, o) {
+// فيلم piano من الإطارات المسجَّلة (كل every-ثاني إطار) — اللوحة الأولى + anim.frames كـ pn_film تماماً
+fun pn_to2b_film(world, o) {
     o = pn_o(o);
+    world = pn_tb_world(world);
     let n = len(world["frames"]);
-    if (n < 2) { return pn_to2b_scene(world, nil, width, o); }
+    if (n == 0) { return pn_to2b_scene(world, -1, o); }
     let every = pn_opt(o, "every", 1);
     if (every < 1) { every = 1; }
-    let fps = pn_opt(o, "fps", world["fps"]) / every;
-    let pad = pn_opt(o, "pad", 10);
+    let fps = pn_opt(o, "fps", 30);
     let first = nil;
     let frames = [];
     let i = 0;
+    let k = 0;
     while (i < n) {
-        let c = pn_canvas(width + pad * 2, pn_tb_height(world, width, o) + pad * 2);
-        pn_theme(c, pn_opt(o, "theme", "dark"));
-        c["_ctx"]["seq"] = i * 1000;
-        pn_to2b(c, pad, pad, width, world, i, o);
-        push(frames, {"defs": c["defs"], "nodes": c["nodes"]});
+        let c = pn_to2b_scene(world, i, o);
+        c["_ctx"]["seq"] = k * 1000;
         if (first == nil) { first = c; }
+        push(frames, {"defs": c["defs"], "nodes": c["nodes"]});
         i = i + every;
+        k = k + 1;
     }
     first["anim"] = {"fps": fps, "loop": pn_opt(o, "loop", true), "frames": frames};
     return first;
 }
-fun pn_to2b_uri(world, i, width, theme, o) {
-    o = pn_clone(pn_o(o));
-    o["theme"] = theme;
-    if (i == nil) { return pn_uri(pn_to2b_film(world, width, o)); }
-    return pn_data_uri(pn_to2b_scene(world, i, width, o));
+fun pn_to2b_uri(world, i, w, theme, o) {
+    let o2 = pn_clone(pn_o(o));
+    o2["width"] = w;
+    o2["theme"] = theme;
+    return pn_data_uri(pn_to2b_scene(world, i, o2));
+}
+fun pn_to2b_film_uri(world, o) {
+    return "data:image/svg+xml;base64," + sec.base64Encode(pn_anim_svg(pn_to2b_film(world, o)));
 }
 fun pn_to2b_save(world, path, o) {
     o = pn_o(o);
-    let width = pn_opt(o, "width", 480);
-    if (pn_has(o, "frame")) { return pn_save(pn_to2b_scene(world, o["frame"], width, o), path); }
-    return pn_save(pn_to2b_film(world, width, o), path);
+    world = pn_tb_world(world);
+    if (pn_opt(o, "film", true) and len(world["frames"]) > 1) { return pn_save(pn_to2b_film(world, o), path); }
+    return pn_save(pn_to2b_scene(world, pn_opt(o, "frame", -1), o), path);
 }
+// وصف نصّي للطرفية
 fun pn_to2b_text(world, o) {
+    world = pn_tb_world(world);
     let lines = [];
-    push(lines, "to2b " + str(world["name"]) + "  " + str(world["w"]) + "x" + str(world["h"]) + "  bodies " + str(len(world["bodies"])) +
-                "  frames " + str(len(world["frames"])));
+    let nm = "world";
+    if (pn_has(world, "name")) { nm = world["name"]; }
+    push(lines, "┌ to2b " + nm + "  " + str(world["w"]) + "×" + str(world["h"]) + "  g=(" + str(world["gravityX"]) + ", " + str(world["gravityY"]) + ")");
     for (let b in world["bodies"]) {
-        let sz = "r=" + pn_nf(b["r"], 1);
-        if (b["kind"] != "circle") { sz = pn_nf(b["w"], 1) + "x" + pn_nf(b["h"], 1); }
+        let shape = "box " + pn_nf(b["w"], 1) + "×" + pn_nf(b["h"], 1);
+        if (b["kind"] == "circle") { shape = "circle r=" + pn_nf(b["r"], 1); }
         let fx = "";
         if (b["fixed"]) { fx = "  fixed"; }
-        push(lines, "  " + str(b["id"]) + "  " + b["kind"] + " " + sz + "  @(" + pn_nf(b["x"], 1) + ", " + pn_nf(b["y"], 1) + ")" + fx);
+        push(lines, "├ " + str(b["id"]) + "  " + shape + "  @(" + pn_nf(b["x"], 1) + ", " + pn_nf(b["y"], 1) + ")  v=(" +
+                    pn_nf(b["vx"], 1) + ", " + pn_nf(b["vy"], 1) + ")" + fx);
     }
-    return join(lines, "\n");
-}
-fun pn_to2b_print(world, o) {
-    print(pn_to2b_text(world, o));
-    return len(world["bodies"]);
+    push(lines, "└ " + pn_to2b_caption(world, -1));
+    let out = join(lines, "\n");
+    if (pn_opt(o, "print", false)) { print out; }
+    return out;
 }
