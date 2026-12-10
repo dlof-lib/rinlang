@@ -13,3 +13,5 @@ data/themes.json   native/{piano.hpp,piano_cli.cpp,piano.js}
 لغة الكتل: `piano.Poster { $Hero.Circle => "240 135 60" { fill: "#1db143"; }; };` — انظر docs/PIANO.md.
 
 حركة بكود المستخدم: `pn_film(w, h, fps, secs, theme, draw)` — انظر docs/PIANO.md.
+
+رسم عوالم to2b (الجزء 15، `core/to2b.zpp`): `pn_to2b_scene` · `pn_to2b_film` · `pn_to2b_uri` · `pn_to2b_save` — انظر docs/to2b.md.
