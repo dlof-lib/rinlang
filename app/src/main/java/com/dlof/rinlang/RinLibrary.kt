@@ -233,8 +233,8 @@ object BuiltinLibraries {
         ),
         BuiltinLibraryInfo(
             "lib/to2b.og.rin", "to2b",
-            "أداة تصادم الأجسام والتباعد: دوائر ومستطيلات ومضلعات، تعمل أيضاً على أي كائنات عادية بلا عالم (tb_pointIn/tb_pushOut/tb_raycast) وتحرّك أي رسم حر (tb_animate)، كشف تداخل ومسافة دقيقة، ارتداد واحتكاك، إبقاء مسافة دنيا وتنافر وانفجار طارد، أحداث تصادم/تباعد، وتسجيل الحركة إطاراً بإطار مع تصدير لقطات PNG وشريط لقطات وGIF متحرك، ومشاهد وصفية (tb_scene) وحفظ/استعادة JSON، وSVG متحرك ومشغّل HTML تفاعلي، وشاشة «to2b Live» خاصة في RinStudio، ومكوّن <To2bView> في indsin، ورسم بثيمات piano (pn_to2b_*)",
-            "tb_world • tb_scene • tb_circle • tb_box • tb_collide • tb_gap • tb_keepApart • tb_repel • tb_burst • tb_run • tb_simulate • tb_describe • tb_toJson • tb_svg • tb_html • tb_view • tb_indsin • tb_exportGif",
+            "أداة تصادم الأجسام والتباعد: دوائر ومستطيلات، كشف تداخل ومسافة دقيقة، ارتداد واحتكاك، إبقاء مسافة دنيا وتنافر وانفجار طارد، أحداث تصادم/تباعد، وتسجيل الحركة إطاراً بإطار مع تصدير لقطات PNG وشريط لقطات وGIF متحرك؛ مواصفة JSON عامة وحفظ/تحميل، استعلام نقطة وشعاع وإرجاع الزمن، رسم SVG ثابت ومتحرك، شاشة Run Live Preview خاصة، مكوّنات indsin جاهزة (<To2bView>/<To2bPlayer>) وتكامل مع piano (pn_to2b_scene/pn_to2b_film)",
+            "tb_world • tb_fromSpec • tb_add • tb_collide • tb_keepApart • tb_burst • tb_run • tb_raycast • tb_rewind • tb_svg • tb_animSvg • tb_live • tb_exportGif",
             iconRes = R.drawable.ic_lib_to2b
         ),
         BuiltinLibraryInfo(
