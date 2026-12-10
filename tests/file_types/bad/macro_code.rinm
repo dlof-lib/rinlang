@@ -1,0 +1,3 @@
+RIN___define A 1
+print "code in a macro file";
+RIN___make Counter(a, 0) as Hits
