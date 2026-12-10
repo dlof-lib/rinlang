@@ -1,0 +1,392 @@
+// ============================================================================
+//  lib/to2b_ai.og.rin  —  امتداد to2b: سلوكيات التوجيه (Steering) والذكاء للأجسام
+// ============================================================================
+//  استيراد:
+//    @import "lib/to2b.og.rin";
+//    @import "lib/to2b_ai.og.rin";
+//
+//  وكيل (agent) = جسم متحرّك له maxSpeed (أقصى سرعة) وmaxForce (أقصى تسارع توجيه) وقائمة سلوكيات
+//  موزونة تُجمع كل إطار ثم تُقصّ على maxForce وتُضاف إلى سرعته:
+//    seek · flee · arrive · follow (مطاردة بالتنبؤ) · evade · wander · patrol · flock · avoid · custom
+//  الأهداف: نقطة (x, y) أو معرّف جسم (يُتتبَّع حياً). ‏tb_rand يجعل wander حتمياً (نفس seed ⇒ نفس المسار).
+//  أحداث: "ai_arrive" (وصول للهدف) و"ai_waypoint" (بلوغ نقطة دورية).
+//  الكل بـ ta_ (والداخلية ta__). الربط: ta_attach(world) ثم tb_run — أو ta_step(world, dt).
+// ============================================================================
+
+let TA_VERSION = "1.0.0";
+
+fun ta_version() { return TA_VERSION; }
+
+fun ta__opt(opts, key, dflt) {
+    if (opts == nil) { return dflt; }
+    if (has(opts, key)) { return opts[key]; }
+    return dflt;
+}
+
+fun ta__ensure(world) {
+    if (has(world, "agents") == false) { world["agents"] = {}; }
+}
+
+fun ta_count(world) {
+    ta__ensure(world);
+    return len(keys(world["agents"]));
+}
+
+fun ta_agent(world, id, opts) {
+    ta__ensure(world);
+    let a = {
+        id: id,
+        maxSpeed: ta__opt(opts, "maxSpeed", 40),
+        maxForce: ta__opt(opts, "maxForce", 120),
+        group: ta__opt(opts, "group", "all"),
+        heading: ta__opt(opts, "heading", 0),
+        behaviors: [],
+        wp: 0, wpDir: 1, wait: 0,
+        arrived: {}
+    };
+    world["agents"][str(id)] = a;
+    return a;
+}
+
+fun ta_get(world, id) {
+    ta__ensure(world);
+    if (has(world["agents"], str(id))) { return world["agents"][str(id)]; }
+    return nil;
+}
+
+fun ta_remove(world, id) {
+    ta__ensure(world);
+    if (has(world["agents"], str(id))) { remove(world["agents"], str(id)); return true; }
+    return false;
+}
+
+fun ta_clear(world, id) {
+    let a = ta_get(world, id);
+    if (a == nil) { return false; }
+    a["behaviors"] = [];
+    a["arrived"] = {};
+    return true;
+}
+
+// يضيف سلوكاً خاماً: { type, weight, ... }
+fun ta_add(world, id, bh) {
+    let a = ta_get(world, id);
+    if (a == nil) { return nil; }
+    if (has(bh, "weight") == false) { bh["weight"] = 1; }
+    push(a["behaviors"], bh);
+    return bh;
+}
+
+// هدف نقطة (x, y)
+fun ta_seek(world, id, x, y, opts) {
+    return ta_add(world, id, { type: "seek", x: x, y: y, weight: ta__opt(opts, "weight", 1) });
+}
+
+fun ta_flee(world, id, x, y, opts) {
+    return ta_add(world, id, { type: "flee", x: x, y: y, range: ta__opt(opts, "range", 0), weight: ta__opt(opts, "weight", 1) });
+}
+
+// وصول بتباطؤ: يبدأ التباطؤ داخل slow ويتوقف داخل reach ويطلق "ai_arrive" مرة
+fun ta_arrive(world, id, x, y, opts) {
+    return ta_add(world, id, { type: "arrive", x: x, y: y, slow: ta__opt(opts, "slow", 30), reach: ta__opt(opts, "reach", 2), weight: ta__opt(opts, "weight", 1) });
+}
+
+// مطاردة جسم آخر بالتنبؤ بموضعه
+fun ta_follow(world, id, targetId, opts) {
+    return ta_add(world, id, { type: "follow", target: targetId, predict: ta__opt(opts, "predict", true),
+        stopAt: ta__opt(opts, "stopAt", 0), weight: ta__opt(opts, "weight", 1) });
+}
+
+// هروب من جسم (يتنبّأ بحركته). range: مدى الإحساس (0 = بلا حدّ)
+fun ta_evade(world, id, targetId, opts) {
+    return ta_add(world, id, { type: "evade", target: targetId, range: ta__opt(opts, "range", 60), weight: ta__opt(opts, "weight", 1) });
+}
+
+// تجوال عشوائي حتمي. jitter: تغيّر الاتجاه بالراديان/ث، speed: نسبة من maxSpeed
+fun ta_wander(world, id, opts) {
+    return ta_add(world, id, { type: "wander", jitter: ta__opt(opts, "jitter", 4), speed: ta__opt(opts, "speed", 0.6), weight: ta__opt(opts, "weight", 1) });
+}
+
+// دورية على نقاط [[x,y],…]. loop: true دائرية | false ذهاب وإياب. wait: إطارات انتظار عند كل نقطة
+fun ta_patrol(world, id, points, opts) {
+    return ta_add(world, id, { type: "patrol", points: points, loop: ta__opt(opts, "loop", true),
+        reach: ta__opt(opts, "reach", 2), wait: ta__opt(opts, "wait", 0), slow: ta__opt(opts, "slow", 12), weight: ta__opt(opts, "weight", 1) });
+}
+
+// سرب (Boids): فصل + محاذاة + تماسك مع وكلاء المجموعة نفسها
+fun ta_flock(world, id, opts) {
+    return ta_add(world, id, { type: "flock", range: ta__opt(opts, "range", 40), sepRange: ta__opt(opts, "sepRange", 12),
+        sepW: ta__opt(opts, "sepW", 1.6), aliW: ta__opt(opts, "aliW", 1), cohW: ta__opt(opts, "cohW", 0.8), weight: ta__opt(opts, "weight", 1) });
+}
+
+// تجنّب العوائق: شعاع أمامي بطول look فوق باقي الأجسام
+fun ta_avoid(world, id, opts) {
+    return ta_add(world, id, { type: "avoid", look: ta__opt(opts, "look", 22), weight: ta__opt(opts, "weight", 2) });
+}
+
+// سلوك مخصّص: fn(world, agentBody, agent) يُرجع [ax, ay] تسارعاً مرغوباً (يُوزَن ويُقصّ)
+fun ta_custom(world, id, fn, opts) {
+    return ta_add(world, id, { type: "custom", fn: fn, weight: ta__opt(opts, "weight", 1) });
+}
+
+fun ta__len(x, y) { return sqrt(x * x + y * y); }
+
+// موضع وسرعة هدف سلوك: [x, y, vx, vy] أو nil إن اختفى الهدف
+fun ta__target(world, bh) {
+    if (has(bh, "target")) {
+        let t = tb_get(world, bh["target"]);
+        if (t == nil) { return nil; }
+        return [t["x"], t["y"], t["vx"], t["vy"]];
+    }
+    return [bh["x"], bh["y"], 0, 0];
+}
+
+// توجيه نحو سرعة مرغوبة: desired - v
+fun ta__steerTo(b, a, dx, dy, speed) {
+    let d = ta__len(dx, dy);
+    if (d < 0.000001) { return [0 - b["vx"], 0 - b["vy"]]; }
+    return [dx / d * speed - b["vx"], dy / d * speed - b["vy"]];
+}
+
+fun ta__arriveVec(world, b, a, bh, tx, ty, slow, reach, key) {
+    let dx = tx - b["x"];
+    let dy = ty - b["y"];
+    let d = ta__len(dx, dy);
+    if (d <= reach) {
+        if (has(a["arrived"], key) == false) {
+            a["arrived"][key] = true;
+            tb__fire(world, { type: "ai_arrive", frame: world["frame"], id: a["id"], x: tx, y: ty });
+        }
+        return [0 - b["vx"], 0 - b["vy"]];
+    }
+    if (d > reach * 1.5 and has(a["arrived"], key)) { remove(a["arrived"], key); }
+    let sp = a["maxSpeed"];
+    if (d < slow) { sp = a["maxSpeed"] * d / slow; }
+    return ta__steerTo(b, a, dx, dy, sp);
+}
+
+fun ta__behave(world, a, b, bh, idx) {
+    let t = bh["type"];
+    if (t == "seek") {
+        return ta__steerTo(b, a, bh["x"] - b["x"], bh["y"] - b["y"], a["maxSpeed"]);
+    }
+    if (t == "flee") {
+        let dx = b["x"] - bh["x"];
+        let dy = b["y"] - bh["y"];
+        if (bh["range"] > 0 and ta__len(dx, dy) > bh["range"]) { return [0, 0]; }
+        return ta__steerTo(b, a, dx, dy, a["maxSpeed"]);
+    }
+    if (t == "arrive") {
+        return ta__arriveVec(world, b, a, bh, bh["x"], bh["y"], bh["slow"], bh["reach"], "arrive" + str(idx));
+    }
+    if (t == "follow" or t == "evade") {
+        let tg = ta__target(world, bh);
+        if (tg == nil) { return [0, 0]; }
+        let dx = tg[0] - b["x"];
+        let dy = tg[1] - b["y"];
+        let d = ta__len(dx, dy);
+        let px = tg[0];
+        let py = tg[1];
+        let pred = true;
+        if (t == "follow") { pred = bh["predict"]; }
+        if (pred) {
+            let look = min(d / max(a["maxSpeed"], 0.0001), 1.5);
+            px = tg[0] + tg[2] * look;
+            py = tg[1] + tg[3] * look;
+        }
+        if (t == "follow") {
+            if (bh["stopAt"] > 0 and d <= bh["stopAt"]) { return [0 - b["vx"], 0 - b["vy"]]; }
+            return ta__steerTo(b, a, px - b["x"], py - b["y"], a["maxSpeed"]);
+        }
+        if (bh["range"] > 0 and d > bh["range"]) { return [0, 0]; }
+        return ta__steerTo(b, a, b["x"] - px, b["y"] - py, a["maxSpeed"]);
+    }
+    if (t == "wander") {
+        let sp = ta__len(b["vx"], b["vy"]);
+        if (sp > a["maxSpeed"] * 0.15) { a["heading"] = atan2(b["vy"], b["vx"]); }
+        a["heading"] = a["heading"] + (tb_rand(world) - 0.5) * 2 * bh["jitter"] * (1 / world["fps"]);
+        let want = a["maxSpeed"] * bh["speed"];
+        return [cos(a["heading"]) * want - b["vx"], sin(a["heading"]) * want - b["vy"]];
+    }
+    if (t == "patrol") {
+        let pts = bh["points"];
+        if (len(pts) == 0) { return [0, 0]; }
+        if (a["wp"] >= len(pts)) { a["wp"] = 0; }
+        if (a["wait"] > 0) {
+            a["wait"] = a["wait"] - 1;
+            return [0 - b["vx"], 0 - b["vy"]];
+        }
+        let p = pts[a["wp"]];
+        let d = ta__len(p[0] - b["x"], p[1] - b["y"]);
+        if (d <= bh["reach"]) {
+            tb__fire(world, { type: "ai_waypoint", frame: world["frame"], id: a["id"], index: a["wp"] });
+            let nxt = a["wp"] + a["wpDir"];
+            if (bh["loop"]) {
+                if (nxt >= len(pts)) { nxt = 0; }
+            } else {
+                if (nxt >= len(pts)) { a["wpDir"] = 0 - 1; nxt = len(pts) - 2; }
+                if (nxt < 0) { a["wpDir"] = 1; nxt = 1; }
+                if (nxt < 0) { nxt = 0; }
+            }
+            a["wp"] = nxt;
+            a["wait"] = bh["wait"];
+            return [0 - b["vx"], 0 - b["vy"]];
+        }
+        let sl = bh["slow"];
+        if (len(pts) > 1 and bh["wait"] == 0) { sl = 0; }
+        let sp = a["maxSpeed"];
+        if (sl > 0 and d < sl) { sp = a["maxSpeed"] * max(0.2, d / sl); }
+        return ta__steerTo(b, a, p[0] - b["x"], p[1] - b["y"], sp);
+    }
+    if (t == "flock") {
+        let sx = 0; let sy = 0;
+        let vx = 0; let vy = 0;
+        let cx = 0; let cy = 0;
+        let n = 0;
+        for (let k in keys(world["agents"])) {
+            let o = world["agents"][k];
+            if (str(o["id"]) != str(a["id"]) and o["group"] == a["group"]) {
+                let ob = tb_get(world, o["id"]);
+                if (ob != nil) {
+                    let dx = b["x"] - ob["x"];
+                    let dy = b["y"] - ob["y"];
+                    let d = ta__len(dx, dy);
+                    if (d < bh["range"]) {
+                        n = n + 1;
+                        vx = vx + ob["vx"]; vy = vy + ob["vy"];
+                        cx = cx + ob["x"]; cy = cy + ob["y"];
+                        if (d < bh["sepRange"] and d > 0.0001) {
+                            let k2 = (bh["sepRange"] - d) / bh["sepRange"];
+                            sx = sx + dx / d * k2;
+                            sy = sy + dy / d * k2;
+                        }
+                    }
+                }
+            }
+        }
+        if (n == 0) { return [0, 0]; }
+        let ms = a["maxSpeed"];
+        let ax = sx * ms * bh["sepW"] + (vx / n - b["vx"]) * bh["aliW"];
+        let ay = sy * ms * bh["sepW"] + (vy / n - b["vy"]) * bh["aliW"];
+        let co = ta__steerTo(b, a, cx / n - b["x"], cy / n - b["y"], ms * 0.5);
+        return [ax + co[0] * bh["cohW"], ay + co[1] * bh["cohW"]];
+    }
+    if (t == "avoid") {
+        let sp = ta__len(b["vx"], b["vy"]);
+        if (sp < 0.5) { return [0, 0]; }
+        let objs = [];
+        for (let o in world["bodies"]) { if (str(o["id"]) != str(a["id"])) { push(objs, o); } }
+        // نصف قطر الجسم يوسّع مدى الإحساس
+        let reach = bh["look"] + tb__hx(b);
+        let hit = tb_raycast(objs, b["x"], b["y"], b["vx"], b["vy"], reach);
+        if (hit == nil) { return [0, 0]; }
+        let k = 1 - hit["t"] / reach;
+        let tx = 0 - hit["ny"];
+        let ty = hit["nx"];
+        // انعطف بمحاذاة سطح العائق (الجهة الأقرب لاتجاهك الحالي) + ادفع بعيداً عن العائق
+        if (tx * b["vx"] + ty * b["vy"] < 0) { tx = 0 - tx; ty = 0 - ty; }
+        return [(hit["nx"] * 0.7 + tx * 0.5) * a["maxSpeed"] * k, (hit["ny"] * 0.7 + ty * 0.5) * a["maxSpeed"] * k];
+    }
+    if (t == "custom") {
+        let fn = bh["fn"];
+        let r = fn(world, b, a);
+        if (r == nil) { return [0, 0]; }
+        return r;
+    }
+    return [0, 0];
+}
+
+// يحسب ويطبّق التوجيه لكل الوكلاء (قبل tb_step)
+fun ta_apply(world, dt) {
+    ta__ensure(world);
+    for (let k in keys(world["agents"])) {
+        let a = world["agents"][k];
+        let b = tb_get(world, a["id"]);
+        if (b == nil or b["fixed"]) { } else {
+            let sx = 0;
+            let sy = 0;
+            let i = 0;
+            while (i < len(a["behaviors"])) {
+                let bh = a["behaviors"][i];
+                let v = ta__behave(world, a, b, bh, i);
+                sx = sx + v[0] * bh["weight"];
+                sy = sy + v[1] * bh["weight"];
+                i = i + 1;
+            }
+            // المدخل سرعة مرغوبة الفرق ⇒ نحوّله إلى تسارع بقسمته على ثابت زمني قصير
+            let tau = 0.25;
+            let ax = sx / tau;
+            let ay = sy / tau;
+            let m = ta__len(ax, ay);
+            if (m > a["maxForce"]) { ax = ax / m * a["maxForce"]; ay = ay / m * a["maxForce"]; }
+            b["vx"] = b["vx"] + ax * dt;
+            b["vy"] = b["vy"] + ay * dt;
+            let sp = ta__len(b["vx"], b["vy"]);
+            if (sp > a["maxSpeed"]) { b["vx"] = b["vx"] / sp * a["maxSpeed"]; b["vy"] = b["vy"] / sp * a["maxSpeed"]; }
+        }
+    }
+    return world;
+}
+
+fun ta_step(world, dt) {
+    ta_apply(world, dt);
+    return tb_step(world, dt);
+}
+
+fun ta_attach(world, opts) {
+    ta__ensure(world);
+    if (has(world, "taAttached") and world["taAttached"]) { return world; }
+    world["taAttached"] = true;
+    let dt = ta__opt(opts, "dt", 1 / world["fps"]);
+    let prev = world["onTick"];
+    world["onTick"] = fun(w, frame) {
+        if (prev != nil) { prev(w, frame); }
+        ta_apply(w, dt);
+    };
+    return world;
+}
+
+// هل يرى الوكيل a الجسم b؟ مدى range وزاوية رؤية fov (بالدرجات، 360 = كل الجهات) وبلا عائق بينهما.
+// اتجاه النظر = اتجاه سرعة a (أو heading عند السكون)
+fun ta_canSee(world, a, b, range, fov) {
+    let ba = tb_get(world, a);
+    let bb = tb_get(world, b);
+    if (ba == nil or bb == nil) { return false; }
+    let dx = bb["x"] - ba["x"];
+    let dy = bb["y"] - ba["y"];
+    let d = ta__len(dx, dy);
+    if (d > range) { return false; }
+    if (d < 0.000001) { return true; }
+    if (fov < 360) {
+        let hx = ba["vx"];
+        let hy = ba["vy"];
+        let ag = ta_get(world, a);
+        if (ta__len(hx, hy) < 0.01) {
+            let h = 0;
+            if (ag != nil) { h = ag["heading"]; }
+            hx = cos(h); hy = sin(h);
+        }
+        let hl = ta__len(hx, hy);
+        let c = (hx * dx + hy * dy) / (hl * d);
+        if (c > 1) { c = 1; }
+        if (c < 0 - 1) { c = 0 - 1; }
+        let half = fov * 3.14159265 / 360;
+        if (c < cos(half)) { return false; }
+    }
+    let objs = [];
+    for (let o in world["bodies"]) {
+        if (str(o["id"]) != str(a) and str(o["id"]) != str(b)) { push(objs, o); }
+    }
+    let hit = tb_raycast(objs, ba["x"], ba["y"], dx, dy, d);
+    return hit == nil;
+}
+
+// الوكلاء الذين يراهم الوكيل a (معرّفات)
+fun ta_visible(world, a, range, fov) {
+    ta__ensure(world);
+    let out = [];
+    for (let k in keys(world["agents"])) {
+        if (k != str(a) and ta_canSee(world, a, k, range, fov)) { push(out, k); }
+    }
+    return out;
+}
