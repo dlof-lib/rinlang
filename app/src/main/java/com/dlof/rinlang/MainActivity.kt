@@ -1058,6 +1058,8 @@ class MainActivity : RinBaseActivity() {
      * أثناء التعديل — تبقى المعاينة على آخر إطار سليم بدل أن تتحوّل إلى خطأ فارغ.
      */
     private fun scheduleLivePreviewPush() {
+        // شاشة «to2b Live» المفتوحة تُعيد التشغيل حيّاً (لها تأخيرها الخاص وتتجاهل الكود المربوط بـ indsin).
+        if (To2bPreviewActivity.isOpen) To2bPreviewActivity.pushLiveEdit(editCode.text.toString())
         // livePanel يُنشأ في onCreate بعد أول setText؛ وفجوة «اللوحة ظاهرة تنتظر أول قياس» لا جلسة فيها بعد.
         val panelWaiting = ::livePanel.isInitialized && livePanel.hasPendingStart
         if (!IndsinPreviewManager.isRunning && !panelWaiting && !IndsinLiveServer.isRunning) return
@@ -1652,6 +1654,9 @@ class MainActivity : RinBaseActivity() {
         // دون فقدان حالة Warp (كعدّاد ضُغط عليه).
         if (IndsinViewTracer.containsView(source)) {
             showLivePanel(source)
+        } else if (To2bTracer.shouldOpenTo2bPreview(source)) {
+            // to2b وحدها (بلا واجهة indsin) ⇒ شاشتها الخاصة «to2b Live». المربوطة بـ indsin تبقى في معاينة indsin أعلاه.
+            To2bPreviewActivity.open(this, source, currentProjectFile?.name)
         }
     }
 
