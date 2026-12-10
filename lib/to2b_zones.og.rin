@@ -1,0 +1,309 @@
+// ============================================================================
+//  lib/to2b_zones.og.rin  —  امتداد to2b: المناطق الحسّاسة ومجالات القوى
+// ============================================================================
+//  استيراد:
+//    @import "lib/to2b.og.rin";
+//    @import "lib/to2b_zones.og.rin";
+//
+//  منطقة (zone) = دائرة أو مستطيل لا يصطدم به أحد، لكنه:
+//    1) يطلق أحداثاً: "zone_enter" و"zone_exit" و"zone_dwell" (بعد البقاء dwell إطاراً)
+//    2) يطبّق تأثيرات على الأجسام داخله: رياح/مجال (fx, fy)، سحب (drag)، طفو (buoyancy)،
+//       جاذبية نقطية (attract)، دوّامة (swirl)، مقياس جاذبية (gravityScale)، دفعة إطلاق (launch)،
+//       نقل آني (teleport)، إزالة (kill)
+//  الكل مسبوق بـ tz_ (والداخلية tz__). الحالة: world["zones"].
+//  الربط: tz_attach(world) ثم tb_run — أو tz_step(world, dt) بدل tb_step.
+// ============================================================================
+
+let TZ_VERSION = "1.0.0";
+
+fun tz_version() { return TZ_VERSION; }
+
+fun tz__opt(opts, key, dflt) {
+    if (opts == nil) { return dflt; }
+    if (has(opts, key)) { return opts[key]; }
+    return dflt;
+}
+
+fun tz__ensure(world) {
+    if (has(world, "zones") == false) { world["zones"] = []; }
+}
+
+fun tz_count(world) {
+    tz__ensure(world);
+    return len(world["zones"]);
+}
+
+fun tz_get(world, zid) {
+    tz__ensure(world);
+    for (let z in world["zones"]) { if (str(z["id"]) == str(zid)) { return z; } }
+    return nil;
+}
+
+fun tz__add(world, id, shape, opts) {
+    tz__ensure(world);
+    if (tz_get(world, id) != nil) { tz_remove(world, id); }
+    let z = {
+        id: id, shape: shape,
+        fx: tz__opt(opts, "fx", 0), fy: tz__opt(opts, "fy", 0),
+        drag: tz__opt(opts, "drag", 0),
+        buoyancy: tz__opt(opts, "buoyancy", 0),
+        attract: tz__opt(opts, "attract", 0),
+        swirl: tz__opt(opts, "swirl", 0),
+        gravityScale: tz__opt(opts, "gravityScale", 1),
+        launch: tz__opt(opts, "launch", nil),
+        teleport: tz__opt(opts, "teleport", nil),
+        kill: tz__opt(opts, "kill", false),
+        dwell: tz__opt(opts, "dwell", 0),
+        mode: tz__opt(opts, "mode", "center"),
+        only: tz__opt(opts, "only", nil),
+        enabled: true,
+        color: tz__opt(opts, "color", "#4da3ff"),
+        cooldown: tz__opt(opts, "cooldown", 20),
+        inside: {}, frames: {}, cool: {}, dwelled: {},
+        enters: 0, exits: 0,
+        onEnter: tz__opt(opts, "onEnter", nil),
+        onExit: tz__opt(opts, "onExit", nil)
+    };
+    push(world["zones"], z);
+    return z;
+}
+
+// منطقة مستطيلة مركزها (x, y)
+fun tz_rect(world, id, x, y, w, h, opts) {
+    let z = tz__add(world, id, "box", opts);
+    z["x"] = x; z["y"] = y; z["w"] = w; z["h"] = h; z["r"] = 0;
+    return z;
+}
+
+// منطقة دائرية
+fun tz_circle(world, id, x, y, r, opts) {
+    let z = tz__add(world, id, "circle", opts);
+    z["x"] = x; z["y"] = y; z["w"] = r * 2; z["h"] = r * 2; z["r"] = r;
+    return z;
+}
+
+fun tz_remove(world, zid) {
+    tz__ensure(world);
+    let kept = [];
+    for (let z in world["zones"]) { if (str(z["id"]) != str(zid)) { push(kept, z); } }
+    let n = len(world["zones"]) - len(kept);
+    world["zones"] = kept;
+    return n > 0;
+}
+
+fun tz_enable(world, zid, on) {
+    let z = tz_get(world, zid);
+    if (z == nil) { return false; }
+    z["enabled"] = on;
+    return true;
+}
+
+// تحريك منطقة (منصّات مجالات متحركة)
+fun tz_move(world, zid, x, y) {
+    let z = tz_get(world, zid);
+    if (z == nil) { return false; }
+    z["x"] = x;
+    z["y"] = y;
+    return true;
+}
+
+fun tz__shape(z) {
+    return { id: z["id"], kind: z["shape"], x: z["x"], y: z["y"], r: z["r"], w: z["w"], h: z["h"] };
+}
+
+// هل الجسم داخل المنطقة؟ mode: "center" مركزه داخلها | "overlap" أي تداخل
+fun tz__hit(z, b) {
+    if (z["mode"] == "overlap") { return tb_overlaps(tz__shape(z), b); }
+    return tb_pointIn(tz__shape(z), b["x"], b["y"]);
+}
+
+fun tz__passes(z, b) {
+    if (b["fixed"]) { return false; }
+    if (z["only"] == nil) { return true; }
+    for (let k in z["only"]) { if (str(k) == str(b["id"])) { return true; } }
+    return false;
+}
+
+// معرّفات الأجسام داخل منطقة الآن
+fun tz_bodiesIn(world, zid) {
+    let z = tz_get(world, zid);
+    let out = [];
+    if (z == nil) { return out; }
+    for (let b in world["bodies"]) {
+        if (tz__passes(z, b) and tz__hit(z, b)) { push(out, b["id"]); }
+    }
+    return out;
+}
+
+// المناطق التي يقع فيها جسم الآن
+fun tz_zonesOf(world, id) {
+    tz__ensure(world);
+    let b = tb_get(world, id);
+    let out = [];
+    if (b == nil) { return out; }
+    for (let z in world["zones"]) {
+        if (z["enabled"] and tz__hit(z, b)) { push(out, z["id"]); }
+    }
+    return out;
+}
+
+fun tz_isInside(world, zid, id) {
+    let z = tz_get(world, zid);
+    if (z == nil) { return false; }
+    return has(z["inside"], str(id));
+}
+
+// عدد الإطارات التي قضاها جسم في منطقة (الحالية)
+fun tz_dwellFrames(world, zid, id) {
+    let z = tz_get(world, zid);
+    if (z == nil) { return 0; }
+    if (has(z["frames"], str(id))) { return z["frames"][str(id)]; }
+    return 0;
+}
+
+fun tz__applyEffects(world, z, b, dt) {
+    let ax = z["fx"];
+    let ay = z["fy"];
+    if (z["buoyancy"] != 0) {
+        // رفع عكس الجاذبية بنسبة buoyancy (1 = يلغي الجاذبية تماماً)
+        ax = ax - world["gravityX"] * z["buoyancy"];
+        ay = ay - world["gravityY"] * z["buoyancy"];
+    }
+    if (z["gravityScale"] != 1) {
+        ax = ax + world["gravityX"] * (z["gravityScale"] - 1);
+        ay = ay + world["gravityY"] * (z["gravityScale"] - 1);
+    }
+    if (z["attract"] != 0 or z["swirl"] != 0) {
+        let dx = z["x"] - b["x"];
+        let dy = z["y"] - b["y"];
+        let d = sqrt(dx * dx + dy * dy);
+        if (d > 0.0001) {
+            let nx = dx / d;
+            let ny = dy / d;
+            let reach = z["r"];
+            if (reach <= 0) { reach = max(z["w"], z["h"]) / 2; }
+            let fall = 1 - min(1, d / max(reach, 0.0001));
+            ax = ax + nx * z["attract"] * fall;
+            ay = ay + ny * z["attract"] * fall;
+            ax = ax - ny * z["swirl"] * fall;
+            ay = ay + nx * z["swirl"] * fall;
+        }
+    }
+    // السحب أولاً ثم التسارعات: كي يلغي الطفو الجاذبية تماماً (يُضاف جزء الجاذبية في tb_step بعد ذلك)
+    if (z["drag"] > 0) {
+        let f = max(0, 1 - z["drag"] * dt);
+        b["vx"] = b["vx"] * f;
+        b["vy"] = b["vy"] * f;
+    }
+    b["vx"] = b["vx"] + ax * dt;
+    b["vy"] = b["vy"] + ay * dt;
+}
+
+// يُحدِّث كل المناطق: دخول/خروج/مكوث + تأثيرات. يُستدعى قبل tb_step
+fun tz_apply(world, dt) {
+    tz__ensure(world);
+    let doomed = [];
+    for (let z in world["zones"]) {
+        if (z["enabled"]) {
+            let now = {};
+            for (let b in world["bodies"]) {
+                if (tz__passes(z, b) and tz__hit(z, b)) {
+                    let k = str(b["id"]);
+                    now[k] = true;
+                    if (has(z["inside"], k) == false) {
+                        z["enters"] = z["enters"] + 1;
+                        z["frames"][k] = 0;
+                        tb__fire(world, { type: "zone_enter", frame: world["frame"], zone: z["id"], id: b["id"], x: b["x"], y: b["y"] });
+                        if (z["onEnter"] != nil) { let f1 = z["onEnter"]; f1(world, z, b); }
+                        if (z["launch"] != nil) {
+                            b["vx"] = z["launch"][0];
+                            b["vy"] = z["launch"][1];
+                        }
+                        if (z["kill"]) { push(doomed, b["id"]); }
+                        if (z["teleport"] != nil) {
+                            let cd = 0;
+                            if (has(z["cool"], k)) { cd = z["cool"][k]; }
+                            if (cd <= world["frame"]) {
+                                b["x"] = z["teleport"][0];
+                                b["y"] = z["teleport"][1];
+                                z["cool"][k] = world["frame"] + z["cooldown"];
+                                tb__fire(world, { type: "zone_teleport", frame: world["frame"], zone: z["id"], id: b["id"], x: b["x"], y: b["y"] });
+                            }
+                        }
+                    }
+                    z["frames"][k] = z["frames"][k] + 1;
+                    if (z["dwell"] > 0 and z["frames"][k] >= z["dwell"] and has(z["dwelled"], k) == false) {
+                        z["dwelled"][k] = true;
+                        tb__fire(world, { type: "zone_dwell", frame: world["frame"], zone: z["id"], id: b["id"], frames: z["frames"][k] });
+                    }
+                    tz__applyEffects(world, z, b, dt);
+                }
+            }
+            for (let k in keys(z["inside"])) {
+                if (has(now, k) == false) {
+                    z["exits"] = z["exits"] + 1;
+                    remove(z["frames"], k);
+                    if (has(z["dwelled"], k)) { remove(z["dwelled"], k); }
+                    tb__fire(world, { type: "zone_exit", frame: world["frame"], zone: z["id"], id: k });
+                    if (z["onExit"] != nil) { let f2 = z["onExit"]; f2(world, z, k); }
+                }
+            }
+            z["inside"] = now;
+        }
+    }
+    for (let id in doomed) { if (tb_has(world, id)) { tb_remove(world, id); } }
+    return world;
+}
+
+fun tz_step(world, dt) {
+    tz_apply(world, dt);
+    return tb_step(world, dt);
+}
+
+fun tz_attach(world, opts) {
+    tz__ensure(world);
+    if (has(world, "tzAttached") and world["tzAttached"]) { return world; }
+    world["tzAttached"] = true;
+    let dt = tz__opt(opts, "dt", 1 / world["fps"]);
+    let prev = world["onTick"];
+    world["onTick"] = fun(w, frame) {
+        if (prev != nil) { prev(w, frame); }
+        tz_apply(w, dt);
+    };
+    return world;
+}
+
+// إحصاءات: لكل منطقة عدد من بداخلها الآن وإجمالي الدخول/الخروج
+fun tz_stats(world) {
+    tz__ensure(world);
+    let out = [];
+    for (let z in world["zones"]) {
+        push(out, { id: z["id"], inside: len(keys(z["inside"])), enters: z["enters"], exits: z["exits"] });
+    }
+    return out;
+}
+
+// طبقة SVG: مناطق شفافة (تخبو إن عُطّلت)
+fun tz_svgLayer(world) {
+    tz__ensure(world);
+    let out = "<g class=\"tz\">";
+    for (let z in world["zones"]) {
+        let op = "0.18";
+        if (z["enabled"] == false) { op = "0.05"; }
+        let st = " fill=\"" + z["color"] + "\" fill-opacity=\"" + op + "\" stroke=\"" + z["color"] + "\" stroke-width=\"0.5\" stroke-dasharray=\"2 1.5\"";
+        if (z["shape"] == "circle") {
+            out = out + "<circle cx=\"" + str(round(z["x"] * 100) / 100) + "\" cy=\"" + str(round(z["y"] * 100) / 100) + "\" r=\"" + str(z["r"]) + "\"" + st + "/>";
+        } else {
+            out = out + "<rect x=\"" + str(round((z["x"] - z["w"] / 2) * 100) / 100) + "\" y=\"" + str(round((z["y"] - z["h"] / 2) * 100) / 100) +
+                  "\" width=\"" + str(z["w"]) + "\" height=\"" + str(z["h"]) + "\"" + st + "/>";
+        }
+    }
+    return out + "</g>";
+}
+
+// رسم الحالة الحالية مع المناطق تحت الأجسام
+fun tz_svg(world, opts) {
+    let s = tb_svgFrame(world, -1, opts);
+    let n = len(s);
+    return substr(s, 0, n - 6) + tz_svgLayer(world) + "</svg>";
+}
