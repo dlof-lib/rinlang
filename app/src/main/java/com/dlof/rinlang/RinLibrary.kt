@@ -57,7 +57,7 @@ object BuiltinLibraries {
     fun categoryOf(displayName: String): LibCategory = when (displayName) {
         "indsinicons", "indsinlive", "inputkit", "rinxg", "previewkit", "twinkling-stars" -> LibCategory.UI
         "oglang", "ringo", "langkit", "astwalk", "envkit", "lexkit", "parsekit", "runkit", "bob" -> LibCategory.LANGUAGE
-        "movingmask", "physics" -> LibCategory.GAMES
+        "movingmask", "physics", "to2b" -> LibCategory.GAMES
         "syskit", "cakea", "ghpublish", "passkit", "passkitlang", "passkitcrypt", "passkitdb" -> LibCategory.SYSTEM
         else -> LibCategory.DATA
     }
@@ -230,6 +230,12 @@ object BuiltinLibraries {
             "أقنعة متحركة فوق الحاويات والحلقات: فيزياء وحركة (seek/patrol/orbit/سرب/تشكيلات)، آلة حالات، تسلسل JSON، فهرسة مكانية، مؤقتات، FPS وخطوة زمنية ثابتة، أحجام شاشة متجاوبة، أنواع شريط تحميل، لمس وسلاسة حركة، عملات ونقاط، عصا تحكّم وأزرار افتراضية، وقناع منزلق فوق مصفوفات وشبكات، مع تكامل اختياري مع Indsin",
             "mm_new • mm_spawn • mm_tick • mm_flockStep • mm_fsmFire • mm_serialize • mm_setViewport • mm_progressTick • mm_smoothFollow • mm_collectCoinsNear • mm_joystickUpdate • mm_buttonPress",
             iconRes = R.drawable.ic_lib_movingmask
+        ),
+        BuiltinLibraryInfo(
+            "lib/to2b.og.rin", "to2b",
+            "أداة تصادم الأجسام والتباعد: دوائر ومستطيلات ومضلعات، تعمل أيضاً على أي كائنات عادية بلا عالم (tb_pointIn/tb_pushOut/tb_raycast) وتحرّك أي رسم حر (tb_animate)، كشف تداخل ومسافة دقيقة، ارتداد واحتكاك، إبقاء مسافة دنيا وتنافر وانفجار طارد، أحداث تصادم/تباعد، وتسجيل الحركة إطاراً بإطار مع تصدير لقطات PNG وشريط لقطات وGIF متحرك، ومشاهد وصفية (tb_scene) وحفظ/استعادة JSON، وSVG متحرك ومشغّل HTML تفاعلي، وشاشة «to2b Live» خاصة في RinStudio، ومكوّن <To2bView> في indsin، ورسم بثيمات piano (pn_to2b_*)",
+            "tb_world • tb_scene • tb_circle • tb_box • tb_collide • tb_gap • tb_keepApart • tb_repel • tb_burst • tb_run • tb_simulate • tb_describe • tb_toJson • tb_svg • tb_html • tb_view • tb_indsin • tb_exportGif",
+            iconRes = R.drawable.ic_lib_to2b
         ),
         BuiltinLibraryInfo(
             "lib/extdb.og.rin", "extdb",
