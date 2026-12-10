@@ -1,0 +1,454 @@
+// to2b_ext_tests.rin — اختبارات امتدادات to2b الأربعة: joints / zones / ai / level
+//   rin tests/to2b_ext_tests.rin        (من جذر المشروع)
+@import "rintest";
+@import "lib/to2b.og.rin";
+@import "lib/to2b_joints.og.rin";
+@import "lib/to2b_zones.og.rin";
+@import "lib/to2b_ai.og.rin";
+@import "lib/to2b_level.og.rin";
+
+fun dist(a, b) {
+    let dx = a["x"] - b["x"];
+    let dy = a["y"] - b["y"];
+    return sqrt(dx * dx + dy * dy);
+}
+
+fun countEv(w, type) { return len(tb_events(w, type)); }
+
+// ---------------------------------------------------------------- joints
+rt_describe("to2b_joints: المفاصل", fun() {
+    rt_test("بندول: القضيب يحافظ على الطول", fun() {
+        let w = tb_world(100, 100);
+        w["walls"] = false;
+        tb_setGravity(w, 0, 300);
+        tb_circle(w, "bob", 70, 20, 4, {});
+        tj_pin(w, "bob", 50, 20, { kind: "rod" });
+        tj_attach(w, {});
+        tb_run(w, 90, 1 / 30);
+        let b = tb_get(w, "bob");
+        let d = sqrt((b["x"] - 50) * (b["x"] - 50) + (b["y"] - 20) * (b["y"] - 20));
+        rt_expect(abs(d - 20) < 1).toBeTrue();
+        rt_expect(b["y"]).toBeGreaterThan(20);
+    });
+    rt_test("حبل: لا يتجاوز الطول الأقصى ويرتخي إن اقترب", fun() {
+        let w = tb_world(200, 200);
+        w["walls"] = false;
+        tb_setGravity(w, 0, 400);
+        tb_box(w, "top", 100, 10, 20, 4, { fixed: true });
+        tb_circle(w, "m", 100, 20, 4, {});
+        tj_rope(w, "top", "m", 40, {});
+        tj_attach(w, {});
+        tb_run(w, 90, 1 / 30);
+        let d = dist(tb_get(w, "top"), tb_get(w, "m"));
+        rt_expect(d < 41.5).toBeTrue();
+        rt_expect(d > 38).toBeTrue();
+        // أقصر من الطول الأقصى ⇒ يسقط حراً
+        let w2 = tb_world(200, 200);
+        w2["walls"] = false;
+        tb_circle(w2, "a", 50, 50, 3, {});
+        tb_circle(w2, "b", 55, 50, 3, {});
+        tj_rope(w2, "a", "b", 40, {});
+        tj_apply(w2, 1 / 30, 6);
+        rt_expect(tb_get(w2, "a")["x"]).toBeCloseTo(50, 0.0001);
+    });
+    rt_test("نابض: يستقر عند الطول الحرّ + هبوط الجاذبية", fun() {
+        let w = tb_world(100, 100);
+        w["walls"] = false;
+        tb_setGravity(w, 0, 200);
+        tb_box(w, "ceil", 50, 5, 20, 4, { fixed: true });
+        tb_circle(w, "m", 50, 30, 3, {});
+        tj_spring(w, "ceil", "m", { length: 15, stiffness: 80, damping: 3 });
+        tj_attach(w, {});
+        tb_run(w, 150, 1 / 30);
+        rt_expect(tb_get(w, "m")["y"]).toBeCloseTo(22.5, 0.2);
+    });
+    rt_test("كسر المفصل يطلق joint_break ويحذفه", fun() {
+        let w = tb_world(200, 100);
+        w["walls"] = false;
+        tb_circle(w, "a", 50, 50, 3, { fixed: true });
+        tb_circle(w, "b", 60, 50, 3, { vx: 200 });
+        tj_spring(w, "a", "b", { breakAt: 2 });
+        tj_attach(w, {});
+        tb_run(w, 30, 1 / 30);
+        rt_expect(countEv(w, "joint_break")).toBe(1);
+        rt_expect(tj_count(w)).toBe(0);
+    });
+    rt_test("سلسلة: عدد الأجسام والمفاصل والتثبيت", fun() {
+        let w = tb_world(100, 100);
+        w["walls"] = false;
+        let ids = tj_chain(w, "c", 20, 20, 60, 20, 6, { pinStart: true });
+        rt_expect(len(ids)).toBe(6);
+        rt_expect(tj_count(w)).toBe(6);
+        tb_setGravity(w, 0, 300);
+        tj_attach(w, {});
+        tb_run(w, 60, 1 / 30);
+        rt_expect(tb_get(w, "c5")["y"]).toBeGreaterThan(30);
+        rt_expect(abs(tb_get(w, "c0")["x"] - 20) < 1).toBeTrue();
+    });
+    rt_test("tj_remove وtj_removeBody وtj_info وSVG", fun() {
+        let w = tb_world(100, 100);
+        tb_circle(w, "a", 20, 20, 3, {});
+        tb_circle(w, "b", 40, 20, 3, {});
+        let j = tj_rod(w, "a", "b", {});
+        rt_expect(tj_info(w)[0]["length"]).toBeCloseTo(20, 0.0001);
+        rt_expect(contains(tj_svg(w, {}), "class=\"tj\"")).toBeTrue();
+        rt_expect(tj_remove(w, j["id"])).toBeTrue();
+        tj_spring(w, "a", "b", {});
+        tj_removeBody(w, "a");
+        rt_expect(tj_count(w)).toBe(0);
+        rt_expect(tj_spring(w, "ghost", "b", {})).toBeNil();
+    });
+    rt_test("tj_attach يتسلسل مع onTick الموجود", fun() {
+        let w = tb_world(100, 100);
+        let c = [0];
+        tb_onTick(w, fun(ww, f) { c[0] = c[0] + 1; });
+        tj_attach(w, {});
+        tj_attach(w, {});
+        tb_run(w, 5, 1 / 30);
+        rt_expect(c[0]).toBe(5);
+    });
+});
+
+// ---------------------------------------------------------------- zones
+rt_describe("to2b_zones: المناطق", fun() {
+    rt_test("دخول وخروج ومكوث", fun() {
+        let w = tb_world(200, 100);
+        w["walls"] = false;
+        tb_circle(w, "a", 10, 50, 3, { vx: 40 });
+        tz_rect(w, "gate", 100, 50, 20, 40, { dwell: 5 });
+        tz_attach(w, {});
+        tb_run(w, 150, 1 / 30);
+        rt_expect(countEv(w, "zone_enter")).toBe(1);
+        rt_expect(countEv(w, "zone_exit")).toBe(1);
+        rt_expect(countEv(w, "zone_dwell")).toBe(1);
+        let st = tz_stats(w)[0];
+        rt_expect(st["enters"]).toBe(1);
+        rt_expect(st["inside"]).toBe(0);
+    });
+    rt_test("الطفو يلغي الجاذبية والسحب يوقف الحركة", fun() {
+        let w = tb_world(100, 100);
+        tb_setGravity(w, 0, 300);
+        tb_circle(w, "b", 50, 50, 3, {});
+        tz_rect(w, "water", 50, 70, 100, 60, { buoyancy: 1, drag: 3 });
+        tz_attach(w, {});
+        tb_run(w, 60, 1 / 30);
+        rt_expect(abs(tb_get(w, "b")["vy"]) < 0.5).toBeTrue();
+    });
+    rt_test("رياح fx تدفع الجسم", fun() {
+        let w = tb_world(200, 100);
+        w["walls"] = false;
+        tb_circle(w, "a", 50, 50, 3, {});
+        tz_rect(w, "wind", 100, 50, 200, 100, { fx: 100 });
+        tz_attach(w, {});
+        tb_run(w, 30, 1 / 30);
+        rt_expect(tb_get(w, "a")["vx"]).toBeGreaterThan(80);
+    });
+    rt_test("نقل آني مع فترة تبريد", fun() {
+        let w = tb_world(200, 100);
+        w["walls"] = false;
+        tb_circle(w, "a", 10, 50, 3, { vx: 40 });
+        tz_circle(w, "tp", 60, 50, 8, { teleport: [150, 20] });
+        tz_attach(w, {});
+        tb_run(w, 60, 1 / 30);
+        rt_expect(countEv(w, "zone_teleport")).toBe(1);
+        rt_expect(tb_get(w, "a")["y"]).toBeCloseTo(20, 0.5);
+    });
+    rt_test("kill وlaunch وonly", fun() {
+        let w = tb_world(200, 100);
+        w["walls"] = false;
+        tb_circle(w, "a", 10, 50, 3, { vx: 40 });
+        tb_circle(w, "b", 10, 70, 3, { vx: 40 });
+        tz_rect(w, "pit", 60, 60, 20, 60, { kill: true, only: ["a"] });
+        tz_attach(w, {});
+        tb_run(w, 60, 1 / 30);
+        rt_expect(tb_has(w, "a")).toBeFalse();
+        rt_expect(tb_has(w, "b")).toBeTrue();
+        let w2 = tb_world(100, 100);
+        w2["walls"] = false;
+        tb_circle(w2, "c", 50, 50, 3, {});
+        tz_circle(w2, "pad", 50, 50, 10, { launch: [0, -150] });
+        tz_apply(w2, 1 / 30);
+        rt_expect(tb_get(w2, "c")["vy"]).toBe(-150);
+    });
+    rt_test("جاذبية نقطية، bodiesIn وzonesOf وتعطيل", fun() {
+        let w = tb_world(100, 100);
+        w["walls"] = false;
+        tb_circle(w, "a", 70, 50, 2, {});
+        tz_circle(w, "well", 50, 50, 40, { attract: 200 });
+        rt_expect(len(tz_bodiesIn(w, "well"))).toBe(1);
+        rt_expect(tz_zonesOf(w, "a")[0]).toBe("well");
+        tz_apply(w, 1 / 30);
+        rt_expect(tb_get(w, "a")["vx"] < 0).toBeTrue();
+        tz_enable(w, "well", false);
+        let vx = tb_get(w, "a")["vx"];
+        tz_apply(w, 1 / 30);
+        rt_expect(tb_get(w, "a")["vx"]).toBe(vx);
+        rt_expect(contains(tz_svg(w, {}), "class=\"tz\"")).toBeTrue();
+    });
+    rt_test("onEnter وonExit ردود استدعاء", fun() {
+        let w = tb_world(200, 100);
+        w["walls"] = false;
+        let log = [];
+        tb_circle(w, "a", 10, 50, 3, { vx: 60 });
+        tz_rect(w, "z", 60, 50, 20, 40, {
+            onEnter: fun(ww, z, b) { push(log, "in"); },
+            onExit: fun(ww, z, id) { push(log, "out"); }
+        });
+        tz_attach(w, {});
+        tb_run(w, 60, 1 / 30);
+        rt_expect(join(log, ",")).toBe("in,out");
+    });
+});
+
+// ---------------------------------------------------------------- ai
+rt_describe("to2b_ai: التوجيه", fun() {
+    rt_test("arrive: يتوقف عند الهدف ويطلق ai_arrive مرة", fun() {
+        let w = tb_world(200, 100);
+        tb_circle(w, "a", 10, 50, 3, {});
+        ta_agent(w, "a", { maxSpeed: 50, maxForce: 200 });
+        ta_arrive(w, "a", 150, 50, { slow: 30, reach: 3 });
+        ta_attach(w, {});
+        tb_run(w, 200, 1 / 30);
+        let a = tb_get(w, "a");
+        rt_expect(abs(a["x"] - 150) < 3.5).toBeTrue();
+        rt_expect(abs(a["vx"]) < 0.5).toBeTrue();
+        rt_expect(countEv(w, "ai_arrive")).toBe(1);
+    });
+    rt_test("patrol: يبلغ النقاط دورياً", fun() {
+        let w = tb_world(200, 100);
+        tb_circle(w, "g", 20, 20, 3, {});
+        ta_agent(w, "g", { maxSpeed: 40 });
+        ta_patrol(w, "g", [[20, 20], [100, 20], [100, 80], [20, 80]], {});
+        ta_attach(w, {});
+        tb_run(w, 600, 1 / 30);
+        rt_expect(countEv(w, "ai_waypoint")).toBeGreaterThan(8);
+    });
+    rt_test("patrol ذهاب وإياب (loop=false)", fun() {
+        let w = tb_world(200, 100);
+        tb_circle(w, "g", 20, 50, 3, {});
+        ta_agent(w, "g", { maxSpeed: 60 });
+        ta_patrol(w, "g", [[20, 50], [120, 50]], { loop: false });
+        ta_attach(w, {});
+        tb_run(w, 300, 1 / 30);
+        let evs = tb_events(w, "ai_waypoint");
+        rt_expect(len(evs)).toBeGreaterThan(3);
+        rt_expect(evs[1]["index"]).toBe(1);
+        rt_expect(evs[2]["index"]).toBe(0);
+    });
+    rt_test("follow: يقترب من هدف متحرك بأسرع منه", fun() {
+        let w = tb_world(400, 100);
+        w["walls"] = false;
+        tb_circle(w, "p", 150, 50, 3, { vx: 20 });
+        tb_circle(w, "h", 10, 50, 3, {});
+        ta_agent(w, "h", { maxSpeed: 45 });
+        ta_follow(w, "h", "p", {});
+        ta_attach(w, {});
+        let d0 = dist(tb_get(w, "h"), tb_get(w, "p"));
+        tb_run(w, 120, 1 / 30);
+        rt_expect(dist(tb_get(w, "h"), tb_get(w, "p")) < d0 - 30).toBeTrue();
+    });
+    rt_test("evade: يزيد المسافة عن المطارد", fun() {
+        let w = tb_world(400, 200);
+        w["walls"] = false;
+        tb_circle(w, "e", 100, 100, 3, {});
+        tb_circle(w, "c", 80, 100, 3, { fixed: true });
+        ta_agent(w, "e", { maxSpeed: 40 });
+        ta_evade(w, "e", "c", { range: 100 });
+        ta_attach(w, {});
+        tb_run(w, 60, 1 / 30);
+        rt_expect(tb_get(w, "e")["x"]).toBeGreaterThan(130);
+    });
+    rt_test("wander حتمي (نفس seed ⇒ نفس المسار) ويتحرك", fun() {
+        let xs = [];
+        let k = 0;
+        while (k < 2) {
+            let w = tb_world(200, 200);
+            w["seed"] = 777;
+            tb_circle(w, "a", 100, 100, 3, { vx: 10 });
+            ta_agent(w, "a", { maxSpeed: 30 });
+            ta_wander(w, "a", {});
+            ta_attach(w, {});
+            tb_run(w, 90, 1 / 30);
+            push(xs, tb_get(w, "a")["x"]);
+            k = k + 1;
+        }
+        rt_expect(xs[0]).toBe(xs[1]);
+        rt_expect(abs(xs[0] - 100) > 1).toBeTrue();
+    });
+    rt_test("flock: السرب يتقارب", fun() {
+        let w = tb_world(300, 300);
+        w["walls"] = false;
+        let i = 0;
+        while (i < 8) {
+            let id = "b" + str(i);
+            tb_circle(w, id, 100 + (i % 4) * 12, 100 + floor(i / 4) * 30, 2, { vx: (i % 3) * 6 });
+            ta_agent(w, id, { maxSpeed: 30 });
+            ta_flock(w, id, { range: 90 });
+            i = i + 1;
+        }
+        ta_attach(w, {});
+        tb_run(w, 150, 1 / 30);
+        // لا اصطدام تداخلياً كبيراً ولا تشتّت: أقصى مسافة بين أي زوج محدودة
+        let mx = 0;
+        let a = 0;
+        while (a < 8) {
+            let b = a + 1;
+            while (b < 8) {
+                let d = dist(tb_get(w, "b" + str(a)), tb_get(w, "b" + str(b)));
+                if (d > mx) { mx = d; }
+                b = b + 1;
+            }
+            a = a + 1;
+        }
+        rt_expect(mx < 120).toBeTrue();
+    });
+    rt_test("avoid: يتجاوز عوائق في الطريق", fun() {
+        let w = tb_world(200, 100);
+        tb_circle(w, "m", 10, 52, 3, {});
+        tb_circle(w, "rock", 100, 50, 10, { fixed: true });
+        ta_agent(w, "m", { maxSpeed: 40 });
+        ta_seek(w, "m", 190, 50, {});
+        ta_avoid(w, "m", {});
+        ta_attach(w, {});
+        tb_run(w, 300, 1 / 30);
+        rt_expect(tb_get(w, "m")["x"]).toBeGreaterThan(150);
+    });
+    rt_test("canSee: مدى وزاوية وحجب", fun() {
+        let w = tb_world(200, 100);
+        w["walls"] = false;
+        tb_circle(w, "m", 10, 50, 3, { vx: 10 });
+        tb_circle(w, "t", 100, 50, 3, { fixed: true });
+        ta_agent(w, "m", {});
+        rt_expect(ta_canSee(w, "m", "t", 200, 90)).toBeTrue();
+        rt_expect(ta_canSee(w, "m", "t", 50, 90)).toBeFalse();
+        tb_setVelocity(w, "m", -10, 0);
+        rt_expect(ta_canSee(w, "m", "t", 200, 90)).toBeFalse();
+        rt_expect(ta_canSee(w, "m", "t", 200, 360)).toBeTrue();
+        tb_box(w, "wall", 50, 50, 4, 30, { fixed: true });
+        rt_expect(ta_canSee(w, "m", "t", 200, 360)).toBeFalse();
+    });
+    rt_test("custom وclear وremove", fun() {
+        let w = tb_world(100, 100);
+        w["walls"] = false;
+        tb_circle(w, "a", 50, 50, 3, {});
+        ta_agent(w, "a", { maxSpeed: 20, maxForce: 500 });
+        ta_custom(w, "a", fun(ww, b, ag) { return [20, 0]; }, {});
+        ta_apply(w, 1 / 30);
+        rt_expect(tb_get(w, "a")["vx"]).toBeGreaterThan(0);
+        rt_expect(ta_clear(w, "a")).toBeTrue();
+        rt_expect(len(ta_get(w, "a")["behaviors"])).toBe(0);
+        rt_expect(ta_remove(w, "a")).toBeTrue();
+        rt_expect(ta_count(w)).toBe(0);
+    });
+});
+
+// ---------------------------------------------------------------- level
+fun lvl() {
+    return [
+        "############",
+        "#..........#",
+        "#.P.$.$..G.#",
+        "#..........#",
+        "############"
+    ];
+}
+
+rt_describe("to2b_level: المراحل", fun() {
+    rt_test("تحميل ودمج الجدران وبيانات المرحلة", fun() {
+        let w = tl_load(lvl(), { tile: 10, gravity: [0, 200] });
+        let lv = tl_level(w);
+        // أعلى + أسفل + يسار + يمين = 4 مستطيلات
+        rt_expect(lv["wallCount"]).toBe(4);
+        rt_expect(lv["total"]).toBe(2);
+        rt_expect(tb_has(w, "player")).toBeTrue();
+        rt_expect(w["w"]).toBe(120);
+        rt_expect(w["h"]).toBe(50);
+        rt_expect(tl_cell(w, 2, 2)).toBe("P");
+        rt_expect(tl_worldPos(w, 2, 2)[0]).toBe(25);
+        rt_expect(tl_gridPos(w, 25, 25)[0]).toBe(2);
+    });
+    rt_test("مصدر نصّي بأسطر", fun() {
+        let w = tl_load("####\n#P.#\n####", { tile: 5 });
+        rt_expect(tl_level(w)["wallCount"]).toBe(4);
+        rt_expect(tl_toText(w)).toBe("####\n#P.#\n####");
+    });
+    rt_test("جمع العملات والفوز", fun() {
+        let w = tl_load(lvl(), { tile: 10 });
+        tl_attach(w, {});
+        let i = 0;
+        while (i < 90) {
+            tb_setVelocity(w, "player", 40, 0);
+            tl_tick(w);
+            tb_step(w, 1 / 30);
+            i = i + 1;
+        }
+        let st = tl_stats(w);
+        rt_expect(st["collected"]).toBe(2);
+        rt_expect(st["score"]).toBe(20);
+        rt_expect(st["state"]).toBe("won");
+        rt_expect(countEv(w, "coin")).toBe(2);
+        rt_expect(countEv(w, "win")).toBe(1);
+    });
+    rt_test("requireAll يمنع الفوز دون كل العملات", fun() {
+        let w = tl_load(["#####", "#P.G#", "#.$.#", "#####"], { tile: 10, requireAll: true });
+        tb_setPosition(w, "player", 35, 15);
+        tl_tick(w);
+        rt_expect(tl_stats(w)["state"]).toBe("playing");
+        tb_setPosition(w, "player", 25, 25);
+        tl_tick(w);
+        tb_setPosition(w, "player", 35, 15);
+        tl_tick(w);
+        rt_expect(tl_stats(w)["state"]).toBe("won");
+    });
+    rt_test("الأخطار: إعادة اللاعب ثم الموت", fun() {
+        let w = tl_load(["#####", "#P^.#", "#####"], { tile: 10, lives: 2 });
+        tb_setPosition(w, "player", 25, 15);
+        tl_tick(w);
+        rt_expect(tl_stats(w)["lives"]).toBe(1);
+        rt_expect(tb_get(w, "player")["x"]).toBeCloseTo(15, 0.0001);
+        tb_setPosition(w, "player", 25, 15);
+        tl_tick(w);
+        rt_expect(tl_stats(w)["state"]).toBe("dead");
+        rt_expect(countEv(w, "hurt")).toBe(2);
+        rt_expect(countEv(w, "dead")).toBe(1);
+        tl_reset(w);
+        rt_expect(tl_stats(w)["state"]).toBe("playing");
+        rt_expect(tl_stats(w)["lives"]).toBe(2);
+    });
+    rt_test("كرات وصناديق وربط العصا وSVG", fun() {
+        let w = tl_load(["#####", "#Pox#", "#####"], { tile: 10, bind: "topdown" });
+        rt_expect(tb_has(w, "ball1")).toBeTrue();
+        rt_expect(tb_has(w, "crate1")).toBeTrue();
+        rt_expect(len(w["joys"])).toBe(1);
+        rt_expect(len(w["binds"])).toBe(1);
+        let w3 = tl_load(["#####", "#P..#", "#####"], { tile: 10, bind: "platformer", bindOpts: { jump: 123 } });
+        rt_expect(w3["binds"][0]["jump"]).toBe(123);
+        rt_expect(w3["binds"][0]["mode"]).toBe("platformer");
+        rt_expect(w3["restitution"]).toBeCloseTo(0.1, 0.0001);
+        let w2 = tl_load(lvl(), { tile: 10 });
+        rt_expect(contains(tl_svg(w2, {}), "class=\"tl\"")).toBeTrue();
+    });
+});
+
+// ---------------------------------------------------------------- تكامل
+rt_describe("تكامل الامتدادات معاً", fun() {
+    rt_test("الأربعة على عالم واحد بسلسلة onTick واحدة", fun() {
+        let w = tl_load(["##########", "#P.....G.#", "##########"], { tile: 10, gravity: [0, 0] });
+        tb_circle(w, "bot", 85, 15, 3, {});
+        ta_agent(w, "bot", { maxSpeed: 20 });
+        ta_follow(w, "bot", "player", {});
+        tz_rect(w, "zone", 55, 15, 20, 10, { fx: 50 });
+        tb_circle(w, "bob", 30, 15, 2, { fixed: true });
+        tb_circle(w, "ball", 40, 15, 2, {});
+        tj_spring(w, "bob", "ball", {});
+        tl_attach(w, {});
+        ta_attach(w, {});
+        tz_attach(w, {});
+        tj_attach(w, {});
+        tb_run(w, 60, 1 / 30);
+        rt_expect(w["frame"]).toBe(60);
+        rt_expect(len(w["frames"])).toBe(61);
+    });
+});
+
+rt_done();
