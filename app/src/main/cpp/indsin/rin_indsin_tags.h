@@ -2290,10 +2290,12 @@ inline const char* builtinPrelude() {
         "<Define#TextAreaField label=\"\" value=\"\" placeholder=\"\" helper=\"\" error=\"\" height=120 maxlength=0><Column#taf width=full gap=4><Text#tal size=small color=text_muted visible={label != \"\"}>{label}</Text><TextArea#tai width=full height={height} value={value} placeholder={placeholder} maxlength={maxlength} error={error} /><Text#tae size=small color=danger visible={error != \"\"}>{error}</Text><Text#tah size=small color=text_muted visible={helper != \"\" and error == \"\"}>{helper}</Text></Column></Define>"
         // ContainerView: بطاقة تعرض بيانات container حيّة (حقول/جدول/مستندات) — name=اسم الحاوية، tick=خلية تُغيَّر لإعادة الرسم
         "<Define#ContainerView name=\"\" tick=0 tint=primary><Card#cv width=full padding=12 radius=14 gap=6 elevation=sm><Row#cvh gap=8><Text#cvt size=title>{name}</Text><Spacer /><Text#cvk size=small color={tint}>{indsin.run(\"containerKind\", name, tick)}</Text></Row><Divider /><Text#cvb>{indsin.run(\"containerBody\", name, tick)}</Text></Card></Define>"
+        // To2bView: عالم to2b مسجَّل (tb_name / tb_live) كصورة SVG للإطار frame + سطر إحصاءات — live=true يعرض SVG المتحرك لكل الإطارات
+        "<Define#To2bView name=\"\" frame=0 width=320 theme=\"dark\" tick=0 live=false tint=primary><Card#t2v width=full padding=12 radius=14 gap=6 elevation=sm><Row#t2vh gap=8><Text#t2vt size=title>{name}</Text><Spacer /><Text#t2vk size=small color={tint}>to2b</Text></Row><Image#t2vi src={live ? indsin.run(\"tb_indsinAnimUri\", name, width, theme, tick) : indsin.run(\"tb_indsinUri\", name, frame, width, theme, tick)} width={width} height={indsin.run(\"tb_indsinHeight\", name, width, tick)} /><Text#t2vs size=small color=text_muted>{indsin.run(\"tb_indsinInfo\", name, frame, tick)}</Text></Card></Define>"
+        // To2bPlayer: To2bView مع أزرار أول/سابق/تالي/آخر (frame خلية warp تُكتب) (live={خلية} لعرض الحركة الكاملة)
+        "<Define#To2bPlayer name=\"\" frame=0 width=320 theme=\"dark\" step=1 tick=0 live=false tint=primary><Card#t2p width=full padding=12 radius=14 gap=6 elevation=sm><Row#t2ph gap=8><Text#t2pt size=title>{name}</Text><Spacer /><Text#t2pk size=small color={tint}>to2b</Text></Row><Image#t2pi src={live ? indsin.run(\"tb_indsinAnimUri\", name, width, theme, tick) : indsin.run(\"tb_indsinUri\", name, frame, width, theme, tick)} width={width} height={indsin.run(\"tb_indsinHeight\", name, width, tick)} /><Text#t2ps size=small color=text_muted>{indsin.run(\"tb_indsinInfo\", name, frame, tick)}</Text><Row#t2pc gap=8><Button#t2p0 variant=outline onTap={frame = 0}>⏮</Button><Button#t2pb variant=outline onTap={frame = tb_indsinNext(name, frame, 0 - step)}>◀</Button><Button#t2pf onTap={frame = tb_indsinNext(name, frame, step)}>▶</Button><Button#t2pe variant=outline onTap={frame = tb_indsinLast(name)}>⏭</Button></Row></Card></Define>"
         // ToolView: بطاقة لأداة @Container.TB حيّة (رموز بأنواعها/دوال/C++/روابط/قوالب/اختبارات) — name=اسم الأداة، tick=خلية إعادة الرسم
-        "<Define#ToolView name=\"\" tick=0 tint=primary><Card#tv width=full padding=12 radius=14 gap=6 elevation=sm><Row#tvh gap=8><Text#tvt size=title>{name}</Text><Spacer /><Text#tvk size=small color={tint}>{indsin.run(\"toolKind\", name, tick)}</Text></Row><Divider /><Text#tvb>{indsin.run(\"toolBody\", name, tick)}</Text></Card></Define>"
-        // To2bView: مشهد to2b (تصادم الأجسام والتباعد) إطاراً بإطار — world=اسم العالم (tb_name/tb_scene name) أو \"\" لآخر عالم، frame=خلية الإطار
-        "<Define#To2bView world=\"\" frame=0 scale=3 width=320 controls=true tint=primary><Card#t2v width=full padding=10 radius=14 gap=8 elevation=sm><Image#t2i src={tb_view(world, frame, scale)} width={width} /><Row#t2r gap=6 visible={controls}><Button#t2a variant=outline onTap={frame = 0}>⏮</Button><Button#t2p variant=outline onTap={frame = frame - 1}>◀</Button><Button#t2n onTap={frame = frame + 1}>▶</Button><Button#t2f variant=outline onTap={frame = frame + 10}>+10</Button></Row><Text#t2l size=small color={tint}>{tb_viewLabel(world, frame)}</Text></Card></Define>";
+        "<Define#ToolView name=\"\" tick=0 tint=primary><Card#tv width=full padding=12 radius=14 gap=6 elevation=sm><Row#tvh gap=8><Text#tvt size=title>{name}</Text><Spacer /><Text#tvk size=small color={tint}>{indsin.run(\"toolKind\", name, tick)}</Text></Row><Divider /><Text#tvb>{indsin.run(\"toolBody\", name, tick)}</Text></Card></Define>";
 }
 // مكتبة الحفظ بحاويات Rin (@container.doc) مع ملف JSON اختياري: storeOpen/Save/Get/Has/Delete/All/Count/Find/Flush/Hash.
 inline const char* storeLibPrelude() {
@@ -2334,15 +2336,8 @@ inline bool usesToolView(const std::string& src) {
     return src.find("<ToolView") != std::string::npos || src.find("toolBody(") != std::string::npos ||
            src.find("toolKind(") != std::string::npos;
 }
-// to2b داخل indsin: <To2bView> و tb_view/tb_viewLabel تحتاج lib/to2b.og.rin — تُستورد تلقائياً (سطر واحد؛ التكرار يُتجاهَل إن استوردها المستخدم).
-// ملاحظة: الملف الذي فيه واجهة indsin يُعرض في معاينة indsin نفسها، لا في شاشة «to2b Live».
-inline const char* to2bLibPrelude() { return "<Rin>@import \"to2b\";</Rin>"; }
-inline bool usesTo2bView(const std::string& src) {
-    return src.find("<To2bView") != std::string::npos || src.find("tb_view(") != std::string::npos ||
-           src.find("tb_viewLabel(") != std::string::npos;
-}
 inline bool usesBuiltinComponent(const std::string& src) {
-    static const char* names[] = {"ContainerView", "ToolView", "To2bView", "PrintLayout", "Chip", "Stat", "Alert", "Section", "ListTile", "Hero", "EmptyState", "Toggle", "Field", "PasswordField", "OrDivider", "SocialButton", "OtpBoxes", "LoginForm", "Tabs", "Stepper", "Badge", "ProfileCard", "ConfirmCard", "TopBar", "Header", "NavBar", "Breadcrumb", "SearchBar", "Pagination", "Footer", "Fab", "TextField", "EmailField", "NumberField", "PhoneField", "SearchField", "TextAreaField"};
+    static const char* names[] = {"ContainerView", "ToolView", "To2bView", "To2bPlayer", "PrintLayout", "Chip", "Stat", "Alert", "Section", "ListTile", "Hero", "EmptyState", "Toggle", "Field", "PasswordField", "OrDivider", "SocialButton", "OtpBoxes", "LoginForm", "Tabs", "Stepper", "Badge", "ProfileCard", "ConfirmCard", "TopBar", "Header", "NavBar", "Breadcrumb", "SearchBar", "Pagination", "Footer", "Fab", "TextField", "EmailField", "NumberField", "PhoneField", "SearchField", "TextAreaField"};
     for (const char* n : names) {
         std::string needle = std::string("<") + n;
         for (size_t p = src.find(needle); p != std::string::npos; p = src.find(needle, p + 1)) {
@@ -2365,7 +2360,6 @@ inline std::string desugarWith(const std::string& source, Ctx& ctx) {
     if (usesStoreApi(source)) pre += storeLibPrelude();
     if (usesContainerView(source)) pre += containerLibPrelude();
     if (usesToolView(source)) pre += toolLibPrelude();
-    if (usesTo2bView(source)) pre += to2bLibPrelude();
     std::string r;
     std::string withPrelude = pre.empty() ? std::string() : pre + source; // بلا '\n' في المقدمة: الأسطر محفوظة
     const std::string& text = pre.empty() ? source : withPrelude;
