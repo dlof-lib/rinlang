@@ -2291,7 +2291,9 @@ inline const char* builtinPrelude() {
         // ContainerView: بطاقة تعرض بيانات container حيّة (حقول/جدول/مستندات) — name=اسم الحاوية، tick=خلية تُغيَّر لإعادة الرسم
         "<Define#ContainerView name=\"\" tick=0 tint=primary><Card#cv width=full padding=12 radius=14 gap=6 elevation=sm><Row#cvh gap=8><Text#cvt size=title>{name}</Text><Spacer /><Text#cvk size=small color={tint}>{indsin.run(\"containerKind\", name, tick)}</Text></Row><Divider /><Text#cvb>{indsin.run(\"containerBody\", name, tick)}</Text></Card></Define>"
         // ToolView: بطاقة لأداة @Container.TB حيّة (رموز بأنواعها/دوال/C++/روابط/قوالب/اختبارات) — name=اسم الأداة، tick=خلية إعادة الرسم
-        "<Define#ToolView name=\"\" tick=0 tint=primary><Card#tv width=full padding=12 radius=14 gap=6 elevation=sm><Row#tvh gap=8><Text#tvt size=title>{name}</Text><Spacer /><Text#tvk size=small color={tint}>{indsin.run(\"toolKind\", name, tick)}</Text></Row><Divider /><Text#tvb>{indsin.run(\"toolBody\", name, tick)}</Text></Card></Define>";
+        "<Define#ToolView name=\"\" tick=0 tint=primary><Card#tv width=full padding=12 radius=14 gap=6 elevation=sm><Row#tvh gap=8><Text#tvt size=title>{name}</Text><Spacer /><Text#tvk size=small color={tint}>{indsin.run(\"toolKind\", name, tick)}</Text></Row><Divider /><Text#tvb>{indsin.run(\"toolBody\", name, tick)}</Text></Card></Define>"
+        // To2bView: مشهد to2b (تصادم الأجسام والتباعد) إطاراً بإطار — world=اسم العالم (tb_name/tb_scene name) أو \"\" لآخر عالم، frame=خلية الإطار
+        "<Define#To2bView world=\"\" frame=0 scale=3 width=320 controls=true tint=primary><Card#t2v width=full padding=10 radius=14 gap=8 elevation=sm><Image#t2i src={tb_view(world, frame, scale)} width={width} /><Row#t2r gap=6 visible={controls}><Button#t2a variant=outline onTap={frame = 0}>⏮</Button><Button#t2p variant=outline onTap={frame = frame - 1}>◀</Button><Button#t2n onTap={frame = frame + 1}>▶</Button><Button#t2f variant=outline onTap={frame = frame + 10}>+10</Button></Row><Text#t2l size=small color={tint}>{tb_viewLabel(world, frame)}</Text></Card></Define>";
 }
 // مكتبة الحفظ بحاويات Rin (@container.doc) مع ملف JSON اختياري: storeOpen/Save/Get/Has/Delete/All/Count/Find/Flush/Hash.
 inline const char* storeLibPrelude() {
@@ -2332,8 +2334,15 @@ inline bool usesToolView(const std::string& src) {
     return src.find("<ToolView") != std::string::npos || src.find("toolBody(") != std::string::npos ||
            src.find("toolKind(") != std::string::npos;
 }
+// to2b داخل indsin: <To2bView> و tb_view/tb_viewLabel تحتاج lib/to2b.og.rin — تُستورد تلقائياً (سطر واحد؛ التكرار يُتجاهَل إن استوردها المستخدم).
+// ملاحظة: الملف الذي فيه واجهة indsin يُعرض في معاينة indsin نفسها، لا في شاشة «to2b Live».
+inline const char* to2bLibPrelude() { return "<Rin>@import \"to2b\";</Rin>"; }
+inline bool usesTo2bView(const std::string& src) {
+    return src.find("<To2bView") != std::string::npos || src.find("tb_view(") != std::string::npos ||
+           src.find("tb_viewLabel(") != std::string::npos;
+}
 inline bool usesBuiltinComponent(const std::string& src) {
-    static const char* names[] = {"ContainerView", "ToolView", "PrintLayout", "Chip", "Stat", "Alert", "Section", "ListTile", "Hero", "EmptyState", "Toggle", "Field", "PasswordField", "OrDivider", "SocialButton", "OtpBoxes", "LoginForm", "Tabs", "Stepper", "Badge", "ProfileCard", "ConfirmCard", "TopBar", "Header", "NavBar", "Breadcrumb", "SearchBar", "Pagination", "Footer", "Fab", "TextField", "EmailField", "NumberField", "PhoneField", "SearchField", "TextAreaField"};
+    static const char* names[] = {"ContainerView", "ToolView", "To2bView", "PrintLayout", "Chip", "Stat", "Alert", "Section", "ListTile", "Hero", "EmptyState", "Toggle", "Field", "PasswordField", "OrDivider", "SocialButton", "OtpBoxes", "LoginForm", "Tabs", "Stepper", "Badge", "ProfileCard", "ConfirmCard", "TopBar", "Header", "NavBar", "Breadcrumb", "SearchBar", "Pagination", "Footer", "Fab", "TextField", "EmailField", "NumberField", "PhoneField", "SearchField", "TextAreaField"};
     for (const char* n : names) {
         std::string needle = std::string("<") + n;
         for (size_t p = src.find(needle); p != std::string::npos; p = src.find(needle, p + 1)) {
@@ -2356,6 +2365,7 @@ inline std::string desugarWith(const std::string& source, Ctx& ctx) {
     if (usesStoreApi(source)) pre += storeLibPrelude();
     if (usesContainerView(source)) pre += containerLibPrelude();
     if (usesToolView(source)) pre += toolLibPrelude();
+    if (usesTo2bView(source)) pre += to2bLibPrelude();
     std::string r;
     std::string withPrelude = pre.empty() ? std::string() : pre + source; // بلا '\n' في المقدمة: الأسطر محفوظة
     const std::string& text = pre.empty() ? source : withPrelude;
