@@ -56,6 +56,8 @@ class IndsinPreviewActivity : RinBaseActivity(), IndsinPreviewManager.Listener {
     private lateinit var errorBanner: View
     private lateinit var txtError: TextView
     private lateinit var inspectorPanel: View
+    /** لوحة to2b Live — تظهر فقط حين يُربط مصدر indsin بمكتبة to2b. */
+    private var to2bDock: To2bIndsinDock? = null
     private lateinit var txtInspectorTitle: TextView
     private lateinit var txtInspectorBody: TextView
     private lateinit var txtStats: TextView
@@ -87,6 +89,7 @@ class IndsinPreviewActivity : RinBaseActivity(), IndsinPreviewManager.Listener {
         errorBanner = findViewById(R.id.indsinErrorBanner)
         txtError = findViewById(R.id.txtIndsinError)
         inspectorPanel = findViewById(R.id.indsinInspectorPanel)
+        (inspectorPanel.parent as? android.view.ViewGroup)?.let { to2bDock = To2bIndsinDock(this, it, inspectorPanel) }
         txtInspectorTitle = findViewById(R.id.txtInspectorTitle)
         txtInspectorBody = findViewById(R.id.txtInspectorBody)
         txtStats = findViewById(R.id.txtIndsinStats)
@@ -317,6 +320,7 @@ class IndsinPreviewActivity : RinBaseActivity(), IndsinPreviewManager.Listener {
     }
 
     override fun onDestroy() {
+        to2bDock?.stop()
         super.onDestroy()
         stopEffectsTicking()
         cancelClockTick()
@@ -328,6 +332,7 @@ class IndsinPreviewActivity : RinBaseActivity(), IndsinPreviewManager.Listener {
 
     override fun onFabricUpdated(resultJson: String, elapsedMs: Long) {
         renderResult(resultJson, elapsedMs)
+        to2bDock?.update(IndsinPreviewManager.lastSource)
         // pickMedia()/uploadMedia() تُخرج طلباً في حقل "media" — المضيف وحده يفتح المنتقي/الشبكة.
         try { JSONObject(resultJson).optJSONObject("media")?.let { mediaHost.handle(it) } } catch (_: Throwable) {}
         // حقل نصّي تحت اللمسة ("focus"): نافذة تحرير ثم set_input يكتب في الخلية المرتبطة.
