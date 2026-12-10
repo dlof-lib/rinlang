@@ -1,0 +1,36 @@
+// to2b_demo.rin — تصادم + تباعد + حركة إطاراً بإطار، مع تصدير لقطات PNG وGIF
+//   rin examples/to2b_demo.rin        (من جذر المشروع؛ المخرجات في to2b_out/)
+@import "lib/to2b.og.rin";
+
+// 1) مشهد سقوط: كرتان وصندوق وكرة تسقط على منصّات ثابتة
+let w = tb_demo("drop", 7);
+tb_on(w, "collide", fun(ev) {
+    print("تصادم بين " + str(ev["a"]) + " و " + str(ev["b"]) + " في الإطار " + str(ev["frame"]));
+});
+tb_run(w, 90, 1 / 30);                                   // 90 خطوة + لقطة البداية = 91 إطاراً
+
+// 2) لقطة لقطة: PNG لكل 10 إطارات + شريط لقطات واحد + GIF متحرك
+print("ملفات اللقطات: " + str(tb_exportFrames(w, "to2b_out/frames", { scale: 3, every: 10 })));
+print("شريط اللقطات: " + str(tb_exportSheet(w, "to2b_out/drop_sheet.png", { count: 8, cols: 4, scale: 2 })) + " بايت");
+let g = tb_exportGif(w, "to2b_out/drop.gif", { scale: 3, delay: 4 });
+print("GIF: " + str(g["frames"]) + " إطاراً، " + str(g["bytes"]) + " بايت");
+
+// 3) تباعد: كتل متراكمة تُوزَّع بمسافة دنيا 3، ثم انفجار طارد يبعثرها
+let b = tb_demo("burst", 3);
+print("أصغر مسافة بين أي جسمين بعد التوزيع: " + str(tb_minGap(b)));
+tb_exportSnapshot(b, "to2b_out/burst_before.png", { scale: 3 });
+tb_burst(b, 80, 50, 70, 220);
+tb_run(b, 60, 1 / 30);
+let g2 = tb_exportGif(b, "to2b_out/burst.gif", { scale: 3, delay: 4, vectors: false });
+print("GIF الانفجار: " + str(g2["frames"]) + " إطاراً، " + str(g2["bytes"]) + " بايت");
+
+// ── 1.2: مضلعات + كائنات عادية بلا عالم + تحريك أي رسم حر ──
+let diamond = { x: 0, y: 0, pts: tb_rotatedBoxPts(10, 10, 0.7853982) };
+print("مسافة المعيّن عن المستطيل: " + str(tb_gap(diamond, { x: 30, y: 0, w: 10, h: 10 })));
+let hit = tb_raycast([{ x: 50, y: 0, r: 5 }, { x: 30, y: 0, w: 4, h: 10 }], 0, 0, 1, 0, 0);
+print("الشعاع أصاب الكائن " + str(hit["index"]) + " عند المسافة " + str(hit["t"]));
+let anim = tb_animate(80, 50, 20, fun(cv, i, n) {
+    tb_fillCircle(cv, 10 + i * 3, 25, 6, 4);
+    tb_fillPoly(cv, [[40, 5 + i], [60, 5 + i], [50, 20 + i]], 9);
+}, { gif: "to2b_out/anim.gif", sheet: "to2b_out/anim_sheet.png" });
+print("tb_animate: " + str(anim["frames"]) + " إطاراً");
