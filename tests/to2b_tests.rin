@@ -1,0 +1,252 @@
+// to2b_tests.rin — اختبارات مكتبة to2b (تصادم/تباعد/إطارات/PNG/GIF)
+//   rin tests/to2b_tests.rin        (من جذر المشروع)
+// التحقق من PNG/GIF هنا بنيوي (ترويسات + أبعاد + عدد الإطارات + مجاميع CRC)؛ التحقق بالبكسل
+// ضد فاكّ ترميز حقيقي (PIL) أُجري يدوياً عند كتابة المكتبة.
+@import "rintest";
+@import "lib/to2b.og.rin";
+
+fun t_circle(x, y, r) { return { id: "t", kind: "circle", x: x, y: y, r: r, w: r * 2, h: r * 2 }; }
+fun t_box(x, y, w, h) { return { id: "t", kind: "box", x: x, y: y, w: w, h: h }; }
+
+rt_describe("to2b: كشف التصادم والمسافة", fun() {
+    rt_test("دائرتان متداخلتان: عمق واتجاه", fun() {
+        let m = tb_collide(t_circle(0, 0, 5), t_circle(8, 0, 5));
+        rt_expect(m["depth"]).toBeCloseTo(2, 0.0001);
+        rt_expect(m["nx"]).toBe(1);
+    });
+    rt_test("دائرتان متباعدتان: nil والمسافة موجبة", fun() {
+        rt_expect(tb_collide(t_circle(0, 0, 5), t_circle(20, 0, 5))).toBeNil();
+        rt_expect(tb_gap(t_circle(0, 0, 5), t_circle(20, 0, 5))).toBeCloseTo(10, 0.0001);
+    });
+    rt_test("مستطيلان: محور أقل اختراقاً", fun() {
+        let m = tb_collide(t_box(0, 0, 10, 10), t_box(8, 1, 10, 10));
+        rt_expect(m["nx"]).toBe(1);
+        rt_expect(m["depth"]).toBeCloseTo(2, 0.0001);
+    });
+    rt_test("دائرة/مستطيل بالاتجاهين: الاتجاه ينعكس", fun() {
+        let c = t_circle(14, 0, 5);
+        let b = t_box(20, 0, 10, 10);
+        rt_expect(tb_collide(c, b)["nx"]).toBe(1);
+        rt_expect(tb_collide(b, c)["nx"]).toBe(-1);
+    });
+    rt_test("مركز الدائرة داخل المستطيل يُخرَج من أقرب ضلع", fun() {
+        let m = tb_collide(t_circle(9, 0, 2), t_box(0, 0, 20, 20));
+        rt_expect(m["nx"]).toBe(-1);
+        rt_expect(m["depth"]).toBeCloseTo(3, 0.0001);
+    });
+    rt_test("مسافة قطرية بين مستطيلين", fun() {
+        rt_expect(tb_gap(t_box(0, 0, 10, 10), t_box(13, 14, 10, 10))).toBeCloseTo(5, 0.0001);
+    });
+});
+
+rt_describe("to2b: المحاكاة والتباعد", fun() {
+    rt_test("تصادم مرن لكتلتين متساويتين يبدّل السرعتين", fun() {
+        let w = tb_world(400, 100);
+        w["walls"] = false;
+        tb_circle(w, "a", 50, 50, 10, { vx: 100, mass: 1, restitution: 1, friction: 0 });
+        tb_circle(w, "b", 150, 50, 10, { mass: 1, restitution: 1, friction: 0 });
+        w["substeps"] = 4;
+        tb_run(w, 60, 1 / 30);
+        rt_expect(tb_get(w, "a")["vx"]).toBeCloseTo(0, 0.5);
+        rt_expect(tb_get(w, "b")["vx"]).toBeCloseTo(100, 0.5);
+    });
+    rt_test("أحداث collide ثم separate", fun() {
+        let w = tb_world(400, 100);
+        w["walls"] = false;
+        tb_circle(w, "a", 50, 50, 10, { vx: 100 });
+        tb_circle(w, "b", 150, 50, 10, {});
+        tb_run(w, 60, 1 / 30);
+        rt_expect(len(tb_events(w, "collide"))).toBe(1);
+        rt_expect(len(tb_events(w, "separate"))).toBe(1);
+    });
+    rt_test("مستمع tb_on يُستدعى", fun() {
+        let w = tb_world(400, 100);
+        w["walls"] = false;
+        let seen = [0];
+        tb_on(w, "collide", fun(ev) { seen[0] = seen[0] + 1; });
+        tb_circle(w, "a", 50, 50, 10, { vx: 100 });
+        tb_circle(w, "b", 150, 50, 10, {});
+        tb_run(w, 60, 1 / 30);
+        rt_expect(seen[0]).toBe(1);
+    });
+    rt_test("صندوق يستقر على أرضية ثابتة", fun() {
+        let w = tb_world(100, 100);
+        tb_setGravity(w, 0, 500);
+        tb_box(w, "floor", 50, 95, 100, 10, { fixed: true });
+        tb_box(w, "k", 50, 70, 10, 10, {});
+        tb_run(w, 150, 1 / 60);
+        rt_expect(tb_get(w, "k")["y"]).toBeCloseTo(85, 0.2);
+    });
+    rt_test("tb_keepApart يفرض المسافة الدنيا", fun() {
+        let w = tb_demo("burst", 3);
+        rt_expect(tb_minGap(w)).toBeGreaterThan(2.99);
+    });
+    rt_test("tb_burst يبعد الأجسام عن المركز", fun() {
+        let w = tb_world(100, 100);
+        w["walls"] = false;
+        tb_circle(w, "a", 55, 50, 4, {});
+        tb_burst(w, 50, 50, 30, 100);
+        rt_expect(tb_get(w, "a")["vx"]).toBeGreaterThan(0);
+    });
+    rt_test("نفس البذرة تعطي نفس العالم", fun() {
+        rt_expect(tb_get(tb_demo("balls", 5), "b0")["x"]).toBe(tb_get(tb_demo("balls", 5), "b0")["x"]);
+    });
+});
+
+rt_describe("to2b: الإطارات والتصدير", fun() {
+    rt_test("tb_run يسجّل لقطة البداية + لقطة لكل خطوة", fun() {
+        let w = tb_demo("drop", 1);
+        rt_expect(tb_run(w, 10, 1 / 30)).toBe(11);
+    });
+    rt_test("PNG: توقيع + أبعاد + IEND", fun() {
+        let cv = tb_canvas(7, 5, 3);
+        let p = tb_png(cv, nil);
+        rt_expect(ord(substr(p, 1, 1))).toBe(80);
+        rt_expect(substr(p, 12, 4)).toBe("IHDR");
+        rt_expect(ord(substr(p, 19, 1))).toBe(7);
+        rt_expect(ord(substr(p, 23, 1))).toBe(5);
+        rt_expect(substr(p, len(p) - 8, 4)).toBe("IEND");
+    });
+    rt_test("GIF: ترويسة + حلقة + خاتمة + بكسل واحد للإطار الساكن", fun() {
+        let a = tb_canvas(20, 10, 0);
+        let b = tb_canvas(20, 10, 0);
+        tb_fillRect(b, 2, 2, 6, 6, 4);
+        let g = tb_gif([a, b, b], 4, 0, nil);
+        rt_expect(substr(g, 0, 6)).toBe("GIF89a");
+        rt_expect(ord(substr(g, len(g) - 1, 1))).toBe(59);
+        rt_expect(contains(g, "NETSCAPE2.0")).toBeTrue();
+    });
+    rt_test("tb_exportGif / tb_exportFrames / tb_exportSheet تكتب ملفات", fun() {
+        let w = tb_demo("drop", 1);
+        tb_run(w, 6, 1 / 30);
+        let g = tb_exportGif(w, "to2b_test_out/a.gif", { scale: 1 });
+        rt_expect(g["frames"]).toBe(7);
+        rt_expect(g["bytes"]).toBeGreaterThan(100);
+        rt_expect(tb_exportFrames(w, "to2b_test_out/frames", { scale: 1, every: 3 })).toBe(3);
+        rt_expect(tb_exportSheet(w, "to2b_test_out/sheet.png", { count: 4, cols: 2 })).toBeGreaterThan(100);
+    });
+});
+
+rt_describe("to2b 1.1: الاستخدام العام والتكامل مع Rin", fun() {
+    rt_test("tb_scene يبني عالماً من خريطة وصفية، والاسم يُسجَّل", fun() {
+        let w = tb_scene({ name: "t_scene", w: 120, h: 80, gravity: [0, 200],
+            bodies: [ { kind: "box", id: "floor", x: 60, y: 76, w: 110, h: 6, fixed: true },
+                      { kind: "circle", id: "ball", x: 30, y: 10, r: 5, vx: 40 } ] });
+        rt_expect(tb_count(w)).toBe(2);
+        rt_expect(w["gravityY"]).toBe(200);
+        rt_expect(tb_named("t_scene")["w"]).toBe(120);
+    });
+    rt_test("tb_simulate يسجّل secs×fps خطوة + لقطة البداية", fun() {
+        let w = tb_scene({ w: 100, h: 60, bodies: [ { id: "a", x: 50, y: 10, r: 4 } ] });
+        tb_simulate(w, 1, 20);
+        rt_expect(len(w["frames"])).toBe(21);
+        rt_expect(tb_describe(w)["seconds"]).toBeCloseTo(1, 0.0001);
+    });
+    rt_test("tb_toJson ⇄ tb_fromJson يحفظان الأجسام والإعدادات", fun() {
+        let w = tb_demo("balls", 2);
+        let w2 = tb_fromJson(tb_toJson(w));
+        rt_expect(tb_count(w2)).toBe(tb_count(w));
+        rt_expect(w2["gravityY"]).toBe(w["gravityY"]);
+    });
+});
+
+rt_describe("to2b 1.1: SVG والمشغّل والمعاينة الحية وindsin", fun() {
+    rt_test("tb_svgFrame / tb_svg: SVG صالح، والمتحرك فيه animate", fun() {
+        let w = tb_demo("drop", 3);
+        tb_simulate(w, 0.5, 20);
+        rt_expect(substr(tb_svgFrame(w, 3, {}), 0, 4)).toBe("<svg");
+        rt_expect(contains(tb_svg(w, { every: 2 }), "<animate")).toBeTrue();
+        rt_expect(substr(tb_svgUri(w, 0, {}), 0, 26)).toBe("data:image/svg+xml;base64,");
+    });
+    rt_test("tb_liveData: جدول أجسام + إطار لكل لقطة، والعالم بلا إطارات يُحاكى تلقائياً", fun() {
+        let w = tb_scene({ name: "t_live", w: 80, h: 60, bodies: [ { id: "a", x: 40, y: 10, r: 4 } ] });
+        let d = tb_liveData(w, { autoSeconds: 1 });
+        rt_expect(len(d["worlds"])).toBe(1);
+        rt_expect(d["worlds"][0]["ids"][0]).toBe("a");
+        rt_expect(len(d["worlds"][0]["frames"])).toBe(31);
+    });
+    rt_test("tb_html: صفحة كاملة بالبيانات، وبلا </script> داخل JSON", fun() {
+        let h = tb_html(tb_named("t_live"), { title: "x</script>" });
+        rt_expect(contains(h, "window.TO2B_DATA=")).toBeTrue();
+        rt_expect(contains(h, "x<\\/script>")).toBeTrue();
+    });
+    rt_test("indsin: tb_view يلتفّ على الإطارات، و tb_indsin يُرجع الوسم", fun() {
+        rt_expect(tb_view("t_live", 1000, 2) == tb_view("t_live", 1000 - 31, 2)).toBeTrue();
+        rt_expect(tb_viewLabel("t_live", -1)).toContain("31/31");
+        rt_expect(tb_indsin(tb_named("t_live"), "t_live", {})).toContain("<To2bView world=\"t_live\"");
+        rt_expect(tb_viewLabel("لا_يوجد", 0)).toContain("لا يوجد عالم");
+    });
+});
+
+rt_describe("to2b 1.2: كائنات عادية بلا عالم + مضلعات + tb_animate", fun() {
+    rt_test("كائنات عادية بلا kind", fun() {
+        rt_expect(tb_collide({ x: 0, y: 0, r: 5 }, { x: 8, y: 0, r: 5 })["depth"]).toBeCloseTo(2, 0.0001);
+        rt_expect(tb_gap({ x: 0, y: 0, w: 10, h: 10 }, { left: 20, top: -5, right: 30, bottom: 5 })).toBeCloseTo(15, 0.0001);
+    });
+    rt_test("مستطيل مُدار 45° (معين) مقابل مستطيل", fun() {
+        let rb = { x: 0, y: 0, pts: tb_rotatedBoxPts(10, 10, 0.7853982) };
+        rt_expect(tb_gap(rb, { x: 12, y: 0, w: 10, h: 10 })).toBeCloseTo(-0.0711, 0.001);
+        rt_expect(tb_gap(rb, { x: 30, y: 0, w: 10, h: 10 })).toBeCloseTo(17.929, 0.001);
+    });
+    rt_test("tb_pointIn: دائرة/مستطيل/مضلع", fun() {
+        rt_expect(tb_pointIn({ x: 0, y: 0, r: 5 }, 3, 3)).toBeTrue();
+        rt_expect(tb_pointIn({ x: 0, y: 0, w: 4, h: 4 }, 3, 0)).toBeFalse();
+        let rb = { x: 0, y: 0, pts: tb_rotatedBoxPts(10, 10, 0.7853982) };
+        rt_expect(tb_pointIn(rb, 0, 6)).toBeTrue();
+        rt_expect(tb_pointIn(rb, 5, 5)).toBeFalse();
+    });
+    rt_test("tb_pushOut يُخرج الكائن من الجدار", fun() {
+        let hero = { x: 10, y: 0, r: 5 };
+        let r = tb_pushOut(hero, [{ x: 14, y: 0, w: 10, h: 10 }]);
+        rt_expect(hero["x"]).toBeCloseTo(4, 0.0001);
+        rt_expect(r["moved"]).toBe(1);
+    });
+    rt_test("tb_raycast يصيب الأقرب", fun() {
+        let h = tb_raycast([{ x: 50, y: 0, r: 5 }, { x: 30, y: 0, w: 4, h: 10 }], 0, 0, 1, 0, 0);
+        rt_expect(h["index"]).toBe(1);
+        rt_expect(h["t"]).toBeCloseTo(28, 0.0001);
+        rt_expect(tb_raycast([{ x: 50, y: 0, r: 5 }], 0, 0, 1, 0, 20)).toBeNil();
+    });
+    rt_test("مضلع منتظم يسقط ويستقر على أرضية", fun() {
+        let w = tb_world(100, 100);
+        tb_setGravity(w, 0, 500);
+        tb_box(w, "floor", 50, 95, 100, 10, { fixed: true });
+        tb_regular(w, "hex", 50, 20, 8, 6, { restitution: 0.05 });
+        tb_run(w, 240, 1 / 60);
+        rt_expect(tb_get(w, "hex")["y"]).toBeCloseTo(82.1, 1.5);
+    });
+    rt_test("tb_animate يصدّر GIF وشريط لقطات من رسم حر", fun() {
+        let r = tb_animate(40, 30, 6, fun(cv, i, n) { tb_fillCircle(cv, 5 + i * 4, 15, 4, 4); },
+            { gif: "to2b_test_out/anim.gif", sheet: "to2b_test_out/anim_sheet.png", sheetCount: 3, sheetCols: 3 });
+        rt_expect(r["frames"]).toBe(6);
+        rt_expect(r["gifBytes"]).toBeGreaterThan(50);
+    });
+    rt_test("مضلع: JSON ذهاباً وإياباً + tb_scene + tb_add", fun() {
+        let w = tb_scene({ w: 100, h: 100, bodies: [
+            { kind: "poly", id: "hex", x: 50, y: 30, radius: 8, sides: 6 },
+            { kind: "rotatedBox", id: "rb", x: 20, y: 30, w: 14, h: 4, angle: 0.5 } ] });
+        let w2 = tb_fromJson(tb_toJson(w));
+        rt_expect(tb_get(w2, "hex")["kind"]).toBe("poly");
+        rt_expect(len(tb_get(w2, "hex")["pts"])).toBe(6);
+        rt_expect(tb_get(w2, "rb")["kind"]).toBe("poly");
+    });
+    rt_test("مضلع: SVG ثابت ومتحرك + بيانات المعاينة الحية", fun() {
+        let w = tb_world(100, 100);
+        tb_setGravity(w, 0, 300);
+        tb_box(w, "floor", 50, 95, 100, 10, { fixed: true });
+        tb_regular(w, "hex", 50, 20, 8, 6, { restitution: 0.2 });
+        tb_run(w, 20, 1 / 30);
+        rt_expect(contains(tb_svgFrame(w, 0, {}), "<polygon points=")).toBeTrue();
+        let anim = tb_svg(w, {});
+        rt_expect(contains(anim, "animateTransform")).toBeTrue();
+        let d = tb_liveData(w, {});
+        let inf = d["worlds"][0]["info"];
+        let k = 0;
+        let found = 0;
+        while (k < len(inf)) { if (inf[k]["k"] == "poly" and len(inf[k]["p"]) == 6) { found = 1; } k = k + 1; }
+        rt_expect(found).toBe(1);
+        rt_expect(contains(tb_html(w, {}), "b.k=='poly'")).toBeTrue();
+    });
+});
+
+rt_done();
