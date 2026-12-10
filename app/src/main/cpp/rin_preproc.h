@@ -86,6 +86,51 @@ inline bool needsPreprocess(const std::string& s) {
     return false;
 }
 
+
+// ---- ملف ماكرو `.rinm` (docs/FILE_EXTENSIONS.md) ----
+// امتداد لغوي لملفات «ماكروات فقط»: توجيهات RIN___ وتعليقات وأسطر فارغة، بلا أي شيفرة Rin.
+// يُضمَّن بـ `RIN___include "x.rinm"`؛ وعند تضمينه يفحصه المعالج بهذه الدالة (وتفحصه `rin check x.rinm`).
+// يعيد قائمة (سطر، رسالة) لكل مخالفة؛ فارغة = الملف سليم.
+inline std::vector<std::pair<int, std::string>> macroFileProblems(const std::string& text) {
+    static const char* const allowed[] = {"define", "undef", "if", "ifdef", "ifndef", "elif", "else", "endif", "include",
+                                          "pragma", "error", "warning", "assert", "container", "endcontainer", "alias", "unalias",
+                                          "def", "un", "ifd", "ifn", "ei", "el", "fi", "inc", "ct", "endct", "err", "warn"};
+    std::vector<std::pair<int, std::string>> out;
+    bool inContainer = false, continued = false;
+    int line = 0;
+    size_t pos = 0;
+    while (pos <= text.size()) {
+        size_t nl = text.find('\n', pos);
+        std::string ln = text.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
+        pos = nl == std::string::npos ? text.size() + 1 : nl + 1;
+        ++line;
+        size_t a = 0, b = ln.size();
+        while (a < b && (ln[a] == ' ' || ln[a] == '\t' || ln[a] == '\r')) a++;
+        while (b > a && (ln[b - 1] == ' ' || ln[b - 1] == '\t' || ln[b - 1] == '\r')) b--;
+        std::string t = ln.substr(a, b - a);
+        const bool wasContinued = continued;
+        continued = !t.empty() && t.back() == '\\';
+        if (t.empty() || wasContinued) continue;
+        if (t.compare(0, 6, "RIN___") == 0) {
+            size_t e = 6;
+            while (e < t.size() && (std::isalnum((unsigned char)t[e]) || t[e] == '_')) e++;
+            std::string d = t.substr(6, e - 6);
+            if (d == "endcontainer" || d == "endct") { inContainer = false; continue; }
+            if (inContainer) continue;
+            if (d == "container" || d == "ct") { inContainer = true; continue; }
+            bool ok = false;
+            for (const char* x : allowed) if (d == x) { ok = true; break; }
+            if (!ok) out.push_back({line, "directive `RIN___" + d + "` generates code and is not allowed in a .rinm macro file"});
+            continue;
+        }
+        if (inContainer) continue;                       // جسم قالب RIN___container: نص خام
+        if (t.compare(0, 2, "//") == 0) continue;         // تعليق
+        out.push_back({line, "Rin code outside a RIN___ directive: a .rinm file may contain only macro directives and comments"});
+    }
+    if (inContainer) out.push_back({line, "RIN___container without RIN___endcontainer"});
+    return out;
+}
+
 namespace detail {
 
 inline bool idStart(unsigned char c) { return std::isalpha(c) || c == '_' || c >= 0x80; }
@@ -968,6 +1013,10 @@ private:
         for (auto& c : cands) if (readAny(c, text)) { found = c; break; }
         if (found.empty()) { err(line, "cannot open include file `" + rel + "`"); return; }
         if (once.count(found)) return;
+        if (found.size() > 5 && found.compare(found.size() - 5, 5, ".rinm") == 0) {   // ملف ماكرو: ماكروات فقط
+            auto bad = macroFileProblems(text);
+            if (!bad.empty()) { err(line, "`" + rel + "` line " + std::to_string(bad[0].first) + ": " + bad[0].second); return; }
+        }
         for (auto& s : stack) if (s == found) { err(line, "recursive RIN___include of `" + rel + "`"); return; }
         stack.push_back(found);
         included.push_back(found);
