@@ -1,0 +1,87 @@
+// to2b_v11_tests.rin — اختبارات إضافات to2b 1.1 (مواصفة/JSON/استعلامات/إرجاع/SVG/المعاينة الحيّة/جسر indsin)
+//   rin tests/to2b_v11_tests.rin        (من جذر المشروع)
+@import "rintest";
+@import "lib/to2b.og.rin";
+
+fun t_spec() {
+    return { name: "t11", w: 200, h: 120, gravity: [0, 400],
+             bodies: [ { id: "floor", kind: "box", x: 100, y: 114, w: 200, h: 8, fixed: true },
+                       { id: "ball", x: 40, y: 20, r: 8, vx: 80, color: "red" },
+                       { id: "crate", x: 120, y: 30, w: 14, h: 14 } ] };
+}
+
+rt_describe("to2b 1.1: الاستعمال العام", fun() {
+    rt_test("tb_fromSpec يبني العالم ويسجّل اسمه", fun() {
+        let w = tb_fromSpec(t_spec());
+        rt_expect(tb_count(w)).toBe(3);
+        rt_expect(w["gravityY"]).toBe(400);
+        rt_expect(tb_named("t11") == w).toBe(true);
+        rt_expect(tb_get(w, "ball")["kind"]).toBe("circle");
+        rt_expect(tb_get(w, "crate")["kind"]).toBe("box");
+    });
+    rt_test("tb_toJson ثم tb_fromJson يحفظ الأجسام والجاذبية", fun() {
+        let w2 = tb_fromJson(tb_toJson(tb_fromSpec(t_spec())));
+        rt_expect(tb_count(w2)).toBe(3);
+        rt_expect(w2["gravityY"]).toBe(400);
+        rt_expect(tb_get(w2, "floor")["fixed"]).toBe(true);
+    });
+    rt_test("tb_save / tb_load", fun() {
+        let n = tb_save(tb_fromSpec(t_spec()), "to2b_test_out/spec.json");
+        rt_expect(n).toBeGreaterThan(50);
+        rt_expect(tb_count(tb_load("to2b_test_out/spec.json"))).toBe(3);
+    });
+    rt_test("tb_pointQuery / tb_bodyAt", fun() {
+        let w = tb_fromSpec(t_spec());
+        rt_expect(len(tb_pointQuery(w, 40, 20))).toBe(1);
+        rt_expect(tb_bodyAt(w, 100, 114)).toBe("floor");
+        rt_expect(tb_bodyAt(w, 5, 5)).toBeNil();
+    });
+    rt_test("tb_raycast: أقرب إصابة، وignore يتجاوز جسماً", fun() {
+        let w = tb_fromSpec(t_spec());
+        let h = tb_raycast(w, 0, 20, 1, 0, 500, nil);
+        rt_expect(h["id"]).toBe("ball");
+        rt_expect(h["dist"]).toBeCloseTo(32, 0.001);
+        rt_expect(tb_raycast(w, 120, 0, 0, 1, 500, { ignore: "crate" })["id"]).toBe("floor");
+        rt_expect(tb_raycast(w, 0, 5, 1, 0, 500, nil)).toBeNil();
+    });
+    rt_test("tb_rewind يعيد الحالة ويقصّ الإطارات", fun() {
+        let w = tb_fromSpec(t_spec());
+        tb_run(w, 30, 1 / 30);
+        let x5 = w["frames"][5]["bodies"][1]["x"];
+        tb_rewind(w, 5);
+        rt_expect(tb_frameCount(w)).toBe(6);
+        rt_expect(tb_get(w, "ball")["x"]).toBeCloseTo(x5, 0.0001);
+        rt_expect(tb_stats(w)["frames"]).toBe(6);
+    });
+});
+
+rt_describe("to2b 1.1: SVG والمعاينة الحيّة وindsin", fun() {
+    rt_test("tb_svg / tb_uri / tb_animSvg", fun() {
+        let w = tb_fromSpec(t_spec());
+        tb_run(w, 20, 1 / 30);
+        rt_expect(tb_svg(w, 10, { labels: true })).toContain("<circle");
+        rt_expect(tb_uri(w, -1, {})).toContain("data:image/svg+xml;base64,");
+        rt_expect(tb_animSvg(w, {})).toContain("<animate");
+        rt_expect(tb_hexColor(w, 4)).toBe("#ef5350");
+    });
+    rt_test("tb_liveData: أجسام + إطارات + أحداث", fun() {
+        let w = tb_fromSpec(t_spec());
+        tb_live(w, { steps: 15, dt: 1 / 30 });
+        let d = tb_liveData(w);
+        rt_expect(len(d["bodies"])).toBe(3);
+        rt_expect(len(d["frames"])).toBe(16);
+        rt_expect(len(d["frames"][0]["b"])).toBe(3);
+        rt_expect(d["name"]).toBe("t11");
+    });
+    rt_test("جسر indsin: Info / Next / Height / Placeholder", fun() {
+        let w = tb_fromSpec(t_spec());
+        tb_run(w, 9, 1 / 30);
+        rt_expect(tb_indsinInfo("t11", 3, 0)).toContain("frame 4/10");
+        rt_expect(tb_indsinNext("t11", 9, 1)).toBe(0);
+        rt_expect(tb_indsinNext("t11", 0, -1)).toBe(9);
+        rt_expect(tb_indsinHeight("t11", 320, 0)).toBe(192);
+        rt_expect(tb_indsinUri("nope", 0, 320, "dark", 0)).toContain("data:image/svg+xml");
+    });
+});
+
+rt_done();
