@@ -1,0 +1,10 @@
+// settings.rind — بيانات بحرفيات Rin فقط: مفاتيح بلا اقتباس، تعليقات، فاصلة أخيرة في الخرائط.
+{
+    name: "rin-demo",
+    version: "1.2.0",
+    debug: false,
+    ports: [80, 443, 8080],
+    limits: { timeout: 30, retries: 3, ratio: 1.5 * 2 },
+    tags: ["ui", "demo"],
+    owner: nil,
+}
