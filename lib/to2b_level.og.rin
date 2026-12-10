@@ -1,0 +1,322 @@
+// ============================================================================
+//  lib/to2b_level.og.rin  —  امتداد to2b: محمّل المراحل (Levels) من رسم نصّي
+// ============================================================================
+//  استيراد:
+//    @import "lib/to2b.og.rin";
+//    @import "lib/to2b_level.og.rin";
+//
+//  ارسم المرحلة بنص، كل حرف خلية (tile × tile وحدة):
+//      #  جدار ثابت (تُدمج الخلايا المتجاورة في مستطيلات قليلة)     =  منصّة ثابتة (لون مختلف)
+//      o  كرة ديناميكية          x  صندوق ديناميكي        P  اللاعب (دائرة "player")
+//      $  عملة تُجمَع             ^  خطر (يعيد اللاعب لنقطة البدء)    G  الهدف
+//      .  أو مسافة = فراغ
+//  مثال:
+//      let w = tl_load([ "##########",
+//                        "#P.....$G#",
+//                        "##########" ], { tile: 10, gravity: [0, 300] });
+//      tl_attach(w, {});  tb_run(w, 120, 1 / 30);   // ثم tl_stats(w)
+//  أحداث: "coin" و"hurt" و"dead" و"win". الكل بـ tl_ (والداخلية tl__). الحالة: world["level"].
+// ============================================================================
+
+let TL_VERSION = "1.0.0";
+
+fun tl_version() { return TL_VERSION; }
+
+fun tl__opt(opts, key, dflt) {
+    if (opts == nil) { return dflt; }
+    if (has(opts, key)) { return opts[key]; }
+    return dflt;
+}
+
+fun tl__rows(src) {
+    if (type(src) == "string") { return split(src, "\n"); }
+    return src;
+}
+
+fun tl__charAt(rows, r, c) {
+    if (r < 0 or r >= len(rows)) { return " "; }
+    let line = rows[r];
+    if (c < 0 or c >= len(line)) { return " "; }
+    return substr(line, c, 1);
+}
+
+// يدمج خلايا حرف الجدار: أشرطة أفقية ثم دمج الأشرطة المتطابقة رأسياً ⇒ [{c0, c1, r0, r1}]
+fun tl__mergeRects(rows, ch, cols) {
+    let rects = [];
+    let open = {};
+    let r = 0;
+    while (r <= len(rows)) {
+        let runs = [];
+        if (r < len(rows)) {
+            let c = 0;
+            while (c < cols) {
+                if (tl__charAt(rows, r, c) == ch) {
+                    let c0 = c;
+                    while (c < cols and tl__charAt(rows, r, c) == ch) { c = c + 1; }
+                    push(runs, [c0, c - 1]);
+                } else { c = c + 1; }
+            }
+        }
+        let nextOpen = {};
+        for (let run in runs) {
+            let key = str(run[0]) + ":" + str(run[1]);
+            if (has(open, key)) {
+                let rc = open[key];
+                rc["r1"] = r;
+                nextOpen[key] = rc;
+                remove(open, key);
+            } else {
+                let rc2 = { c0: run[0], c1: run[1], r0: r, r1: r };
+                push(rects, rc2);
+                nextOpen[key] = rc2;
+            }
+        }
+        open = nextOpen;
+        r = r + 1;
+    }
+    return rects;
+}
+
+// يبني عالماً من المرحلة. opts: tile (8)، gravity [gx, gy]، name، walls (false)،
+// playerR (نسبة من tile، 0.38)، lives (3)، requireAll (هل يلزم جمع كل العملات للفوز)، restitution (0.1)،
+// bind: "platformer" | "topdown" (يربط عصا تحكّم باللاعب) مع bindOpts: { speed, jump, accel, … } لـ tb_bindJoy، seed، restitution، friction
+fun tl_load(src, opts) {
+    let rows = tl__rows(src);
+    let tile = tl__opt(opts, "tile", 8);
+    let cols = 0;
+    for (let line in rows) { if (len(line) > cols) { cols = len(line); } }
+    let world = tb_world(cols * tile, len(rows) * tile);
+    world["walls"] = tl__opt(opts, "walls", false);
+    if (opts != nil and has(opts, "name")) { tb_name(world, opts["name"]); }
+    if (opts != nil and has(opts, "seed")) { world["seed"] = opts["seed"]; }
+    // مراحل المنصّات تحتاج ارتداداً منخفضاً (الافتراضي في to2b 0.85)؛ يُضبط 0.1 ما لم تحدّد restitution
+    world["restitution"] = tl__opt(opts, "restitution", 0.1);
+    if (opts != nil and has(opts, "friction")) { world["friction"] = opts["friction"]; }
+    let g = tl__opt(opts, "gravity", [0, 0]);
+    tb_setGravity(world, g[0], g[1]);
+    let lv = {
+        tile: tile, cols: cols, rows: rows, coins: [], hazards: [], goal: nil, spawn: nil,
+        score: 0, collected: 0, total: 0, deaths: 0, lives: tl__opt(opts, "lives", 3), maxLives: tl__opt(opts, "lives", 3),
+        state: "playing", requireAll: tl__opt(opts, "requireAll", false), playerId: tl__opt(opts, "playerId", "player"),
+        playerR: tile * tl__opt(opts, "playerR", 0.38), wallCount: 0, coinValue: tl__opt(opts, "coinValue", 10), won: false
+    };
+    world["level"] = lv;
+    // الجدران والمنصّات: مستطيلات مدموجة
+    let kinds = [["#", "w", "gray"], ["=", "p", "teal"]];
+    for (let kd in kinds) {
+        let rects = tl__merge(rows, kd[0], cols);
+        let n = 0;
+        for (let rc in rects) {
+            let w = (rc["c1"] - rc["c0"] + 1) * tile;
+            let h = (rc["r1"] - rc["r0"] + 1) * tile;
+            tb_box(world, kd[1] + str(n), rc["c0"] * tile + w / 2, rc["r0"] * tile + h / 2, w, h, { fixed: true, color: kd[2] });
+            n = n + 1;
+            lv["wallCount"] = lv["wallCount"] + 1;
+        }
+    }
+    let balls = 0;
+    let crates = 0;
+    let r = 0;
+    while (r < len(rows)) {
+        let c = 0;
+        while (c < cols) {
+            let ch = tl__charAt(rows, r, c);
+            let cx = c * tile + tile / 2;
+            let cy = r * tile + tile / 2;
+            if (ch == "o") {
+                balls = balls + 1;
+                tb_circle(world, "ball" + str(balls), cx, cy, tile * 0.4, { color: "red" });
+            } else if (ch == "x") {
+                crates = crates + 1;
+                tb_box(world, "crate" + str(crates), cx, cy, tile * 0.9, tile * 0.9, { color: "orange" });
+            } else if (ch == "P") {
+                lv["spawn"] = [cx, cy];
+            } else if (ch == "$") {
+                push(lv["coins"], { id: "coin" + str(len(lv["coins"])), x: cx, y: cy, got: false });
+            } else if (ch == "^") {
+                push(lv["hazards"], { x: cx, y: cy + tile * 0.15, w: tile * 0.8, h: tile * 0.7 });
+            } else if (ch == "G") {
+                lv["goal"] = { x: cx, y: cy, w: tile * 0.9, h: tile * 0.9 };
+            }
+            c = c + 1;
+        }
+        r = r + 1;
+    }
+    lv["total"] = len(lv["coins"]);
+    if (lv["spawn"] != nil) {
+        tb_circle(world, lv["playerId"], lv["spawn"][0], lv["spawn"][1], lv["playerR"], { color: "green" });
+        let bind = tl__opt(opts, "bind", "");
+        if (bind != "") {
+            let j = tb_joystick(world, { buttons: ["A"] });
+            let bo = { mode: bind };
+            let extra = tl__opt(opts, "bindOpts", nil);
+            if (extra != nil) { for (let k in keys(extra)) { bo[k] = extra[k]; } }
+            tb_bindJoy(world, lv["playerId"], j, bo);
+            lv["joy"] = j;
+        }
+    }
+    return world;
+}
+
+fun tl__merge(rows, ch, cols) { return tl__mergeRects(rows, ch, cols); }
+
+fun tl_level(world) {
+    if (has(world, "level")) { return world["level"]; }
+    return nil;
+}
+
+// الحرف في خلية (col,row) من الرسم الأصلي
+fun tl_cell(world, col, row) {
+    let lv = tl_level(world);
+    if (lv == nil) { return " "; }
+    return tl__charAt(lv["rows"], row, col);
+}
+
+// مركز الخلية بوحدات العالم
+fun tl_worldPos(world, col, row) {
+    let lv = tl_level(world);
+    return [col * lv["tile"] + lv["tile"] / 2, row * lv["tile"] + lv["tile"] / 2];
+}
+
+// الخلية (col,row) التي تحتوي نقطة العالم (x,y)
+fun tl_gridPos(world, x, y) {
+    let lv = tl_level(world);
+    return [floor(x / lv["tile"]), floor(y / lv["tile"])];
+}
+
+// يعيد اللاعب إلى نقطة البدء بلا سرعة
+fun tl_respawn(world) {
+    let lv = tl_level(world);
+    if (lv == nil or lv["spawn"] == nil) { return false; }
+    tb_setPosition(world, lv["playerId"], lv["spawn"][0], lv["spawn"][1]);
+    tb_setVelocity(world, lv["playerId"], 0, 0);
+    return true;
+}
+
+// يعيد المرحلة كاملةً: العملات والنتيجة والأرواح والحالة
+fun tl_reset(world) {
+    let lv = tl_level(world);
+    if (lv == nil) { return world; }
+    for (let c in lv["coins"]) { c["got"] = false; }
+    lv["score"] = 0;
+    lv["collected"] = 0;
+    lv["deaths"] = 0;
+    lv["lives"] = lv["maxLives"];
+    lv["state"] = "playing";
+    tl_respawn(world);
+    return world;
+}
+
+// حدود النتيجة والحالة
+fun tl_stats(world) {
+    let lv = tl_level(world);
+    if (lv == nil) { return nil; }
+    return { score: lv["score"], collected: lv["collected"], total: lv["total"], deaths: lv["deaths"],
+             lives: lv["lives"], state: lv["state"], frame: world["frame"] };
+}
+
+// يُستدعى قبل كل خطوة: جمع العملات + الأخطار + الهدف
+fun tl_tick(world) {
+    let lv = tl_level(world);
+    if (lv == nil or lv["state"] != "playing") { return world; }
+    let p = tb_get(world, lv["playerId"]);
+    if (p == nil) { return world; }
+    let cr = lv["tile"] * 0.3;
+    for (let c in lv["coins"]) {
+        if (c["got"] == false) {
+            let dx = c["x"] - p["x"];
+            let dy = c["y"] - p["y"];
+            if (sqrt(dx * dx + dy * dy) <= p["r"] + cr) {
+                c["got"] = true;
+                lv["collected"] = lv["collected"] + 1;
+                lv["score"] = lv["score"] + lv["coinValue"];
+                tb__fire(world, { type: "coin", frame: world["frame"], id: c["id"], score: lv["score"], x: c["x"], y: c["y"] });
+            }
+        }
+    }
+    for (let h in lv["hazards"]) {
+        if (lv["state"] == "playing" and tb_overlaps({ id: "hz", kind: "box", x: h["x"], y: h["y"], w: h["w"], h: h["h"], r: 0 }, p)) {
+            lv["deaths"] = lv["deaths"] + 1;
+            lv["lives"] = lv["lives"] - 1;
+            tb__fire(world, { type: "hurt", frame: world["frame"], lives: lv["lives"], x: p["x"], y: p["y"] });
+            if (lv["lives"] <= 0) {
+                lv["state"] = "dead";
+                tb__fire(world, { type: "dead", frame: world["frame"], score: lv["score"] });
+            } else {
+                tl_respawn(world);
+            }
+        }
+    }
+    if (lv["state"] == "playing" and lv["goal"] != nil) {
+        let gl = lv["goal"];
+        if (tb_overlaps({ id: "gl", kind: "box", x: gl["x"], y: gl["y"], w: gl["w"], h: gl["h"], r: 0 }, p)) {
+            if (lv["requireAll"] == false or lv["collected"] >= lv["total"]) {
+                lv["state"] = "won";
+                tb__fire(world, { type: "win", frame: world["frame"], score: lv["score"], collected: lv["collected"], total: lv["total"] });
+            }
+        }
+    }
+    return world;
+}
+
+fun tl_step(world, dt) {
+    tl_tick(world);
+    return tb_step(world, dt);
+}
+
+fun tl_attach(world, opts) {
+    if (has(world, "tlAttached") and world["tlAttached"]) { return world; }
+    world["tlAttached"] = true;
+    let prev = world["onTick"];
+    world["onTick"] = fun(w, frame) {
+        if (prev != nil) { prev(w, frame); }
+        tl_tick(w);
+    };
+    return world;
+}
+
+// صفوف المرحلة الأصلية (للتحقق/الحفظ)
+fun tl_toRows(world) {
+    let lv = tl_level(world);
+    if (lv == nil) { return []; }
+    return lv["rows"];
+}
+
+fun tl_toText(world) {
+    return join(tl_toRows(world), "\n");
+}
+
+// طبقة SVG: عملات ذهبية (المجموعة تختفي)، أخطار حمراء مثلثة، هدف أخضر
+fun tl_svgLayer(world) {
+    let lv = tl_level(world);
+    if (lv == nil) { return ""; }
+    let out = "<g class=\"tl\">";
+    let t = lv["tile"];
+    for (let c in lv["coins"]) {
+        if (c["got"] == false) {
+            out = out + "<circle cx=\"" + str(c["x"]) + "\" cy=\"" + str(c["y"]) + "\" r=\"" + str(round(t * 0.3 * 100) / 100) +
+                  "\" fill=\"#ffd23f\" stroke=\"#b8860b\" stroke-width=\"0.5\"/>";
+        }
+    }
+    for (let h in lv["hazards"]) {
+        let x0 = h["x"] - h["w"] / 2;
+        let x1 = h["x"] + h["w"] / 2;
+        let yb = h["y"] + h["h"] / 2;
+        let yt = h["y"] - h["h"] / 2;
+        out = out + "<path d=\"M" + str(x0) + " " + str(yb) + "L" + str(h["x"]) + " " + str(yt) + "L" + str(x1) + " " + str(yb) +
+              "Z\" fill=\"#e5484d\"/>";
+    }
+    if (lv["goal"] != nil) {
+        let gl = lv["goal"];
+        out = out + "<rect x=\"" + str(gl["x"] - gl["w"] / 2) + "\" y=\"" + str(gl["y"] - gl["h"] / 2) + "\" width=\"" + str(gl["w"]) +
+              "\" height=\"" + str(gl["h"]) + "\" rx=\"1\" fill=\"#30a46c\" fill-opacity=\"0.8\" stroke=\"#1b6b46\" stroke-width=\"0.5\"/>";
+    }
+    return out + "</g>";
+}
+
+// رسم الحالة الحالية مع عناصر المرحلة
+fun tl_svg(world, opts) {
+    let s = tb_svgFrame(world, -1, opts);
+    let n = len(s);
+    return substr(s, 0, n - 6) + tl_svgLayer(world) + "</svg>";
+}
