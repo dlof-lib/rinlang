@@ -1,0 +1,65 @@
+// كل الأشكال — ملف .r3d (قيم حرفية فقط): يقرؤه Rin (d3_parse) وC++ (rin3d) وC# (Rin3D)
+@make.scene "Shapes"
+    background: "#0F1222"
+.end;
+
+@make.cube "Box"
+    size: 2
+    color: "#7C5CFF"
+    position: (0, 1, 0)
+    rotation: (30, 45, 0)
+.end;
+
+@make.كرة "قمر"
+    نصف_قطر: 0.8
+    لون: "برتقالي"
+    موضع: (-3, 0.8, 0.5)
+.end;
+
+@make.group "Stand"
+    position: (3, 0, 0)
+    rotation: (0, 20, 0)
+    @make.cylinder "Can"
+        radius: 0.5
+        height: 1.4
+        color: "teal"
+        position: (0, 0.7, 0)
+    .end;
+    @make.cone "Tip"
+        radius: 0.5
+        height: 0.8
+        color: "pink"
+        position: (0, 1.8, 0)
+        wire: true
+    .end;
+.end;
+
+@make.pyramid "Pyr"
+    size: 1.4
+    color: "green"
+    position: (0.5, 0.7, -3)
+.end;
+
+@make.torus "Ring"
+    radius: 0.9
+    tube: 0.22
+    color: "gold"
+    position: (-1, 1.15, 2.6)
+    rotation: (90, 0, 0)
+    opacity: 0.8
+.end;
+
+@make.plane "Floor"
+    size: (10, 1, 8)
+    color: "#2A3150"
+.end;
+
+@make.camera
+    yaw: 30
+    pitch: 24
+.end;
+
+@make.light
+    direction: (-0.4, 1, 0.6)
+    ambient: 0.3
+.end;
