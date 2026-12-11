@@ -57,7 +57,7 @@ object BuiltinLibraries {
     fun categoryOf(displayName: String): LibCategory = when (displayName) {
         "indsinicons", "indsinlive", "inputkit", "rinxg", "previewkit", "twinkling-stars" -> LibCategory.UI
         "oglang", "ringo", "langkit", "astwalk", "envkit", "lexkit", "parsekit", "runkit", "bob" -> LibCategory.LANGUAGE
-        "movingmask", "physics", "to2b", "to2b_joints", "to2b_zones", "to2b_ai", "to2b_level" -> LibCategory.GAMES
+        "movingmask", "physics", "to2b", "to2b_joints", "to2b_zones", "to2b_ai", "to2b_level", "3d" -> LibCategory.GAMES
         "syskit", "cakea", "ghpublish", "passkit", "passkitlang", "passkitcrypt", "passkitdb" -> LibCategory.SYSTEM
         else -> LibCategory.DATA
     }
@@ -230,6 +230,11 @@ object BuiltinLibraries {
             "أقنعة متحركة فوق الحاويات والحلقات: فيزياء وحركة (seek/patrol/orbit/سرب/تشكيلات)، آلة حالات، تسلسل JSON، فهرسة مكانية، مؤقتات، FPS وخطوة زمنية ثابتة، أحجام شاشة متجاوبة، أنواع شريط تحميل، لمس وسلاسة حركة، عملات ونقاط، عصا تحكّم وأزرار افتراضية، وقناع منزلق فوق مصفوفات وشبكات، مع تكامل اختياري مع Indsin",
             "mm_new • mm_spawn • mm_tick • mm_flockStep • mm_fsmFire • mm_serialize • mm_setViewport • mm_progressTick • mm_smoothFollow • mm_collectCoinsNear • mm_joystickUpdate • mm_buttonPress",
             iconRes = R.drawable.ic_lib_movingmask
+        ),
+        BuiltinLibraryInfo(
+            "lib/3d.og.rin", "3d",
+            "مجسّمات ثلاثية الأبعاد بكتل تصريحية @make.cube \"Box\" … .end; أو بدوال Rin (d3_cube/d3_sphere/…): مكعب وكرة وأسطوانة ومخروط وهرم ومستوى وحلقة ومجموعات متداخلة، أسماء عربية للأشكال والخصائص، كاميرا مدارية وضوء وتظليل، دوران متحرك spin، SVG بنفس النتيجة بايتاً ببايت في Rin وC++ (rin3d.hpp) وC# (Rin3D.cs)، ملفات .r3d، JSON، شاشة «3d Live» بالرسم الأصلي، ومكوّنا indsin <View3D>/<Player3D>",
+            "d3_cube • d3_sphere • d3_cylinder • d3_cone • d3_pyramid • d3_plane • d3_torus • d3_group • d3_make • d3_move • d3_rotate • d3_spin • d3_hsl • d3_svg • d3_exportSvg • d3_html • d3_parse • d3_toJson • d3_view"
         ),
         BuiltinLibraryInfo(
             "lib/to2b.og.rin", "to2b",
