@@ -104,6 +104,7 @@
 | `to2b_zones` | امتداد to2b: مناطق حسّاسة ومجالات قوى — رياح وطفو وجاذبية نقطية ونقل آني وأحداث دخول/خروج | 11.4 KB |
 | `to2b_ai` | امتداد to2b: ذكاء وتوجيه — seek/arrive/follow/patrol/سرب/تجنّب عوائق/رؤية | 15.5 KB |
 | `to2b_level` | امتداد to2b: محمّل مراحل من رسم نصّي — جدران مدموجة وعملات وأخطار وهدف وأرواح | 12.4 KB |
+| `3d` | مجسّمات ثلاثية الأبعاد: كتل `@make.cube "Box" … .end;` أو دوال `d3_*` — 7 أشكال ومجموعات، أسماء عربية، كاميرا وضوء، SVG/HTML/JSON/.r3d، شاشة 3d Live، `<View3D>` في indsin، ومحرّكا C++ وC# مطابقان | 56.5 KB |
 | `tree` | Rin Tree Pro — general-purpose tree values. | 0.9 KB |
 | `units` | Rin Units Pro — common metric, temperature and time conversions. | 0.7 KB |
 | `urlkit` | Rin URLKit Pro — URL parsing and query helpers. | 0.8 KB |
