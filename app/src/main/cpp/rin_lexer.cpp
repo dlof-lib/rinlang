@@ -3,6 +3,7 @@
 #include <cstdio>
 #include "diagnostics/source_manager.h"
 #include "rin_escape.h"   // نظام رموز الهروب الموحّد (docs/ESCAPES.md)
+#include "rin_3d_preproc.h" // مكتبة 3d: كتل @make.<شكل> "<اسم>" … .end;  (تعمل فقط مع @import "3d")
 #include "rin_preproc.h"   // المعالج المسبق (RIN___define/RIN___if/RIN___include ...) — docs/PREPROCESSOR.md
 #include <cctype>
 #include <unordered_map>
@@ -321,7 +322,7 @@ std::string rinPreprocess(std::string s, const std::string& filename) {
 }
 }  // namespace
 
-Lexer::Lexer(std::string source, std::string filename) : src(expandCludeDirective(expandPianoBlocks(rinPreprocess(std::move(source), filename), filename), filename)), file(std::move(filename)) {
+Lexer::Lexer(std::string source, std::string filename) : src(rin3d::expandBlocks(expandCludeDirective(expandPianoBlocks(rinPreprocess(std::move(source), filename), filename), filename))), file(std::move(filename)) {
     diag::globalSourceManager().addFile(file, src);
 }
 
