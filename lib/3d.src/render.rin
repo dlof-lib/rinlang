@@ -1,0 +1,381 @@
+
+// ---------------------------------------------------------------------------
+// 5) الإسقاط والتظليل وSVG
+// ---------------------------------------------------------------------------
+fun d3__worldMat(s, o, t, depth) {
+    let rot = [o["rotation"][0] + o["spin"][0] * t, o["rotation"][1] + o["spin"][1] * t, o["rotation"][2] + o["spin"][2] * t];
+    let m = d3__local(o["position"], rot, o["scale"]);
+    let p = o["parent"];
+    if (p != nil and depth < 32) {
+        if (has(s["byName"], p)) { m = d3__compose(d3__worldMat(s, s["byName"][p], t, depth + 1), m); }
+    }
+    return m;
+}
+fun d3__visible(s, o, depth) {
+    if (o["visible"] == false) { return false; }
+    let p = o["parent"];
+    if (p != nil and depth < 32) { if (has(s["byName"], p)) { return d3__visible(s, s["byName"][p], depth + 1); } }
+    return true;
+}
+
+// كل أوجه المشهد في إحداثيات العالم عند الزمن t:
+//   [{ pts: [[x,y,z]...], rgb: [r,g,b], two, wire, opacity, obj }]
+fun d3_faces(sref, t) {
+    let s = d3__resolve(sref);
+    let out = [];
+    if (s == nil) { return out; }
+    for (let o in s["objects"]) {
+        if (d3__visible(s, o, 0)) {
+            let mesh = d3_mesh(o);
+            if (mesh != nil) {
+                let m = d3__worldMat(s, o, t, 0);
+                let wv = [];
+                for (let v in mesh["v"]) { push(wv, d3__apply(m, v)); }
+                let rgb = d3_rgb(o["color"]);
+                for (let f in mesh["f"]) {
+                    let pts = [];
+                    for (let i in f) { push(pts, wv[i]); }
+                    push(out, { pts: pts, rgb: rgb, two: mesh["two"], wire: o["wire"], opacity: o["opacity"], obj: o["name"] });
+                }
+            }
+        }
+    }
+    return out;
+}
+
+// حدود المشهد: { min, max, center, radius }
+fun d3_bounds(sref, t) {
+    let fs = d3_faces(sref, t);
+    let mn = [0, 0, 0]; let mx = [0, 0, 0];
+    let first = true;
+    for (let f in fs) {
+        for (let p in f["pts"]) {
+            if (first) { mn = [p[0], p[1], p[2]]; mx = [p[0], p[1], p[2]]; first = false; }
+            else {
+                mn = [d3__min(mn[0], p[0]), d3__min(mn[1], p[1]), d3__min(mn[2], p[2])];
+                mx = [d3__max(mx[0], p[0]), d3__max(mx[1], p[1]), d3__max(mx[2], p[2])];
+            }
+        }
+    }
+    let c = [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2];
+    let r = 0;
+    for (let f in fs) {
+        for (let p in f["pts"]) {
+            let d = d3__sub(p, c);
+            let l = sqrt(d3__dot(d, d));
+            if (l > r) { r = l; }
+        }
+    }
+    return { min: mn, max: mx, center: c, radius: r };
+}
+
+// الكاميرا الفعلية: target/distance التلقائيان من حدود المشهد إن لم يُحدَّدا
+fun d3__camera(s, fs, opts) {
+    let cam = s["camera"];
+    let yaw = d3__opt(opts, "yaw", d3__opt(cam, "yaw", 35));
+    let pitch = d3__clamp(d3__opt(opts, "pitch", d3__opt(cam, "pitch", 25)), -89, 89);
+    let fov = d3__clamp(d3__opt(opts, "fov", d3__opt(cam, "fov", 50)), 10, 150);
+    let target = d3__opt(opts, "target", d3__opt(cam, "target", nil));
+    let dist = d3__opt(opts, "distance", d3__opt(cam, "distance", 0));
+    if (target == nil or dist <= 0) {
+        let mn = [0, 0, 0]; let mx = [0, 0, 0]; let first = true;
+        for (let f in fs) {
+            for (let p in f["pts"]) {
+                if (first) { mn = [p[0], p[1], p[2]]; mx = [p[0], p[1], p[2]]; first = false; }
+                else {
+                    mn = [d3__min(mn[0], p[0]), d3__min(mn[1], p[1]), d3__min(mn[2], p[2])];
+                    mx = [d3__max(mx[0], p[0]), d3__max(mx[1], p[1]), d3__max(mx[2], p[2])];
+                }
+            }
+        }
+        let c = [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2];
+        if (target == nil) { target = c; } else { target = d3__vec(target, [0, 0, 0]); }
+        if (dist <= 0) {
+            let r = 0;
+            for (let f in fs) {
+                for (let p in f["pts"]) { let d = d3__sub(p, target); let l = sqrt(d3__dot(d, d)); if (l > r) { r = l; } }
+            }
+            if (r < 0.5) { r = 0.5; }
+            dist = r / sin(fov * D3_PI / 360) * 1.2;
+        }
+    } else {
+        target = d3__vec(target, [0, 0, 0]);
+    }
+    let ya = yaw * D3_PI / 180; let pa = pitch * D3_PI / 180;
+    let eye = [target[0] + dist * cos(pa) * sin(ya), target[1] + dist * sin(pa), target[2] + dist * cos(pa) * cos(ya)];
+    let fw = d3__norm(d3__sub(target, eye));
+    let rt = d3__norm(d3__cross(fw, [0, 1, 0]));
+    if (d3__dot(rt, rt) < 0.5) { rt = [1, 0, 0]; }
+    let up = d3__cross(rt, fw);
+    return { yaw: yaw, pitch: pitch, fov: fov, distance: dist, target: target, eye: eye, f: fw, r: rt, u: up };
+}
+
+// دمج مستقر: الأبعد أولاً، والتعادل بالترتيب الأصلي (مطابق لـ C++/C#)
+fun d3__sortFar(a) {
+    let n = len(a);
+    if (n <= 1) { return a; }
+    let mid = floor(n / 2);
+    let l = []; let r = [];
+    let i = 0;
+    while (i < n) { if (i < mid) { push(l, a[i]); } else { push(r, a[i]); } i = i + 1; }
+    l = d3__sortFar(l); r = d3__sortFar(r);
+    let out = [];
+    let x = 0; let y = 0;
+    while (x < len(l) and y < len(r)) {
+        let A = l[x]; let B = r[y];
+        if (A["depth"] > B["depth"] or (A["depth"] == B["depth"] and A["idx"] < B["idx"])) { push(out, A); x = x + 1; }
+        else { push(out, B); y = y + 1; }
+    }
+    while (x < len(l)) { push(out, l[x]); x = x + 1; }
+    while (y < len(r)) { push(out, r[y]); y = y + 1; }
+    return out;
+}
+
+// الأوجه المرئية مُسقَطة ومظلّلة ومرتّبة للرسم: [{ pts2: [[sx,sy]...], fill: [r,g,b], edge, opacity, depth, obj }]
+fun d3_project(sref, opts) {
+    let s = d3__resolve(sref);
+    let W = d3__opt(opts, "width", 480);
+    let H = d3__opt(opts, "height", 360);
+    let t = d3__opt(opts, "time", 0);
+    let fs = d3_faces(s, t);
+    let cam = d3__camera(s, fs, opts);
+    let lt = s["light"];
+    let L = d3__norm(d3__vec(d3__opt(lt, "direction", [-0.5, 1, 0.8]), [-0.5, 1, 0.8]));
+    let amb = d3__opt(lt, "ambient", 0.35);
+    let inten = d3__opt(lt, "intensity", 0.75);
+    let focal = (H / 2) / (sin(cam["fov"] * D3_PI / 360) / cos(cam["fov"] * D3_PI / 360));
+    let forceWire = d3__opt(opts, "wire", false);
+    let out = [];
+    let idx = 0;
+    for (let f in fs) {
+        let pts = f["pts"];
+        let ok = true;
+        let p2 = [];
+        let dsum = 0;
+        for (let p in pts) {
+            let d = d3__sub(p, cam["eye"]);
+            let cz = d3__dot(d, cam["f"]);
+            if (cz < 0.05) { ok = false; }
+            else {
+                push(p2, [W / 2 + d3__dot(d, cam["r"]) * focal / cz, H / 2 - d3__dot(d, cam["u"]) * focal / cz]);
+                dsum = dsum + cz;
+            }
+        }
+        if (ok) {
+            let n = d3__norm(d3__cross(d3__sub(pts[1], pts[0]), d3__sub(pts[2], pts[0])));
+            let facing = d3__dot(n, d3__sub(cam["eye"], pts[0])) > 0;
+            if (!facing and f["two"]) { n = [0 - n[0], 0 - n[1], 0 - n[2]]; facing = true; }
+            if (facing) {
+                let k = amb + inten * d3__max(0, d3__dot(n, L));
+                let rgb = f["rgb"];
+                let fill = [d3__min(255, rgb[0] * k), d3__min(255, rgb[1] * k), d3__min(255, rgb[2] * k)];
+                let edge = nil;
+                if (f["wire"] or forceWire) { edge = [fill[0] * 0.55, fill[1] * 0.55, fill[2] * 0.55]; }
+                push(out, { pts2: p2, fill: fill, edge: edge, opacity: f["opacity"], depth: dsum / len(pts), idx: idx, obj: f["obj"] });
+            }
+        }
+        idx = idx + 1;
+    }
+    return { faces: d3__sortFar(out), camera: cam, width: W, height: H, focal: focal, total: len(fs) };
+}
+
+// SVG لإطار المشهد. opts: width height yaw pitch distance fov target time wire grid background
+fun d3_svg(sref, opts) {
+    let s = d3__resolve(sref);
+    if (s == nil) { return ""; }
+    let pr = d3_project(s, opts);
+    let W = pr["width"]; let H = pr["height"];
+    let bg = d3_hex(d3_rgb(d3__opt(opts, "background", s["background"])));
+    let o = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + d3__n1(W) + "\" height=\"" + d3__n1(H) +
+            "\" viewBox=\"0 0 " + d3__n1(W) + " " + d3__n1(H) + "\">";
+    o = o + "<rect width=\"" + d3__n1(W) + "\" height=\"" + d3__n1(H) + "\" fill=\"" + bg + "\"/>";
+    if (d3__opt(opts, "grid", s["grid"])) { o = o + d3__gridSvg(pr); }
+    for (let f in pr["faces"]) {
+        let pts = "";
+        let first = true;
+        for (let p in f["pts2"]) {
+            if (!first) { pts = pts + " "; }
+            pts = pts + d3__n1(p[0]) + "," + d3__n1(p[1]);
+            first = false;
+        }
+        let fill = d3_hex(f["fill"]);
+        let stroke = fill; let sw = "0.6";
+        if (f["edge"] != nil) { stroke = d3_hex(f["edge"]); sw = "1.2"; }
+        o = o + "<polygon points=\"" + pts + "\" fill=\"" + fill + "\" stroke=\"" + stroke + "\" stroke-width=\"" + sw + "\" stroke-linejoin=\"round\"";
+        if (f["opacity"] < 1) { let op = d3__n3(d3__clamp(f["opacity"], 0, 1)); o = o + " fill-opacity=\"" + op + "\" stroke-opacity=\"" + op + "\""; }
+        o = o + "/>";
+    }
+    return o + "</svg>";
+}
+
+// شبكة أرضية y = 0 حول هدف الكاميرا
+fun d3__gridSvg(pr) {
+    let cam = pr["camera"];
+    let n = floor(cam["distance"] * 0.6) + 1;
+    if (n > 20) { n = 20; }
+    let cx = floor(cam["target"][0] + 0.5); let cz0 = floor(cam["target"][2] + 0.5);
+    let o = "<g stroke=\"#8A93AB\" stroke-opacity=\"0.22\" stroke-width=\"1\">";
+    let i = 0 - n;
+    while (i <= n) {
+        o = o + d3__gridLine(pr, [cx + i, 0, cz0 - n], [cx + i, 0, cz0 + n]);
+        o = o + d3__gridLine(pr, [cx - n, 0, cz0 + i], [cx + n, 0, cz0 + i]);
+        i = i + 1;
+    }
+    return o + "</g>";
+}
+fun d3__gridLine(pr, a, b) {
+    let cam = pr["camera"];
+    let da = d3__sub(a, cam["eye"]); let db = d3__sub(b, cam["eye"]);
+    let za = d3__dot(da, cam["f"]); let zb = d3__dot(db, cam["f"]);
+    if (za < 0.05 or zb < 0.05) { return ""; }
+    let W = pr["width"]; let H = pr["height"]; let fo = pr["focal"];
+    return "<line x1=\"" + d3__n1(W / 2 + d3__dot(da, cam["r"]) * fo / za) + "\" y1=\"" + d3__n1(H / 2 - d3__dot(da, cam["u"]) * fo / za) +
+           "\" x2=\"" + d3__n1(W / 2 + d3__dot(db, cam["r"]) * fo / zb) + "\" y2=\"" + d3__n1(H / 2 - d3__dot(db, cam["u"]) * fo / zb) + "\"/>";
+}
+
+fun d3_svgUri(sref, opts) { return "data:image/svg+xml;base64," + sec.base64Encode(d3_svg(sref, opts)); }
+fun d3_exportSvg(sref, path, opts) { let s = d3_svg(sref, opts); writeFile(path, s); return len(s); }
+
+// لقطات دوران حول المشهد (turntable): count إطاراً بزوايا yaw متساوية ⇒ dir/frame_000.svg …
+fun d3_exportTurntable(sref, dir, count, opts) {
+    let s = d3__resolve(sref);
+    let base = d3__opt(opts, "yaw", d3__opt(s["camera"], "yaw", 35));
+    let i = 0;
+    while (i < count) {
+        let o = { yaw: base + 360 * i / count, time: d3__opt(opts, "time", 0) + i / d3__opt(opts, "fps", 12) };
+        for (let k in keys(opts)) { if (k != "yaw" and k != "time") { o[k] = opts[k]; } }
+        let nm = str(i); while (len(nm) < 3) { nm = "0" + nm; }
+        writeFile(dir + "/frame_" + nm + ".svg", d3_svg(s, o));
+        i = i + 1;
+    }
+    return count;
+}
+
+// ---------------------------------------------------------------------------
+// 6) نص .r3d — نفس صيغة كتل @make لكن القيم حرفية فقط (يقرؤه Rin وC++ وC#)
+// ---------------------------------------------------------------------------
+fun d3__isNum(t) {
+    if (t == "") { return false; }
+    let i = 0; let digits = 0;
+    while (i < len(t)) {
+        let c = slice(t, i, i + 1);
+        if (indexOf("0123456789", c) >= 0) { digits = digits + 1; }
+        else if (indexOf(".-+eE", c) < 0) { return false; }
+        i = i + 1;
+    }
+    return digits > 0;
+}
+fun d3__lit(v0) {
+    let v = trim(v0);
+    if (slice(v, 0, 1) == "\"") { let parts = split(v, "\""); if (len(parts) > 1) { return parts[1]; } return ""; }
+    v = trim(split(v, ";")[0]);
+    while (len(v) > 0 and slice(v, len(v) - 1, len(v)) == ",") { v = trim(slice(v, 0, len(v) - 1)); }
+    let c0 = slice(v, 0, 1);
+    if (c0 == "(" or c0 == "[") {
+        let inner = replace(replace(replace(replace(v, "(", ""), ")", ""), "[", ""), "]", "");
+        let out = [];
+        for (let p in split(inner, ",")) { let q = trim(p); if (q != "") { push(out, d3__lit(q)); } }
+        return out;
+    }
+    if (v == "true" or v == "نعم") { return true; }
+    if (v == "false" or v == "لا") { return false; }
+    if (v == "nil") { return nil; }
+    if (d3__isNum(v)) { return toNumber(v); }
+    return v;
+}
+
+// يبني المشاهد من نص .r3d ويُرجع المشهد الحالي بعدها
+fun d3_parse(src) {
+    for (let raw in split(replace(src, "\r", ""), "\n")) {
+        let line = trim(raw);
+        if (line == "" or slice(line, 0, 2) == "//" or slice(line, 0, 1) == "#" or slice(line, 0, 7) == "@import") { continue; }
+        if (slice(line, 0, 6) == "@make.") {
+            let rest = slice(line, 6, 100000);
+            let kind = trim(split(split(rest, " ")[0], "\"")[0]);
+            let q = split(rest, "\"");
+            let name = kind;
+            if (len(q) > 1) { name = q[1]; }
+            d3_begin(kind, name);
+            continue;
+        }
+        if (slice(line, 0, 4) == ".end") { d3_end(); continue; }
+        let kv = split(line, ":");
+        if (len(kv) < 2) { continue; }
+        let key = trim(kv[0]);
+        let val = kv[1];
+        let i = 2;
+        while (i < len(kv)) { val = val + ":" + kv[i]; i = i + 1; }
+        d3_set(nil, key, d3__lit(val));
+    }
+    while (len(D3__STACK) > 0) { d3_end(); }
+    return d3_current();
+}
+fun d3_load(path) {
+    let t = readFile(path);
+    if (slice(trim(t), 0, 1) == "{") { return d3_fromJson(t); }
+    return d3_parse(t);
+}
+
+// ---------------------------------------------------------------------------
+// 7) وصف · JSON · طباعة
+// ---------------------------------------------------------------------------
+fun d3_describe(sref) {
+    let s = d3__resolve(sref);
+    if (s == nil) { return nil; }
+    let kinds = {};
+    let faces = 0;
+    for (let o in s["objects"]) {
+        let k = o["kind"];
+        if (has(kinds, k)) { kinds[k] = kinds[k] + 1; } else { kinds[k] = 1; }
+        let m = d3_mesh(o);
+        if (m != nil) { faces = faces + len(m["f"]); }
+    }
+    let b = d3_bounds(s, 0);
+    return { name: s["name"], objects: len(s["objects"]), kinds: kinds, faces: faces,
+             size: [d3__n3(b["max"][0] - b["min"][0]), d3__n3(b["max"][1] - b["min"][1]), d3__n3(b["max"][2] - b["min"][2])] };
+}
+fun d3_viewLabel(sref) {
+    let s = d3__resolve(sref);
+    if (s == nil) { return "3d: لا مشهد"; }
+    let d = d3_describe(s);
+    return s["name"] + " · " + str(d["objects"]) + " مجسّم · " + str(d["faces"]) + " وجه";
+}
+fun d3__v3s(v) { return "(" + d3__n3(v[0]) + ", " + d3__n3(v[1]) + ", " + d3__n3(v[2]) + ")"; }
+fun d3_print(sref) {
+    let s = d3__resolve(sref);
+    if (s == nil) { print("3d: لا مشهد"); return nil; }
+    print("مشهد «" + s["name"] + "» — " + str(len(s["objects"])) + " مجسّم");
+    for (let o in s["objects"]) {
+        let par = "";
+        if (o["parent"] != nil) { par = "  ⊂ " + o["parent"]; }
+        print("  " + o["kind"] + " \"" + o["name"] + "\"  pos " + d3__v3s(o["position"]) + "  rot " + d3__v3s(o["rotation"]) +
+              "  " + d3_hex(d3_rgb(o["color"])) + par);
+    }
+    return s;
+}
+fun d3__plain(s) {
+    let objs = [];
+    for (let o in s["objects"]) {
+        let c = {};
+        for (let k in keys(o)) { c[k] = o[k]; }
+        push(objs, c);
+    }
+    return { d3: D3_VERSION, name: s["name"], background: s["background"], title: s["title"], grid: s["grid"],
+             camera: s["camera"], light: s["light"], objects: objs };
+}
+fun d3_toJson(sref) { return jsonEncode(d3__plain(d3__resolve(sref))); }
+fun d3_fromJson(src) {
+    let j = src;
+    if (type(src) == "string") { j = jsonDecode(src); }
+    let s = d3_scene(d3__opt(j, "name", "main"), nil);
+    for (let k in ["background", "title", "grid"]) { if (has(j, k)) { s[k] = j[k]; } }
+    if (has(j, "camera")) { d3__sceneSet(s, "camera", j["camera"]); }
+    if (has(j, "light")) { d3__sceneSet(s, "light", j["light"]); }
+    for (let o in d3__opt(j, "objects", [])) {
+        let props = {};
+        for (let k in keys(o)) { if (k != "kind" and k != "name") { props[k] = o[k]; } }
+        d3_make(o["kind"], o["name"], props);
+    }
+    return s;
+}
+fun d3_save(sref, path) { let t = d3_toJson(sref); writeFile(path, t); return len(t); }
