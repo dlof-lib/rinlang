@@ -106,6 +106,8 @@ object NewFileDialog {
             chipView(".rinh") { val p = split(input.text.toString()); setText(p.dir + p.base + ".rinh") },
             chipView(".rinm") { val p = split(input.text.toString()); setText(p.dir + p.base + ".rinm") },
             chipView(".rind") { val p = split(input.text.toString()); setText(p.dir + p.base + ".rind") },
+            // مشهد 3d بقيم حرفية (@make.<شكل> … .end;) — يقرؤه d3_load وrin3d (C++) وRin3D (C#)
+            chipView(".r3d") { val p = split(input.text.toString()); setText(p.dir + p.base + ".r3d") },
             chipView(".") {
                 val t = input.text.toString()
                 if (!t.substringAfterLast('/').contains('.')) setText("$t.")
