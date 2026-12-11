@@ -1,0 +1,43 @@
+@import "3d";
+//start.main
+
+// مشهد بكتل @make — القيم تعابير Rin كاملة، والصف (x, y, z) يصير قائمة
+@make.scene "Main"
+    background: "#0F1222"
+    title: "3d — أول مشهد"
+.end;
+
+@make.cube "Box"
+    size: 2
+    color: "#7C5CFF"
+    position: (0, 0, 0)
+    rotation: (30, 45, 0)
+    spin: (0, 40, 0)          // يدور 40° في الثانية حول y (في المعاينة الحية)
+.end;
+
+// مجموعة: الأبناء يرثون موضعها ودورانها
+@make.group "Orbit"
+    position: (0, 0, 0)
+    spin: (0, -25, 0)
+    @make.sphere "Moon"
+        radius: 0.45
+        color: d3_hsl(28, 95, 60)
+        position: (3, 0.6, 0)
+    .end;
+    @make.torus "Halo"
+        radius: 0.7
+        tube: 0.12
+        color: "gold"
+        position: (-3, 0, 0)
+        rotation: (90, 0, 0)
+    .end;
+.end;
+
+@make.camera
+    yaw: 30
+    pitch: 22
+.end;
+
+d3_print(nil);
+d3_exportSvg(nil, "out/3d_demo.svg", { width: 640, height: 420 });
+print(d3_viewLabel(nil));
