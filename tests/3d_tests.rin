@@ -1,0 +1,120 @@
+// 3d_tests.rin — اختبارات مكتبة 3d (الأشكال، التحويلات، الألوان، .r3d، SVG، المعاينة الحية، indsin)
+//   rin tests/3d_tests.rin        (من جذر المشروع)
+//   كتل @make نفسها تُختبر في tests/3d/preproc_test.cpp (المعالج المسبق في المحرّك)
+@import "rintest";
+@import "3d";
+
+fun t_outward(kind) {
+    d3_clear();
+    let o = d3_make(kind, "x", nil);
+    let m = d3_mesh(o);
+    let bad = 0;
+    for (let f in m["f"]) {
+        let a = m["v"][f[0]];
+        let n = d3__cross(d3__sub(m["v"][f[1]], a), d3__sub(m["v"][f[2]], a));
+        let c = [0, 0, 0];
+        for (let i in f) { c = [c[0] + m["v"][i][0], c[1] + m["v"][i][1], c[2] + m["v"][i][2]]; }
+        c = [c[0] / len(f), c[1] / len(f), c[2] / len(f)];
+        if (kind == "torus") { let l = sqrt(c[0] * c[0] + c[2] * c[2]); c = [c[0] - c[0] / l, c[1], c[2] - c[2] / l]; }
+        if (kind == "plane") { c = [0, 1, 0]; }
+        if (d3__dot(n, c) <= 0) { bad = bad + 1; }
+    }
+    return bad;
+}
+
+rt_describe("3d: الشبكات", fun() {
+    rt_test("كل الأوجه موجّهة للخارج", fun() {
+        for (let k in ["cube", "sphere", "cylinder", "cone", "pyramid", "plane", "torus"]) { rt_expect(t_outward(k)).toBe(0); }
+    });
+    rt_test("أعداد الأوجه الافتراضية", fun() {
+        d3_clear();
+        rt_expect(len(d3_mesh(d3_cube("c", nil))["f"])).toBe(6);
+        rt_expect(len(d3_mesh(d3_sphere("s", nil))["f"])).toBe(336);
+        rt_expect(len(d3_mesh(d3_pyramid("p", nil))["f"])).toBe(5);
+        rt_expect(len(d3_mesh(d3_plane("f", { size: [3, 1, 2] }))["f"])).toBe(6);
+        rt_expect(d3_mesh(d3_group("g", nil)) == nil).toBe(true);
+    });
+    rt_test("الأسماء العربية للأشكال والخصائص", fun() {
+        d3_clear();
+        let o = d3_make("مكعب", "صندوق", { "حجم": 3, "لون": "أحمر", "موضع": [1, 2, 3] });
+        rt_expect(o["kind"]).toBe("cube");
+        rt_expect(o["size"]).toBe(3);
+        rt_expect(o["position"][2]).toBe(3);
+        rt_expect(d3_hex(d3_rgb(o["color"]))).toBe("#EF4444");
+    });
+});
+
+rt_describe("3d: التحويلات والمشهد", fun() {
+    rt_test("دوران 90° حول y يحوّل x إلى -z", fun() {
+        let p = d3__apply(d3__local([0, 0, 0], [0, 90, 0], [1, 1, 1]), [1, 0, 0]);
+        rt_expect(round(p[2] * 1000)).toBe(-1000);
+    });
+    rt_test("الابن يرث موضع الأب (كتل متداخلة عبر d3_begin)", fun() {
+        d3_clear();
+        d3_begin("group", "G"); d3_set(nil, "position", [10, 0, 0]);
+        d3_begin("cube", "C"); d3_set(nil, "position", [1, 0, 0]); d3_end();
+        d3_end();
+        rt_expect(d3_get("C")["parent"]).toBe("G");
+        let b = d3_bounds(nil, 0);
+        rt_expect(round(b["center"][0])).toBe(11);
+    });
+    rt_test("الاسم المكرّر يستبدل المجسّم", fun() {
+        d3_clear();
+        d3_cube("A", nil); d3_cube("A", { size: 4 });
+        rt_expect(d3_count(nil)).toBe(1);
+        rt_expect(d3_get("A")["size"]).toBe(4);
+    });
+});
+
+rt_describe("3d: الألوان والأرقام", fun() {
+    rt_test("hex / rgb / hsl", fun() {
+        rt_expect(d3_hex(d3_rgb("#7c5cff"))).toBe("#7C5CFF");
+        rt_expect(d3_hex(d3_rgb("#fff"))).toBe("#FFFFFF");
+        rt_expect(d3_hex(d3_rgb("purple"))).toBe("#7C5CFF");
+        rt_expect(d3_hsl(0, 100, 50)).toBe("#FF0000");
+    });
+    rt_test("n1 / n3 (تطابق C++ وC#)", fun() {
+        rt_expect(d3__n1(12)).toBe("12");
+        rt_expect(d3__n1(-3.25)).toBe("-3.2");
+        rt_expect(d3__n3(0.0405)).toBe("0.041");
+    });
+});
+
+rt_describe("3d: .r3d وSVG والمعاينة", fun() {
+    rt_test("d3_parse يقرأ الكتل والكاميرا والضوء", fun() {
+        d3_clear();
+        let s = d3_parse("@make.scene \"P\"\n background: \"#000\"\n.end;\n@make.cube \"B\"\n size: (1, 2, 3)\n wire: true\n.end;\n@make.camera\n yaw: 10\n.end;\n");
+        rt_expect(s["name"]).toBe("P");
+        rt_expect(d3_get("B")["size"][1]).toBe(2);
+        rt_expect(d3_get("B")["wire"]).toBe(true);
+        rt_expect(s["camera"]["yaw"]).toBe(10);
+    });
+    rt_test("d3_svg يرسم المضلعات المرئية فقط", fun() {
+        d3_clear();
+        d3_cube("B", { size: 2 });
+        let svg = d3_svg(nil, { grid: false });
+        rt_expect(len(split(svg, "<polygon")) - 1).toBe(3);
+        rt_expect(startsWithSvg(svg)).toBe(true);
+    });
+    rt_test("toJson ثم fromJson", fun() {
+        d3_clear();
+        d3_sphere("S", { radius: 2, color: "blue", spin: [0, 30, 0] });
+        let s2 = d3_fromJson(d3_toJson(nil));
+        rt_expect(len(s2["objects"])).toBe(1);
+        rt_expect(s2["objects"][0]["radius"]).toBe(2);
+    });
+    rt_test("d3_liveData وd3_indsinUri", fun() {
+        d3_clear();
+        d3_scene("L", nil);
+        d3_torus("T", nil);
+        let d = d3_liveData(nil, nil);
+        rt_expect(len(d["scenes"])).toBe(1);
+        rt_expect(d["scenes"][0]["objects"][0]["kind"]).toBe("torus");
+        rt_expect(slice(d3_indsinUri("L", 30, 20, 200, 0), 0, 18)).toBe("data:image/svg+xml");
+        rt_expect(slice(d3_indsinUri("لا_يوجد", 0, 0, 200, 0), 0, 18)).toBe("data:image/svg+xml");
+    });
+});
+
+fun startsWithSvg(s) { return slice(s, 0, 4) == "<svg"; }
+
+rt_done();
