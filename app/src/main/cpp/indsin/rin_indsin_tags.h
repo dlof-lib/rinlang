@@ -2292,6 +2292,10 @@ inline const char* builtinPrelude() {
         "<Define#ContainerView name=\"\" tick=0 tint=primary><Card#cv width=full padding=12 radius=14 gap=6 elevation=sm><Row#cvh gap=8><Text#cvt size=title>{name}</Text><Spacer /><Text#cvk size=small color={tint}>{indsin.run(\"containerKind\", name, tick)}</Text></Row><Divider /><Text#cvb>{indsin.run(\"containerBody\", name, tick)}</Text></Card></Define>"
         // To2bView: عالم to2b مسجَّل (tb_name / tb_live) كصورة SVG للإطار frame + سطر إحصاءات — live=true يعرض SVG المتحرك لكل الإطارات
         "<Define#To2bView name=\"\" frame=0 width=320 theme=\"dark\" tick=0 live=false tint=primary><Card#t2v width=full padding=12 radius=14 gap=6 elevation=sm><Row#t2vh gap=8><Text#t2vt size=title>{name}</Text><Spacer /><Text#t2vk size=small color={tint}>to2b</Text></Row><Image#t2vi src={live ? indsin.run(\"tb_indsinAnimUri\", name, width, theme, tick) : indsin.run(\"tb_indsinUri\", name, frame, width, theme, tick)} width={width} height={indsin.run(\"tb_indsinHeight\", name, width, tick)} /><Text#t2vs size=small color=text_muted>{indsin.run(\"tb_indsinInfo\", name, frame, tick)}</Text></Card></Define>"
+        // View3D: مشهد 3d مسمّى (@make.scene / d3_scene) كصورة SVG من زاوية yaw/pitch + سطر معلومات — المكوّن يستورد 3d تلقائياً
+        "<Define#View3D name=\"\" yaw=35 pitch=25 width=320 tick=0 tint=primary><Card#d3v width=full padding=12 radius=14 gap=6 elevation=sm><Row#d3vh gap=8><Text#d3vt size=title>{name}</Text><Spacer /><Text#d3vk size=small color={tint}>3d</Text></Row><Image#d3vi src={indsin.run(\"d3_indsinUri\", name, yaw, pitch, width, tick)} width={width} height={indsin.run(\"d3_indsinHeight\", width, tick)} /><Text#d3vs size=small color=text_muted>{indsin.run(\"d3_indsinInfo\", name, yaw, tick)}</Text></Card></Define>"
+        // Player3D: View3D مع أزرار تدوير يمين/يسار وأعلى/أسفل (yaw وpitch خلايا warp تُكتب)
+        "<Define#Player3D name=\"\" yaw=35 pitch=25 width=320 step=15 tick=0 tint=primary><Card#d3p width=full padding=12 radius=14 gap=6 elevation=sm><Row#d3ph gap=8><Text#d3pt size=title>{name}</Text><Spacer /><Text#d3pk size=small color={tint}>3d</Text></Row><Image#d3pi src={indsin.run(\"d3_indsinUri\", name, yaw, pitch, width, tick)} width={width} height={indsin.run(\"d3_indsinHeight\", width, tick)} /><Text#d3ps size=small color=text_muted>{indsin.run(\"d3_indsinInfo\", name, yaw, tick)}</Text><Row#d3pc gap=8><Button#d3pl variant=outline onTap={yaw = yaw - step}>⟲</Button><Button#d3pr onTap={yaw = yaw + step}>⟳</Button><Button#d3pu variant=outline onTap={pitch = pitch + step}>▲</Button><Button#d3pd variant=outline onTap={pitch = pitch - step}>▼</Button></Row></Card></Define>"
         // To2bPlayer: To2bView مع أزرار أول/سابق/تالي/آخر (frame خلية warp تُكتب) (live={خلية} لعرض الحركة الكاملة)
         "<Define#To2bPlayer name=\"\" frame=0 width=320 theme=\"dark\" step=1 tick=0 live=false tint=primary><Card#t2p width=full padding=12 radius=14 gap=6 elevation=sm><Row#t2ph gap=8><Text#t2pt size=title>{name}</Text><Spacer /><Text#t2pk size=small color={tint}>to2b</Text></Row><Image#t2pi src={live ? indsin.run(\"tb_indsinAnimUri\", name, width, theme, tick) : indsin.run(\"tb_indsinUri\", name, frame, width, theme, tick)} width={width} height={indsin.run(\"tb_indsinHeight\", name, width, tick)} /><Text#t2ps size=small color=text_muted>{indsin.run(\"tb_indsinInfo\", name, frame, tick)}</Text><Row#t2pc gap=8><Button#t2p0 variant=outline onTap={frame = 0}>⏮</Button><Button#t2pb variant=outline onTap={frame = tb_indsinNext(name, frame, 0 - step)}>◀</Button><Button#t2pf onTap={frame = tb_indsinNext(name, frame, step)}>▶</Button><Button#t2pe variant=outline onTap={frame = tb_indsinLast(name)}>⏭</Button></Row></Card></Define>"
         // ToolView: بطاقة لأداة @Container.TB حيّة (رموز بأنواعها/دوال/C++/روابط/قوالب/اختبارات) — name=اسم الأداة، tick=خلية إعادة الرسم
@@ -2336,8 +2340,14 @@ inline bool usesToolView(const std::string& src) {
     return src.find("<ToolView") != std::string::npos || src.find("toolBody(") != std::string::npos ||
            src.find("toolKind(") != std::string::npos;
 }
+// 3d داخل indsin: <View3D>/<Player3D> تحتاج lib/3d.og.rin — تُستورد تلقائياً (سطر واحد؛ التكرار يُتجاهَل إن استوردها المستخدم)،
+// وكتل @make.<شكل> داخل <Rin> تعمل لأن الاستيراد صار جزءاً من المصدر (rin_3d_preproc.h). اللوحة الحية: D3IndsinDock.
+inline const char* d3LibPrelude() { return "<Rin>@import \"3d\";</Rin>"; }
+inline bool usesView3D(const std::string& src) {
+    return src.find("<View3D") != std::string::npos || src.find("<Player3D") != std::string::npos;
+}
 inline bool usesBuiltinComponent(const std::string& src) {
-    static const char* names[] = {"ContainerView", "ToolView", "To2bView", "To2bPlayer", "PrintLayout", "Chip", "Stat", "Alert", "Section", "ListTile", "Hero", "EmptyState", "Toggle", "Field", "PasswordField", "OrDivider", "SocialButton", "OtpBoxes", "LoginForm", "Tabs", "Stepper", "Badge", "ProfileCard", "ConfirmCard", "TopBar", "Header", "NavBar", "Breadcrumb", "SearchBar", "Pagination", "Footer", "Fab", "TextField", "EmailField", "NumberField", "PhoneField", "SearchField", "TextAreaField"};
+    static const char* names[] = {"ContainerView", "ToolView", "To2bView", "To2bPlayer", "View3D", "Player3D", "PrintLayout", "Chip", "Stat", "Alert", "Section", "ListTile", "Hero", "EmptyState", "Toggle", "Field", "PasswordField", "OrDivider", "SocialButton", "OtpBoxes", "LoginForm", "Tabs", "Stepper", "Badge", "ProfileCard", "ConfirmCard", "TopBar", "Header", "NavBar", "Breadcrumb", "SearchBar", "Pagination", "Footer", "Fab", "TextField", "EmailField", "NumberField", "PhoneField", "SearchField", "TextAreaField"};
     for (const char* n : names) {
         std::string needle = std::string("<") + n;
         for (size_t p = src.find(needle); p != std::string::npos; p = src.find(needle, p + 1)) {
@@ -2360,6 +2370,7 @@ inline std::string desugarWith(const std::string& source, Ctx& ctx) {
     if (usesStoreApi(source)) pre += storeLibPrelude();
     if (usesContainerView(source)) pre += containerLibPrelude();
     if (usesToolView(source)) pre += toolLibPrelude();
+    if (usesView3D(source)) pre += d3LibPrelude();
     std::string r;
     std::string withPrelude = pre.empty() ? std::string() : pre + source; // بلا '\n' في المقدمة: الأسطر محفوظة
     const std::string& text = pre.empty() ? source : withPrelude;
