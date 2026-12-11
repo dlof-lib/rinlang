@@ -1,0 +1,103 @@
+
+// ---------------------------------------------------------------------------
+// 8) المعاينة الحية: d3_html (صفحة مستقلة) · d3_live (شاشة «3d Live» في RinStudio)
+//    الصفحة تعيد بناء الإطار بنفس الرياضيات: سحب للدوران، قرص/عجلة للتقريب، spin متحرك.
+// ---------------------------------------------------------------------------
+fun d3__r3(x) { return floor(x * 1000 + 0.5) / 1000; }
+
+fun d3__liveScene(s, opts) {
+    let objs = [];
+    let index = {};
+    let i = 0;
+    for (let o in s["objects"]) { index[o["name"]] = i; i = i + 1; }
+    for (let o in s["objects"]) {
+        let m = d3_mesh(o);
+        let v = []; let f = []; let two = false;
+        if (m != nil) {
+            for (let p in m["v"]) { push(v, d3__r3(p[0])); push(v, d3__r3(p[1])); push(v, d3__r3(p[2])); }
+            f = m["f"]; two = m["two"];
+        }
+        let par = -1;
+        if (o["parent"] != nil) { if (has(index, o["parent"])) { par = index[o["parent"]]; } }
+        push(objs, { name: o["name"], kind: o["kind"], v: v, f: f, two: two, c: d3_hex(d3_rgb(o["color"])),
+                     p: o["position"], r: o["rotation"], s: o["scale"], spin: o["spin"], parent: par,
+                     vis: d3__visible(s, o, 0), wire: o["wire"] == true, op: d3__clamp(o["opacity"], 0, 1) });
+    }
+    let cam = d3__camera(s, d3_faces(s, 0), opts);
+    let lt = s["light"];
+    return { name: s["name"], title: s["title"], background: d3_hex(d3_rgb(s["background"])), objects: objs,
+             camera: { yaw: cam["yaw"], pitch: cam["pitch"], fov: cam["fov"], distance: d3__r3(cam["distance"]), target: [d3__r3(cam["target"][0]), d3__r3(cam["target"][1]), d3__r3(cam["target"][2])] },
+             light: { direction: d3__vec(d3__opt(lt, "direction", [-0.5, 1, 0.8]), [-0.5, 1, 0.8]), ambient: d3__opt(lt, "ambient", 0.35), intensity: d3__opt(lt, "intensity", 0.75) } };
+}
+
+// scenes: nil (كل المشاهد) · مشهد · اسم · قائمة
+fun d3_liveData(scenes, opts) {
+    let list = D3__SCENES;
+    if (scenes != nil) {
+        if (type(scenes) == "array") { list = scenes; } else { list = [d3__resolve(scenes)]; }
+    }
+    let out = [];
+    for (let s in list) { if (s != nil) { if (len(s["objects"]) > 0) { push(out, d3__liveScene(s, opts)); } } }
+    return { d3: D3_VERSION, title: d3__opt(opts, "title", ""), scenes: out };
+}
+fun d3_liveJson(scenes, opts) { return replace(jsonEncode(d3_liveData(scenes, opts)), "</", "<\\/"); }
+fun d3_html(scenes, opts) { return D3__VIEWER_HEAD + "<script>window.D3_DATA=" + d3_liveJson(scenes, opts) + ";</script>" + D3__VIEWER_SCRIPT; }
+fun d3_exportHtml(scenes, path, opts) { let h = d3_html(scenes, opts); writeFile(path, h); return len(h); }
+// يطبع بيانات المعاينة بين علامتين تلتقطهما شاشة «3d Live» في RinStudio
+fun d3_live(opts) { print(D3_LIVE_BEGIN + d3_liveJson(nil, opts) + D3_LIVE_END); return len(D3__SCENES); }
+
+// ---------------------------------------------------------------------------
+// 9) indsin: <View3D scene="Main" yaw={a} width=320 />  (المكوّن مدمج ويستورد 3d تلقائياً)
+//    d3_view(scene, yaw, width)  data-URI لإطار SVG — آمنة داخل خصائص indsin
+//    d3_viewLabel(scene)         «Main · 3 مجسّم · 152 وجه»
+//    d3_indsin(scene, opts)      وسم <View3D .../> جاهز
+//    ملاحظة: عند ربط 3d بـ indsin تظهر معاينة indsin نفسها (لا شاشة 3d Live).
+// ---------------------------------------------------------------------------
+fun d3_view(sref, yaw, width) {
+    let s = d3__resolve(sref);
+    if (s == nil) { return ""; }
+    let w = width;
+    if (w == nil or w <= 0) { w = 320; }
+    let o = { width: w, height: floor(w * 3 / 4) };
+    if (yaw != nil) { o["yaw"] = yaw; }
+    return d3_svgUri(s, o);
+}
+fun d3_indsin(sref, opts) {
+    let s = d3__resolve(sref);
+    return "<View3D scene=\"" + s["name"] + "\" yaw={" + d3__opt(opts, "cell", "yaw") + "} width=" + str(d3__opt(opts, "width", 320)) + " />";
+}
+
+// ---- indsin عبر indsin.run (مُخزَّنة بالوسائط؛ tick يفرض إعادة الحساب) — يستعملها <View3D> و<Player3D>
+fun d3__placeholder(msg, width) {
+    let h = floor(width * 3 / 4);
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + str(width) + "\" height=\"" + str(h) + "\"><rect width=\"100%\" height=\"100%\" fill=\"#0F1222\"/>" +
+              "<text x=\"50%\" y=\"50%\" fill=\"#8A93AB\" font-size=\"13\" text-anchor=\"middle\" font-family=\"sans-serif\">" + msg + "</text></svg>";
+    return "data:image/svg+xml;base64," + sec.base64Encode(svg);
+}
+fun d3_indsinUri(name, yaw, pitch, width, tick) {
+    let s = d3__resolve(name);
+    if (s == nil) { return d3__placeholder("3d: no scene '" + str(name) + "'", width); }
+    let o = { width: width, height: floor(width * 3 / 4) };
+    if (yaw != nil) { o["yaw"] = yaw; }
+    if (pitch != nil) { o["pitch"] = pitch; }
+    return d3_svgUri(s, o);
+}
+fun d3_indsinHeight(width, tick) { return floor(width * 3 / 4); }
+fun d3_indsinInfo(name, yaw, tick) {
+    let s = d3__resolve(name);
+    if (s == nil) { return "no 3d scene: " + str(name) + " (@make.scene / d3_scene)"; }
+    return d3_viewLabel(s) + " · yaw " + str(round(yaw)) + "°";
+}
+
+// ---- بروتوكول «3d Live» في RinStudio: سطر لكل مشهد  @@D3@@{json}  (يُلحقه المضيف بعد برنامجك)
+let D3_MARK = "@@D3@@";
+fun d3_liveEmit() {
+    let n = 0;
+    for (let s in D3__SCENES) {
+        if (len(s["objects"]) > 0) {
+            print(D3_MARK + replace(jsonEncode(d3__liveScene(s, nil)), "</", "<\\/"));
+            n = n + 1;
+        }
+    }
+    return n;
+}
