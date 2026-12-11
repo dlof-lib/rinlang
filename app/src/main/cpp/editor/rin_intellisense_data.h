@@ -1253,6 +1253,7 @@ inline const char* const kLibModules[] = {
   "stats_plus.og.rin",
   "strings.og.rin",
   "syskit.og.rin",
+  "3d.og.rin",
   "to2b.og.rin",
   "tree.og.rin",
   "units.og.rin",
