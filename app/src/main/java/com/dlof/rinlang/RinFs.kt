@@ -49,7 +49,7 @@ object RinFs {
 
     private fun colorName(f: File): String = when {
         f.isDirectory -> "$BLUE${f.name}/$RESET"
-        f.name.endsWith(".rin") || f.name.endsWith(".rint") || f.name.endsWith(".rinh") || f.name.endsWith(".rinm") || f.name.endsWith(".rind") -> "$GREEN${f.name}$RESET"
+        f.name.endsWith(".rin") || f.name.endsWith(".rint") || f.name.endsWith(".rinh") || f.name.endsWith(".rinm") || f.name.endsWith(".rind") || f.name.endsWith(".r3d") -> "$GREEN${f.name}$RESET"
         f.name.endsWith(".json") || f.name.endsWith(".md") -> "$YELLOW${f.name}$RESET"
         else -> "$SOFT${f.name}$RESET"
     }
