@@ -1,0 +1,25 @@
+// 3d داخل indsin: <View3D> يرسم المشهد، و<Player3D> يضيف أزرار تدوير تكتب في خلايا warp.
+// المكوّن يستورد 3d تلقائياً، وتظهر لوحة «3d Live» داخل المعاينة (سحب للدوران، قرص للتقريب).
+<warp ang={30} />
+<warp tilt={22} />
+<Rin>
+@make.scene "Desk"
+    background: "#0F1222"
+.end;
+@make.cube "Box"
+    size: 2
+    color: "#7C5CFF"
+    rotation: (30, 45, 0)
+    spin: (0, 40, 0)
+.end;
+@make.sphere "Ball"
+    radius: 0.6
+    color: d3_hsl(28, 95, 60)
+    position: (2.4, 0, 0)
+.end;
+</Rin>
+@view Main
+<Column gap=12 padding=16>
+    <Player3D name="Desk" yaw={ang} pitch={tilt} width=320 />
+    <View3D name="Desk" yaw={ang + 180} width=200 />
+</Column>
