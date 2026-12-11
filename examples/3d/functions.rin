@@ -1,0 +1,22 @@
+// نفس المشاهد بدوال Rin بدل كتل @make — مفيد للحلقات والتوليد البرمجي.
+@import "3d";
+
+d3_scene("Spiral", { background: "#101425" });
+let i = 0;
+while (i < 24) {
+    let a = i * 15;
+    d3_cube("c" + str(i), {
+        size: 0.5,
+        color: d3_hsl(a, 80, 62),
+        position: [cos(a * D3_PI / 180) * 3, i * 0.18, sin(a * D3_PI / 180) * 3],
+        rotation: [0, 0 - a, 0]
+    });
+    i = i + 1;
+}
+d3_plane("Floor", { size: 9, color: "#232A45" });
+d3_camera({ yaw: 25, pitch: 30 });
+
+d3_print(nil);
+d3_exportSvg(nil, "out/3d_spiral.svg", { width: 640, height: 420 });
+d3_exportHtml(nil, "out/3d_spiral.html", { title: "3d — Spiral" });   // صفحة معاينة حية مستقلة
+d3_save(nil, "out/3d_spiral.json");
