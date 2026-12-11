@@ -1,0 +1,24 @@
+## 3d 1.0 — مجسّمات ثلاثية الأبعاد (Rin · C++ · C# · indsin · Live)
+
+- **lib/3d.og.rin** (يولّده `tools/gen_3d.py` من `lib/3d.src/`):
+  - 7 أشكال ومجموعات متداخلة، وأسماء عربية للأشكال والخصائص والألوان.
+  - كاميرا مدارية وضوء وتظليل ورسم بالعمق، و`spin` متحرك.
+  - إخراج SVG/HTML/JSON، وقراءة `.r3d`، وبروتوكول `@@D3@@` للمعاينة الحية، ودوال جسر indsin.
+- **المحرّك (C++)**:
+  - `rin_3d_preproc.h`: كتل `@make.<شكل> "<اسم>" … .end;` تتحول سطراً بسطر إلى `d3_begin`/`d3_set`/`d3_end`، بقيم هي تعابير Rin. تعمل فقط مع `@import "3d"`.
+  - `rin_lexer.cpp`: يستدعي `rin3d::expandBlocks` بعد piano وclude.
+  - `rin_stdlib_libs.h`: 3d مضمّنة (`tools/embed_3d.py`).
+- **محرّكان أصليان مطابقان بايتاً ببايت**:
+  - `lib/3d.native/cpp/rin3d.hpp` + `rin3d_cli.cpp`: SVG وBMP و`.r3d`.
+  - `lib/3d.native/cs/Rin3D.cs` + `Program.cs` + `Rin3D.csproj`.
+- **indsin**: المكوّنان `<View3D>` و`<Player3D>`، مع استيراد تلقائي لـ 3d (`rin_indsin_tags.h`).
+- **RinStudio**:
+  - `D3Live` (النموذج والمشغّل)، و`D3LiveView` (رسم أصلي على Canvas مع لمس)، و`D3LivePanel`، و`D3LiveActivity`، و`D3IndsinDock` (لوحة داخل معاينة indsin).
+  - عنصر القائمة «معاينة 3d الحيّة»، وتوجيه «المعاينة الحية» لملفات 3d.
+  - `.r3d` في نافذة الملف الجديد وفي تلوين القوائم، وتسجيل المكتبة في `RinLibrary`، والإكمال التلقائي.
+- **الاختبارات**:
+  - `tests/3d_tests.rin` (12/12).
+  - `tests/3d/preproc_test.cpp` (5/5).
+  - `tests/3d/indsin_view3d_test.cpp` (6/6).
+  - `tools/3d_check.py`: تطابق Rin وC++ (4/4). لم تُختبر C# هنا لعدم توفر dotnet.
+- **التوثيق والأمثلة**: `docs/3d.md` و`examples/3d_demo.rin` و`examples/3d/*`.
