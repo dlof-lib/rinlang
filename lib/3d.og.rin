@@ -1,0 +1,1130 @@
+// ============================================================================
+//  lib/3d.og.rin  —  3d: مجسّمات ثلاثية الأبعاد لـ Rin  (Rin · C++ · C# · indsin · Live)
+// ============================================================================
+//  استيراد:   @import "3d";
+//
+//  مكتبة Rin خالصة وقائمة بذاتها. الدوال العامة تبدأ بـ d3_ والداخلية بـ d3__
+//  (المعرّف في Rin لا يبدأ برقم، لذا البادئة d3_ لا 3d_).
+//
+//  طريقتان للكتابة — وكلاهما يبني المشهد نفسه:
+//
+//  1) كتل @make (تصريحية، مقروءة):                   2) دوال Rin (برمجية):
+//       @import "3d";                                    @import "3d";
+//       @make.cube "Box"                                 d3_cube("Box", {
+//           size: 2                                          size: 2, color: "#7C5CFF",
+//           color: "#7C5CFF"                                 position: [0, 0, 0],
+//           position: (0, 0, 0)                              rotation: [30, 45, 0]
+//           rotation: (30, 45, 0)                        });
+//       .end;
+//
+//     الكتلة تُحوَّل قبل التحليل (rin_3d_preproc.h في المحرّك) إلى استدعاءات
+//     d3_begin / d3_set / d3_end في الأسطر نفسها؛ فالقيم تعابير Rin كاملة:
+//       size: base * 2      color: d3_hsl(260, 80, 66)      position: (i * 3, 0, 0)
+//     والكتل تتداخل: كتلة داخل @make.group تصير ابناً لها وترث تحويلها.
+//
+//  المفاهيم:
+//    مشهد  scene   — مجسّمات + كاميرا + ضوء + خلفية. يُنشأ تلقائياً عند أول مجسّم.
+//    مجسّم object  — kind + name + خصائص: position · rotation · scale · color · spin …
+//    شبكة  mesh    — رؤوس محلية + أوجه (فهارس)، تُولَّد من خصائص المجسّم.
+//    إطار  frame   — رسم المشهد عند زمن t (spin بالدرجات في الثانية).
+//
+//  المحاور: y للأعلى، الدوران بالدرجات بالترتيب X ثم Y ثم Z. الوحدات حرّة (متر افتراضاً).
+//  نفس الهندسة والإسقاط والتظليل مكتوبة حرفياً في native/cpp/rin3d.hpp وnative/cs/Rin3D.cs:
+//  SVG واحد بايتاً ببايت من الطبقات الثلاث (tools/3d_check.py).
+//
+//  فهرس الأقسام:
+//    0) ثوابت ومساعدات          5) الإسقاط والتظليل وSVG
+//    1) الألوان                  6) نص .r3d (قيم حرفية) — d3_parse
+//    2) المتجهات والتحويلات      7) وصف · JSON · طباعة
+//    3) الشبكات (المجسّمات)      8) المعاينة الحية d3_html / d3_live
+//    4) المشهد والمجسّمات + جسر كتل @make     9) indsin: <View3D>
+// ============================================================================
+
+// ---------------------------------------------------------------------------
+// 0) ثوابت ومساعدات
+// ---------------------------------------------------------------------------
+let D3_VERSION = "1.0.0";
+let D3_PI = 3.141592653589793;
+let D3_LIVE_BEGIN = "@@D3_LIVE@@";
+let D3_LIVE_END = "@@D3_END@@";
+
+let D3__SCENES = [];      // كل المشاهد بترتيب الإنشاء
+let D3__CUR = nil;        // المشهد الحالي
+let D3__STACK = [];       // مكدّس كتل @make المفتوحة (d3_begin … d3_end)
+
+// أسماء المجسّمات: الإنجليزية + العربية ⇒ الاسم القانوني
+let D3_KINDS = {
+    cube: "cube", box: "cube", sphere: "sphere", ball: "sphere", cylinder: "cylinder",
+    cone: "cone", pyramid: "pyramid", plane: "plane", floor: "plane", torus: "torus", ring: "torus",
+    group: "group", camera: "camera", light: "light", scene: "scene",
+    "مكعب": "cube", "صندوق": "cube", "كرة": "sphere", "أسطوانة": "cylinder", "اسطوانة": "cylinder",
+    "مخروط": "cone", "هرم": "pyramid", "مستوى": "plane", "أرضية": "plane", "حلقة": "torus",
+    "مجموعة": "group", "كاميرا": "camera", "ضوء": "light", "مشهد": "scene"
+};
+
+// أسماء الخصائص: العربية ⇒ الإنجليزية (الإنجليزية تمرّ كما هي)
+let D3_KEYS = {
+    "حجم": "size", "لون": "color", "موضع": "position", "مكان": "position", "دوران": "rotation",
+    "تحجيم": "scale", "مقياس": "scale", "نصف_قطر": "radius", "قطر": "radius", "ارتفاع": "height",
+    "عرض": "width", "عمق": "depth", "مقاطع": "segments", "حلقات": "rings", "سماكة": "tube",
+    "لف": "spin", "ظاهر": "visible", "شفافية": "opacity", "حواف": "wire", "خلفية": "background",
+    "هدف": "target", "مسافة": "distance", "زاوية": "yaw", "ميل": "pitch", "مجال": "fov",
+    "اتجاه": "direction", "شدة": "intensity", "محيط": "ambient", "عنوان": "title", "شبكة": "grid",
+    pos: "position", rot: "rotation", colour: "color", r: "radius", h: "height", w: "width", d: "depth"
+};
+
+fun d3__opt(o, k, dflt) {
+    if (o == nil) { return dflt; }
+    if (type(o) != "map") { return dflt; }
+    if (has(o, k)) { if (o[k] != nil) { return o[k]; } }
+    return dflt;
+}
+fun d3__min(a, b) { if (a < b) { return a; } return b; }
+fun d3__max(a, b) { if (a > b) { return a; } return b; }
+fun d3__clamp(x, a, b) { if (x < a) { return a; } if (x > b) { return b; } return x; }
+
+// رقم ⇒ نص بمنزلة عشرية واحدة كحد أقصى ("12" · "-3.5"). يطابق C++/C# حرفياً.
+fun d3__n1(x) {
+    let v = floor(x * 10 + 0.5);
+    let neg = v < 0;
+    if (neg) { v = 0 - v; }
+    let ip = floor(v / 10);
+    let fp = v - ip * 10;
+    let s = str(ip);
+    if (fp != 0) { s = s + "." + str(fp); }
+    if (neg) { s = "-" + s; }
+    return s;
+}
+// بثلاث منازل (للوصف وJSON)
+fun d3__n3(x) {
+    let v = floor(x * 1000 + 0.5);
+    let neg = v < 0;
+    if (neg) { v = 0 - v; }
+    let ip = floor(v / 1000);
+    let fp = v - ip * 1000;
+    let s = str(ip);
+    if (fp != 0) {
+        let f = str(fp);
+        while (len(f) < 3) { f = "0" + f; }
+        while (slice(f, len(f) - 1, len(f)) == "0") { f = slice(f, 0, len(f) - 1); }
+        s = s + "." + f;
+    }
+    if (neg) { s = "-" + s; }
+    return s;
+}
+
+// قيمة ⇒ متجه [x, y, z]: رقم واحد يتكرر، قائمة من 1..3 عناصر تُكمَّل
+fun d3__vec(v, dflt) {
+    if (v == nil) { return dflt; }
+    if (type(v) == "number") { return [v, v, v]; }
+    if (type(v) == "array") {
+        if (len(v) == 0) { return dflt; }
+        if (len(v) == 1) { return [v[0], v[0], v[0]]; }
+        if (len(v) == 2) { return [v[0], v[1], dflt[2]]; }
+        return [v[0], v[1], v[2]];
+    }
+    if (type(v) == "map") { return [d3__opt(v, "x", dflt[0]), d3__opt(v, "y", dflt[1]), d3__opt(v, "z", dflt[2])]; }
+    return dflt;
+}
+
+// ---------------------------------------------------------------------------
+// 1) الألوان
+// ---------------------------------------------------------------------------
+let D3_COLORS = {
+    white: "#FFFFFF", black: "#111111", gray: "#8A8F98", red: "#EF4444", orange: "#F97316",
+    yellow: "#FACC15", green: "#22C55E", teal: "#14B8A6", cyan: "#22D3EE", blue: "#3B82F6",
+    indigo: "#6366F1", purple: "#7C5CFF", pink: "#EC4899", brown: "#92400E", gold: "#D4A017",
+    "أبيض": "#FFFFFF", "أسود": "#111111", "رمادي": "#8A8F98", "أحمر": "#EF4444", "برتقالي": "#F97316",
+    "أصفر": "#FACC15", "أخضر": "#22C55E", "فيروزي": "#14B8A6", "سماوي": "#22D3EE", "أزرق": "#3B82F6",
+    "نيلي": "#6366F1", "بنفسجي": "#7C5CFF", "وردي": "#EC4899", "بني": "#92400E", "ذهبي": "#D4A017"
+};
+let D3__HEX = "0123456789abcdef";
+
+fun d3__hexv(ch) { return indexOf(D3__HEX, lower(ch)); }
+
+// "#RGB" / "#RRGGBB" / اسم لون / [r, g, b] ⇒ [r, g, b] (0..255)
+fun d3_rgb(c) {
+    if (c == nil) { return [124, 92, 255]; }
+    if (type(c) == "array") { return [c[0], c[1], c[2]]; }
+    let s = c;
+    if (has(D3_COLORS, s)) { s = D3_COLORS[s]; }
+    if (has(D3_COLORS, lower(s))) { s = D3_COLORS[lower(s)]; }
+    if (slice(s, 0, 1) == "#") { s = slice(s, 1, 7); }
+    if (len(s) == 3) {
+        let a = d3__hexv(slice(s, 0, 1)); let b = d3__hexv(slice(s, 1, 2)); let d = d3__hexv(slice(s, 2, 3));
+        if (a < 0 or b < 0 or d < 0) { return [124, 92, 255]; }
+        return [a * 17, b * 17, d * 17];
+    }
+    if (len(s) != 6) { return [124, 92, 255]; }
+    let out = [];
+    let i = 0;
+    while (i < 6) {
+        let hi = d3__hexv(slice(s, i, i + 1));
+        let lo = d3__hexv(slice(s, i + 1, i + 2));
+        if (hi < 0 or lo < 0) { return [124, 92, 255]; }
+        push(out, hi * 16 + lo);
+        i = i + 2;
+    }
+    return out;
+}
+
+fun d3__hex2(v) {
+    let n = floor(d3__clamp(v, 0, 255) + 0.5);
+    if (n > 255) { n = 255; }
+    let hi = floor(n / 16);
+    return slice(D3__HEX, hi, hi + 1) + slice(D3__HEX, n - hi * 16, n - hi * 16 + 1);
+}
+fun d3_hex(rgb) { return "#" + upper(d3__hex2(rgb[0]) + d3__hex2(rgb[1]) + d3__hex2(rgb[2])); }
+
+// لون من HSL (h بالدرجات، s وl من 0 إلى 100) ⇒ "#RRGGBB"
+fun d3_hsl(h, s, l) {
+    let hh = h - floor(h / 360) * 360;
+    let ss = d3__clamp(s, 0, 100) / 100;
+    let ll = d3__clamp(l, 0, 100) / 100;
+    let c = (1 - abs(2 * ll - 1)) * ss;
+    let hp = hh / 60;
+    let x = c * (1 - abs(hp - floor(hp / 2) * 2 - 1));
+    let r = 0; let g = 0; let b = 0;
+    if (hp < 1) { r = c; g = x; } else if (hp < 2) { r = x; g = c; } else if (hp < 3) { g = c; b = x; }
+    else if (hp < 4) { g = x; b = c; } else if (hp < 5) { r = x; b = c; } else { r = c; b = x; }
+    let m = ll - c / 2;
+    return d3_hex([(r + m) * 255, (g + m) * 255, (b + m) * 255]);
+}
+
+// ---------------------------------------------------------------------------
+// 2) المتجهات والتحويلات
+//    التحويل الأفيني قائمة من 12 رقماً: [m00 m01 m02 m10 m11 m12 m20 m21 m22 tx ty tz]
+// ---------------------------------------------------------------------------
+fun d3__sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+fun d3__dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+fun d3__cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+fun d3__norm(a) {
+    let l = sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+    if (l < 0.000000001) { return [0, 0, 0]; }
+    return [a[0] / l, a[1] / l, a[2] / l];
+}
+
+// R = Rz · Ry · Rx (بالدرجات) ثم × التحجيم لكل عمود
+fun d3__local(pos, rot, scl) {
+    let ax = rot[0] * D3_PI / 180; let ay = rot[1] * D3_PI / 180; let az = rot[2] * D3_PI / 180;
+    let cx = cos(ax); let sx = sin(ax); let cy = cos(ay); let sy = sin(ay); let cz = cos(az); let sz = sin(az);
+    let m00 = cz * cy; let m01 = cz * sy * sx - sz * cx; let m02 = cz * sy * cx + sz * sx;
+    let m10 = sz * cy; let m11 = sz * sy * sx + cz * cx; let m12 = sz * sy * cx - cz * sx;
+    let m20 = 0 - sy;  let m21 = cy * sx;                let m22 = cy * cx;
+    return [m00 * scl[0], m01 * scl[1], m02 * scl[2],
+            m10 * scl[0], m11 * scl[1], m12 * scl[2],
+            m20 * scl[0], m21 * scl[1], m22 * scl[2], pos[0], pos[1], pos[2]];
+}
+fun d3__compose(p, l) {
+    return [p[0] * l[0] + p[1] * l[3] + p[2] * l[6], p[0] * l[1] + p[1] * l[4] + p[2] * l[7], p[0] * l[2] + p[1] * l[5] + p[2] * l[8],
+            p[3] * l[0] + p[4] * l[3] + p[5] * l[6], p[3] * l[1] + p[4] * l[4] + p[5] * l[7], p[3] * l[2] + p[4] * l[5] + p[5] * l[8],
+            p[6] * l[0] + p[7] * l[3] + p[8] * l[6], p[6] * l[1] + p[7] * l[4] + p[8] * l[7], p[6] * l[2] + p[7] * l[5] + p[8] * l[8],
+            p[0] * l[9] + p[1] * l[10] + p[2] * l[11] + p[9], p[3] * l[9] + p[4] * l[10] + p[5] * l[11] + p[10],
+            p[6] * l[9] + p[7] * l[10] + p[8] * l[11] + p[11]];
+}
+fun d3__apply(m, v) {
+    return [m[0] * v[0] + m[1] * v[1] + m[2] * v[2] + m[9],
+            m[3] * v[0] + m[4] * v[1] + m[5] * v[2] + m[10],
+            m[6] * v[0] + m[7] * v[1] + m[8] * v[2] + m[11]];
+}
+
+// ---------------------------------------------------------------------------
+// 3) الشبكات — رؤوس محلية حول المركز + أوجه بترتيب عكس عقارب الساعة من الخارج
+//    { v: [[x,y,z]...], f: [[i,j,k(,l)]...], two: هل الوجه مرئي من الجهتين }
+// ---------------------------------------------------------------------------
+fun d3__boxMesh(w, h, d) {
+    let x = w / 2; let y = h / 2; let z = d / 2;
+    let v = [[0 - x, 0 - y, 0 - z], [x, 0 - y, 0 - z], [0 - x, y, 0 - z], [x, y, 0 - z],
+             [0 - x, 0 - y, z], [x, 0 - y, z], [0 - x, y, z], [x, y, z]];
+    let f = [[4, 5, 7, 6], [1, 0, 2, 3], [5, 1, 3, 7], [0, 4, 6, 2], [6, 7, 3, 2], [0, 1, 5, 4]];
+    return { v: v, f: f, two: false };
+}
+
+fun d3__sphereMesh(r, seg, rings) {
+    let v = [[0, r, 0]];
+    let i = 1;
+    while (i < rings) {
+        let ph = D3_PI * i / rings;
+        let y = r * cos(ph); let rr = r * sin(ph);
+        let j = 0;
+        while (j < seg) {
+            let th = 2 * D3_PI * j / seg;
+            push(v, [rr * sin(th), y, rr * cos(th)]);
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    push(v, [0, 0 - r, 0]);
+    let bot = len(v) - 1;
+    let f = [];
+    let j = 0;
+    while (j < seg) { push(f, [0, 1 + j, 1 + (j + 1) % seg]); j = j + 1; }
+    i = 1;
+    while (i < rings - 1) {
+        let a = 1 + (i - 1) * seg; let b = 1 + i * seg;
+        j = 0;
+        while (j < seg) {
+            let jn = (j + 1) % seg;
+            push(f, [b + j, b + jn, a + jn, a + j]);
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    let last = 1 + (rings - 2) * seg;
+    j = 0;
+    while (j < seg) { push(f, [bot, last + (j + 1) % seg, last + j]); j = j + 1; }
+    return { v: v, f: f, two: false };
+}
+
+// أسطوانة (rTop == rBot) ومخروط (rTop == 0) وهرم (مخروط بأربعة أضلاع مُدار 45°)
+fun d3__lathe(rBot, rTop, h, seg, offDeg) {
+    let v = [];
+    let off = offDeg * D3_PI / 180;
+    let j = 0;
+    while (j < seg) { let th = 2 * D3_PI * j / seg + off; push(v, [rBot * sin(th), 0 - h / 2, rBot * cos(th)]); j = j + 1; }
+    let f = [];
+    let cap = [];
+    if (rTop > 0) {
+        j = 0;
+        while (j < seg) { let th = 2 * D3_PI * j / seg + off; push(v, [rTop * sin(th), h / 2, rTop * cos(th)]); j = j + 1; }
+        j = 0;
+        while (j < seg) { let jn = (j + 1) % seg; push(f, [j, jn, seg + jn, seg + j]); j = j + 1; }
+        j = 0;
+        while (j < seg) { push(cap, seg + j); j = j + 1; }
+        push(f, cap);
+    } else {
+        push(v, [0, h / 2, 0]);
+        j = 0;
+        while (j < seg) { push(f, [j, (j + 1) % seg, seg]); j = j + 1; }
+    }
+    let base = [];
+    j = seg - 1;
+    while (j >= 0) { push(base, j); j = j - 1; }
+    push(f, base);
+    return { v: v, f: f, two: false };
+}
+
+fun d3__torusMesh(R, r, seg, tube) {
+    let v = [];
+    let i = 0;
+    while (i < seg) {
+        let th = 2 * D3_PI * i / seg;
+        let st = sin(th); let ct = cos(th);
+        let j = 0;
+        while (j < tube) {
+            let ph = 2 * D3_PI * j / tube;
+            let k = R + r * cos(ph);
+            push(v, [k * st, r * sin(ph), k * ct]);
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    let f = [];
+    i = 0;
+    while (i < seg) {
+        let ni = (i + 1) % seg;
+        let j = 0;
+        while (j < tube) {
+            let nj = (j + 1) % tube;
+            push(f, [i * tube + j, ni * tube + j, ni * tube + nj, i * tube + nj]);
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return { v: v, f: f, two: false };
+}
+
+// مستوى مقسوم إلى بلاطات (≈ وحدة لكل بلاطة، حتى 16×16) كي يصحّ ترتيب الرسم مع ما فوقه
+fun d3__planeMesh(w, d) {
+    let nx = d3__clamp(0 - floor(0 - w), 1, 16); let nz = d3__clamp(0 - floor(0 - d), 1, 16);
+    let v = []; let f = [];
+    let j = 0;
+    while (j <= nz) {
+        let i = 0;
+        while (i <= nx) { push(v, [0 - w / 2 + w * i / nx, 0, d / 2 - d * j / nz]); i = i + 1; }
+        j = j + 1;
+    }
+    j = 0;
+    while (j < nz) {
+        let i = 0;
+        while (i < nx) {
+            let a = j * (nx + 1) + i;
+            push(f, [a, a + 1, a + nx + 2, a + nx + 1]);
+            i = i + 1;
+        }
+        j = j + 1;
+    }
+    return { v: v, f: f, two: true };
+}
+
+fun d3__size3(o, dflt) {
+    let s = d3__opt(o, "size", nil);
+    let base = d3__vec(s, [dflt, dflt, dflt]);
+    return [d3__opt(o, "width", base[0]), d3__opt(o, "height", base[1]), d3__opt(o, "depth", base[2])];
+}
+
+// شبكة المجسّم المحلية (قبل التحويل) — أو nil لما لا يُرسم (group/camera/light)
+fun d3_mesh(o) {
+    let k = o["kind"];
+    if (k == "cube") { let s = d3__size3(o, 1); return d3__boxMesh(s[0], s[1], s[2]); }
+    if (k == "sphere") {
+        let r = d3__opt(o, "radius", d3__opt(o, "size", 2) / 2);
+        return d3__sphereMesh(r, d3__max(3, floor(d3__opt(o, "segments", 24))), d3__max(2, floor(d3__opt(o, "rings", 14))));
+    }
+    if (k == "cylinder") {
+        let r = d3__opt(o, "radius", 0.5);
+        return d3__lathe(r, r, d3__opt(o, "height", 2), d3__max(3, floor(d3__opt(o, "segments", 24))), 0);
+    }
+    if (k == "cone") {
+        return d3__lathe(d3__opt(o, "radius", 0.7), 0, d3__opt(o, "height", 1.5), d3__max(3, floor(d3__opt(o, "segments", 24))), 0);
+    }
+    if (k == "pyramid") {
+        let s = d3__opt(o, "size", 1.5);
+        return d3__lathe(s * 0.7071067811865476, 0, d3__opt(o, "height", s), 4, 45);
+    }
+    if (k == "plane") { let s = d3__size3(o, 10); return d3__planeMesh(s[0], s[2]); }
+    if (k == "torus") {
+        return d3__torusMesh(d3__opt(o, "radius", 1), d3__opt(o, "tube", 0.3),
+                             d3__max(3, floor(d3__opt(o, "segments", 24))), d3__max(3, floor(d3__opt(o, "rings", 12))));
+    }
+    return nil;
+}
+
+// ---------------------------------------------------------------------------
+// 4) المشهد والمجسّمات
+// ---------------------------------------------------------------------------
+fun d3__newScene(name) {
+    return {
+        name: name, objects: [], byName: {}, background: "#0F1222", title: name, grid: true,
+        camera: { yaw: 35, pitch: 25, distance: 0, target: nil, fov: 50 },
+        light: { direction: [-0.5, 1, 0.8], intensity: 0.75, ambient: 0.35 }
+    };
+}
+
+// مشهد جديد يصبح الحالي. opts: background · title · grid · camera{} · light{}
+fun d3_scene(name, opts) {
+    let s = d3__newScene(name);
+    push(D3__SCENES, s);
+    D3__CUR = s;
+    if (opts != nil) { for (let k in keys(opts)) { d3__sceneSet(s, k, opts[k]); } }
+    return s;
+}
+fun d3_current() { if (D3__CUR == nil) { d3_scene("main", nil); } return D3__CUR; }
+fun d3_scenes() { return D3__SCENES; }
+fun d3_use(sref) { let s = d3__resolve(sref); if (s != nil) { D3__CUR = s; } return s; }
+fun d3_clear() { D3__SCENES = []; D3__CUR = nil; D3__STACK = []; return true; }
+fun d3__resolve(sref) {
+    if (sref == nil) { return d3_current(); }
+    if (type(sref) == "map") { return sref; }
+    if (sref == "") { return d3_current(); }
+    for (let s in D3__SCENES) { if (s["name"] == sref) { return s; } }
+    return nil;
+}
+
+fun d3__key(k) { if (has(D3_KEYS, k)) { return D3_KEYS[k]; } return k; }
+
+fun d3__sceneSet(s, k0, v) {
+    let k = d3__key(k0);
+    if (k == "camera" or k == "light") {
+        if (type(v) == "map") { for (let kk in keys(v)) { s[k][d3__key(kk)] = v[kk]; } }
+        return s;
+    }
+    s[k] = v;
+    return s;
+}
+
+// يُنشئ مجسّماً في المشهد الحالي. kind: cube/sphere/… أو بالعربية. parent: مجسّم/اسم/nil
+fun d3_make(kind, name, props) {
+    let k = kind;
+    if (has(D3_KINDS, kind)) { k = D3_KINDS[kind]; }
+    let s = d3_current();
+    if (k == "scene") {
+        let ns = d3_scene(name, props);
+        return ns;
+    }
+    if (k == "camera" or k == "light") {
+        if (props != nil) { for (let kk in keys(props)) { s[k][d3__key(kk)] = props[kk]; } }
+        return s[k];
+    }
+    let o = { kind: k, name: name, parent: nil, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1],
+              spin: [0, 0, 0], color: "#7C5CFF", visible: true, opacity: 1, wire: false };
+    if (props != nil) { for (let kk in keys(props)) { d3__objSet(o, kk, props[kk]); } }
+    if (has(s["byName"], name)) { d3_remove(name); }
+    push(s["objects"], o);
+    s["byName"][name] = o;
+    return o;
+}
+
+fun d3__objSet(o, k0, v) {
+    let k = d3__key(k0);
+    if (k == "position" or k == "rotation" or k == "spin") { o[k] = d3__vec(v, [0, 0, 0]); return o; }
+    if (k == "scale") { o[k] = d3__vec(v, [1, 1, 1]); return o; }
+    if (k == "parent") {
+        if (type(v) == "map") { o["parent"] = v["name"]; } else { o["parent"] = v; }
+        return o;
+    }
+    o[k] = v;
+    return o;
+}
+
+// اختصارات دوال Rin
+fun d3_cube(name, props) { return d3_make("cube", name, props); }
+fun d3_sphere(name, props) { return d3_make("sphere", name, props); }
+fun d3_cylinder(name, props) { return d3_make("cylinder", name, props); }
+fun d3_cone(name, props) { return d3_make("cone", name, props); }
+fun d3_pyramid(name, props) { return d3_make("pyramid", name, props); }
+fun d3_plane(name, props) { return d3_make("plane", name, props); }
+fun d3_torus(name, props) { return d3_make("torus", name, props); }
+fun d3_group(name, props) { return d3_make("group", name, props); }
+fun d3_camera(props) { return d3_make("camera", "camera", props); }
+fun d3_light(props) { return d3_make("light", "light", props); }
+
+// الوصول والتعديل
+fun d3_get(name) { let s = d3_current(); if (has(s["byName"], name)) { return s["byName"][name]; } return nil; }
+fun d3__obj(ref) { if (type(ref) == "map") { return ref; } return d3_get(ref); }
+fun d3_set(ref, key, value) {
+    // داخل كتلة @make: d3_set(key, value) — بوسيطين (يمرّر المعالج المسبق nil أولاً)
+    if (ref == nil) {
+        if (len(D3__STACK) == 0) { return nil; }
+        let top = D3__STACK[len(D3__STACK) - 1];
+        if (top["kind"] == "scene") { d3__sceneSet(top["scene"], key, value); return top["scene"]; }
+        if (top["kind"] == "camera" or top["kind"] == "light") { top["scene"][top["kind"]][d3__key(key)] = value; return top["scene"]; }
+        return d3__objSet(top["obj"], key, value);
+    }
+    let o = d3__obj(ref);
+    if (o == nil) { return nil; }
+    return d3__objSet(o, key, value);
+}
+fun d3_move(ref, x, y, z) { let o = d3__obj(ref); if (o != nil) { o["position"] = [x, y, z]; } return o; }
+fun d3_rotate(ref, x, y, z) { let o = d3__obj(ref); if (o != nil) { o["rotation"] = [x, y, z]; } return o; }
+fun d3_resize(ref, x, y, z) { let o = d3__obj(ref); if (o != nil) { o["scale"] = [x, y, z]; } return o; }
+fun d3_spin(ref, x, y, z) { let o = d3__obj(ref); if (o != nil) { o["spin"] = [x, y, z]; } return o; }
+fun d3_paint(ref, color) { let o = d3__obj(ref); if (o != nil) { o["color"] = color; } return o; }
+fun d3_hide(ref) { let o = d3__obj(ref); if (o != nil) { o["visible"] = false; } return o; }
+fun d3_show(ref) { let o = d3__obj(ref); if (o != nil) { o["visible"] = true; } return o; }
+fun d3_remove(name) {
+    let s = d3_current();
+    let keep = [];
+    for (let o in s["objects"]) { if (o["name"] != name) { push(keep, o); } }
+    s["objects"] = keep;
+    let bn = {};
+    for (let o in keep) { bn[o["name"]] = o; }
+    s["byName"] = bn;
+    return true;
+}
+fun d3_count(sref) { let s = d3__resolve(sref); if (s == nil) { return 0; } return len(s["objects"]); }
+
+// ---- جسر كتل @make (يولّده المعالج المسبق؛ ويمكن استدعاؤه يدوياً) ----
+//   @make.cube "Box"   ⇒  let Box = d3_begin("cube", "Box");
+//   size: 2            ⇒  d3_set(nil, "size", 2);
+//   .end;              ⇒  d3_end();
+fun d3_begin(kind, name) {
+    let k = kind;
+    if (has(D3_KINDS, kind)) { k = D3_KINDS[kind]; }
+    if (k == "scene") {
+        let s = d3_scene(name, nil);
+        push(D3__STACK, { kind: "scene", scene: s, obj: nil });
+        return s;
+    }
+    let s = d3_current();
+    if (k == "camera" or k == "light") {
+        push(D3__STACK, { kind: k, scene: s, obj: nil });
+        return s[k];
+    }
+    let o = d3_make(k, name, nil);
+    // الأب = أقرب كتلة مجسّم مفتوحة (group أو غيرها)
+    let i = len(D3__STACK) - 1;
+    while (i >= 0) {
+        let fr = D3__STACK[i];
+        if (fr["obj"] != nil) { o["parent"] = fr["obj"]["name"]; i = -1; }
+        i = i - 1;
+    }
+    push(D3__STACK, { kind: k, scene: s, obj: o });
+    return o;
+}
+fun d3_end() {
+    if (len(D3__STACK) == 0) { return nil; }
+    let fr = pop(D3__STACK);
+    if (fr["obj"] != nil) { return fr["obj"]; }
+    return fr["scene"];
+}
+
+// ---------------------------------------------------------------------------
+// 5) الإسقاط والتظليل وSVG
+// ---------------------------------------------------------------------------
+fun d3__worldMat(s, o, t, depth) {
+    let rot = [o["rotation"][0] + o["spin"][0] * t, o["rotation"][1] + o["spin"][1] * t, o["rotation"][2] + o["spin"][2] * t];
+    let m = d3__local(o["position"], rot, o["scale"]);
+    let p = o["parent"];
+    if (p != nil and depth < 32) {
+        if (has(s["byName"], p)) { m = d3__compose(d3__worldMat(s, s["byName"][p], t, depth + 1), m); }
+    }
+    return m;
+}
+fun d3__visible(s, o, depth) {
+    if (o["visible"] == false) { return false; }
+    let p = o["parent"];
+    if (p != nil and depth < 32) { if (has(s["byName"], p)) { return d3__visible(s, s["byName"][p], depth + 1); } }
+    return true;
+}
+
+// كل أوجه المشهد في إحداثيات العالم عند الزمن t:
+//   [{ pts: [[x,y,z]...], rgb: [r,g,b], two, wire, opacity, obj }]
+fun d3_faces(sref, t) {
+    let s = d3__resolve(sref);
+    let out = [];
+    if (s == nil) { return out; }
+    for (let o in s["objects"]) {
+        if (d3__visible(s, o, 0)) {
+            let mesh = d3_mesh(o);
+            if (mesh != nil) {
+                let m = d3__worldMat(s, o, t, 0);
+                let wv = [];
+                for (let v in mesh["v"]) { push(wv, d3__apply(m, v)); }
+                let rgb = d3_rgb(o["color"]);
+                for (let f in mesh["f"]) {
+                    let pts = [];
+                    for (let i in f) { push(pts, wv[i]); }
+                    push(out, { pts: pts, rgb: rgb, two: mesh["two"], wire: o["wire"], opacity: o["opacity"], obj: o["name"] });
+                }
+            }
+        }
+    }
+    return out;
+}
+
+// حدود المشهد: { min, max, center, radius }
+fun d3_bounds(sref, t) {
+    let fs = d3_faces(sref, t);
+    let mn = [0, 0, 0]; let mx = [0, 0, 0];
+    let first = true;
+    for (let f in fs) {
+        for (let p in f["pts"]) {
+            if (first) { mn = [p[0], p[1], p[2]]; mx = [p[0], p[1], p[2]]; first = false; }
+            else {
+                mn = [d3__min(mn[0], p[0]), d3__min(mn[1], p[1]), d3__min(mn[2], p[2])];
+                mx = [d3__max(mx[0], p[0]), d3__max(mx[1], p[1]), d3__max(mx[2], p[2])];
+            }
+        }
+    }
+    let c = [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2];
+    let r = 0;
+    for (let f in fs) {
+        for (let p in f["pts"]) {
+            let d = d3__sub(p, c);
+            let l = sqrt(d3__dot(d, d));
+            if (l > r) { r = l; }
+        }
+    }
+    return { min: mn, max: mx, center: c, radius: r };
+}
+
+// الكاميرا الفعلية: target/distance التلقائيان من حدود المشهد إن لم يُحدَّدا
+fun d3__camera(s, fs, opts) {
+    let cam = s["camera"];
+    let yaw = d3__opt(opts, "yaw", d3__opt(cam, "yaw", 35));
+    let pitch = d3__clamp(d3__opt(opts, "pitch", d3__opt(cam, "pitch", 25)), -89, 89);
+    let fov = d3__clamp(d3__opt(opts, "fov", d3__opt(cam, "fov", 50)), 10, 150);
+    let target = d3__opt(opts, "target", d3__opt(cam, "target", nil));
+    let dist = d3__opt(opts, "distance", d3__opt(cam, "distance", 0));
+    if (target == nil or dist <= 0) {
+        let mn = [0, 0, 0]; let mx = [0, 0, 0]; let first = true;
+        for (let f in fs) {
+            for (let p in f["pts"]) {
+                if (first) { mn = [p[0], p[1], p[2]]; mx = [p[0], p[1], p[2]]; first = false; }
+                else {
+                    mn = [d3__min(mn[0], p[0]), d3__min(mn[1], p[1]), d3__min(mn[2], p[2])];
+                    mx = [d3__max(mx[0], p[0]), d3__max(mx[1], p[1]), d3__max(mx[2], p[2])];
+                }
+            }
+        }
+        let c = [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2];
+        if (target == nil) { target = c; } else { target = d3__vec(target, [0, 0, 0]); }
+        if (dist <= 0) {
+            let r = 0;
+            for (let f in fs) {
+                for (let p in f["pts"]) { let d = d3__sub(p, target); let l = sqrt(d3__dot(d, d)); if (l > r) { r = l; } }
+            }
+            if (r < 0.5) { r = 0.5; }
+            dist = r / sin(fov * D3_PI / 360) * 1.2;
+        }
+    } else {
+        target = d3__vec(target, [0, 0, 0]);
+    }
+    let ya = yaw * D3_PI / 180; let pa = pitch * D3_PI / 180;
+    let eye = [target[0] + dist * cos(pa) * sin(ya), target[1] + dist * sin(pa), target[2] + dist * cos(pa) * cos(ya)];
+    let fw = d3__norm(d3__sub(target, eye));
+    let rt = d3__norm(d3__cross(fw, [0, 1, 0]));
+    if (d3__dot(rt, rt) < 0.5) { rt = [1, 0, 0]; }
+    let up = d3__cross(rt, fw);
+    return { yaw: yaw, pitch: pitch, fov: fov, distance: dist, target: target, eye: eye, f: fw, r: rt, u: up };
+}
+
+// دمج مستقر: الأبعد أولاً، والتعادل بالترتيب الأصلي (مطابق لـ C++/C#)
+fun d3__sortFar(a) {
+    let n = len(a);
+    if (n <= 1) { return a; }
+    let mid = floor(n / 2);
+    let l = []; let r = [];
+    let i = 0;
+    while (i < n) { if (i < mid) { push(l, a[i]); } else { push(r, a[i]); } i = i + 1; }
+    l = d3__sortFar(l); r = d3__sortFar(r);
+    let out = [];
+    let x = 0; let y = 0;
+    while (x < len(l) and y < len(r)) {
+        let A = l[x]; let B = r[y];
+        if (A["depth"] > B["depth"] or (A["depth"] == B["depth"] and A["idx"] < B["idx"])) { push(out, A); x = x + 1; }
+        else { push(out, B); y = y + 1; }
+    }
+    while (x < len(l)) { push(out, l[x]); x = x + 1; }
+    while (y < len(r)) { push(out, r[y]); y = y + 1; }
+    return out;
+}
+
+// الأوجه المرئية مُسقَطة ومظلّلة ومرتّبة للرسم: [{ pts2: [[sx,sy]...], fill: [r,g,b], edge, opacity, depth, obj }]
+fun d3_project(sref, opts) {
+    let s = d3__resolve(sref);
+    let W = d3__opt(opts, "width", 480);
+    let H = d3__opt(opts, "height", 360);
+    let t = d3__opt(opts, "time", 0);
+    let fs = d3_faces(s, t);
+    let cam = d3__camera(s, fs, opts);
+    let lt = s["light"];
+    let L = d3__norm(d3__vec(d3__opt(lt, "direction", [-0.5, 1, 0.8]), [-0.5, 1, 0.8]));
+    let amb = d3__opt(lt, "ambient", 0.35);
+    let inten = d3__opt(lt, "intensity", 0.75);
+    let focal = (H / 2) / (sin(cam["fov"] * D3_PI / 360) / cos(cam["fov"] * D3_PI / 360));
+    let forceWire = d3__opt(opts, "wire", false);
+    let out = [];
+    let idx = 0;
+    for (let f in fs) {
+        let pts = f["pts"];
+        let ok = true;
+        let p2 = [];
+        let dsum = 0;
+        for (let p in pts) {
+            let d = d3__sub(p, cam["eye"]);
+            let cz = d3__dot(d, cam["f"]);
+            if (cz < 0.05) { ok = false; }
+            else {
+                push(p2, [W / 2 + d3__dot(d, cam["r"]) * focal / cz, H / 2 - d3__dot(d, cam["u"]) * focal / cz]);
+                dsum = dsum + cz;
+            }
+        }
+        if (ok) {
+            let n = d3__norm(d3__cross(d3__sub(pts[1], pts[0]), d3__sub(pts[2], pts[0])));
+            let facing = d3__dot(n, d3__sub(cam["eye"], pts[0])) > 0;
+            if (!facing and f["two"]) { n = [0 - n[0], 0 - n[1], 0 - n[2]]; facing = true; }
+            if (facing) {
+                let k = amb + inten * d3__max(0, d3__dot(n, L));
+                let rgb = f["rgb"];
+                let fill = [d3__min(255, rgb[0] * k), d3__min(255, rgb[1] * k), d3__min(255, rgb[2] * k)];
+                let edge = nil;
+                if (f["wire"] or forceWire) { edge = [fill[0] * 0.55, fill[1] * 0.55, fill[2] * 0.55]; }
+                push(out, { pts2: p2, fill: fill, edge: edge, opacity: f["opacity"], depth: dsum / len(pts), idx: idx, obj: f["obj"] });
+            }
+        }
+        idx = idx + 1;
+    }
+    return { faces: d3__sortFar(out), camera: cam, width: W, height: H, focal: focal, total: len(fs) };
+}
+
+// SVG لإطار المشهد. opts: width height yaw pitch distance fov target time wire grid background
+fun d3_svg(sref, opts) {
+    let s = d3__resolve(sref);
+    if (s == nil) { return ""; }
+    let pr = d3_project(s, opts);
+    let W = pr["width"]; let H = pr["height"];
+    let bg = d3_hex(d3_rgb(d3__opt(opts, "background", s["background"])));
+    let o = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + d3__n1(W) + "\" height=\"" + d3__n1(H) +
+            "\" viewBox=\"0 0 " + d3__n1(W) + " " + d3__n1(H) + "\">";
+    o = o + "<rect width=\"" + d3__n1(W) + "\" height=\"" + d3__n1(H) + "\" fill=\"" + bg + "\"/>";
+    if (d3__opt(opts, "grid", s["grid"])) { o = o + d3__gridSvg(pr); }
+    for (let f in pr["faces"]) {
+        let pts = "";
+        let first = true;
+        for (let p in f["pts2"]) {
+            if (!first) { pts = pts + " "; }
+            pts = pts + d3__n1(p[0]) + "," + d3__n1(p[1]);
+            first = false;
+        }
+        let fill = d3_hex(f["fill"]);
+        let stroke = fill; let sw = "0.6";
+        if (f["edge"] != nil) { stroke = d3_hex(f["edge"]); sw = "1.2"; }
+        o = o + "<polygon points=\"" + pts + "\" fill=\"" + fill + "\" stroke=\"" + stroke + "\" stroke-width=\"" + sw + "\" stroke-linejoin=\"round\"";
+        if (f["opacity"] < 1) { let op = d3__n3(d3__clamp(f["opacity"], 0, 1)); o = o + " fill-opacity=\"" + op + "\" stroke-opacity=\"" + op + "\""; }
+        o = o + "/>";
+    }
+    return o + "</svg>";
+}
+
+// شبكة أرضية y = 0 حول هدف الكاميرا
+fun d3__gridSvg(pr) {
+    let cam = pr["camera"];
+    let n = floor(cam["distance"] * 0.6) + 1;
+    if (n > 20) { n = 20; }
+    let cx = floor(cam["target"][0] + 0.5); let cz0 = floor(cam["target"][2] + 0.5);
+    let o = "<g stroke=\"#8A93AB\" stroke-opacity=\"0.22\" stroke-width=\"1\">";
+    let i = 0 - n;
+    while (i <= n) {
+        o = o + d3__gridLine(pr, [cx + i, 0, cz0 - n], [cx + i, 0, cz0 + n]);
+        o = o + d3__gridLine(pr, [cx - n, 0, cz0 + i], [cx + n, 0, cz0 + i]);
+        i = i + 1;
+    }
+    return o + "</g>";
+}
+fun d3__gridLine(pr, a, b) {
+    let cam = pr["camera"];
+    let da = d3__sub(a, cam["eye"]); let db = d3__sub(b, cam["eye"]);
+    let za = d3__dot(da, cam["f"]); let zb = d3__dot(db, cam["f"]);
+    if (za < 0.05 or zb < 0.05) { return ""; }
+    let W = pr["width"]; let H = pr["height"]; let fo = pr["focal"];
+    return "<line x1=\"" + d3__n1(W / 2 + d3__dot(da, cam["r"]) * fo / za) + "\" y1=\"" + d3__n1(H / 2 - d3__dot(da, cam["u"]) * fo / za) +
+           "\" x2=\"" + d3__n1(W / 2 + d3__dot(db, cam["r"]) * fo / zb) + "\" y2=\"" + d3__n1(H / 2 - d3__dot(db, cam["u"]) * fo / zb) + "\"/>";
+}
+
+fun d3_svgUri(sref, opts) { return "data:image/svg+xml;base64," + sec.base64Encode(d3_svg(sref, opts)); }
+fun d3_exportSvg(sref, path, opts) { let s = d3_svg(sref, opts); writeFile(path, s); return len(s); }
+
+// لقطات دوران حول المشهد (turntable): count إطاراً بزوايا yaw متساوية ⇒ dir/frame_000.svg …
+fun d3_exportTurntable(sref, dir, count, opts) {
+    let s = d3__resolve(sref);
+    let base = d3__opt(opts, "yaw", d3__opt(s["camera"], "yaw", 35));
+    let i = 0;
+    while (i < count) {
+        let o = { yaw: base + 360 * i / count, time: d3__opt(opts, "time", 0) + i / d3__opt(opts, "fps", 12) };
+        for (let k in keys(opts)) { if (k != "yaw" and k != "time") { o[k] = opts[k]; } }
+        let nm = str(i); while (len(nm) < 3) { nm = "0" + nm; }
+        writeFile(dir + "/frame_" + nm + ".svg", d3_svg(s, o));
+        i = i + 1;
+    }
+    return count;
+}
+
+// ---------------------------------------------------------------------------
+// 6) نص .r3d — نفس صيغة كتل @make لكن القيم حرفية فقط (يقرؤه Rin وC++ وC#)
+// ---------------------------------------------------------------------------
+fun d3__isNum(t) {
+    if (t == "") { return false; }
+    let i = 0; let digits = 0;
+    while (i < len(t)) {
+        let c = slice(t, i, i + 1);
+        if (indexOf("0123456789", c) >= 0) { digits = digits + 1; }
+        else if (indexOf(".-+eE", c) < 0) { return false; }
+        i = i + 1;
+    }
+    return digits > 0;
+}
+fun d3__lit(v0) {
+    let v = trim(v0);
+    if (slice(v, 0, 1) == "\"") { let parts = split(v, "\""); if (len(parts) > 1) { return parts[1]; } return ""; }
+    v = trim(split(v, ";")[0]);
+    while (len(v) > 0 and slice(v, len(v) - 1, len(v)) == ",") { v = trim(slice(v, 0, len(v) - 1)); }
+    let c0 = slice(v, 0, 1);
+    if (c0 == "(" or c0 == "[") {
+        let inner = replace(replace(replace(replace(v, "(", ""), ")", ""), "[", ""), "]", "");
+        let out = [];
+        for (let p in split(inner, ",")) { let q = trim(p); if (q != "") { push(out, d3__lit(q)); } }
+        return out;
+    }
+    if (v == "true" or v == "نعم") { return true; }
+    if (v == "false" or v == "لا") { return false; }
+    if (v == "nil") { return nil; }
+    if (d3__isNum(v)) { return toNumber(v); }
+    return v;
+}
+
+// يبني المشاهد من نص .r3d ويُرجع المشهد الحالي بعدها
+fun d3_parse(src) {
+    for (let raw in split(replace(src, "\r", ""), "\n")) {
+        let line = trim(raw);
+        if (line == "" or slice(line, 0, 2) == "//" or slice(line, 0, 1) == "#" or slice(line, 0, 7) == "@import") { continue; }
+        if (slice(line, 0, 6) == "@make.") {
+            let rest = slice(line, 6, 100000);
+            let kind = trim(split(split(rest, " ")[0], "\"")[0]);
+            let q = split(rest, "\"");
+            let name = kind;
+            if (len(q) > 1) { name = q[1]; }
+            d3_begin(kind, name);
+            continue;
+        }
+        if (slice(line, 0, 4) == ".end") { d3_end(); continue; }
+        let kv = split(line, ":");
+        if (len(kv) < 2) { continue; }
+        let key = trim(kv[0]);
+        let val = kv[1];
+        let i = 2;
+        while (i < len(kv)) { val = val + ":" + kv[i]; i = i + 1; }
+        d3_set(nil, key, d3__lit(val));
+    }
+    while (len(D3__STACK) > 0) { d3_end(); }
+    return d3_current();
+}
+fun d3_load(path) {
+    let t = readFile(path);
+    if (slice(trim(t), 0, 1) == "{") { return d3_fromJson(t); }
+    return d3_parse(t);
+}
+
+// ---------------------------------------------------------------------------
+// 7) وصف · JSON · طباعة
+// ---------------------------------------------------------------------------
+fun d3_describe(sref) {
+    let s = d3__resolve(sref);
+    if (s == nil) { return nil; }
+    let kinds = {};
+    let faces = 0;
+    for (let o in s["objects"]) {
+        let k = o["kind"];
+        if (has(kinds, k)) { kinds[k] = kinds[k] + 1; } else { kinds[k] = 1; }
+        let m = d3_mesh(o);
+        if (m != nil) { faces = faces + len(m["f"]); }
+    }
+    let b = d3_bounds(s, 0);
+    return { name: s["name"], objects: len(s["objects"]), kinds: kinds, faces: faces,
+             size: [d3__n3(b["max"][0] - b["min"][0]), d3__n3(b["max"][1] - b["min"][1]), d3__n3(b["max"][2] - b["min"][2])] };
+}
+fun d3_viewLabel(sref) {
+    let s = d3__resolve(sref);
+    if (s == nil) { return "3d: لا مشهد"; }
+    let d = d3_describe(s);
+    return s["name"] + " · " + str(d["objects"]) + " مجسّم · " + str(d["faces"]) + " وجه";
+}
+fun d3__v3s(v) { return "(" + d3__n3(v[0]) + ", " + d3__n3(v[1]) + ", " + d3__n3(v[2]) + ")"; }
+fun d3_print(sref) {
+    let s = d3__resolve(sref);
+    if (s == nil) { print("3d: لا مشهد"); return nil; }
+    print("مشهد «" + s["name"] + "» — " + str(len(s["objects"])) + " مجسّم");
+    for (let o in s["objects"]) {
+        let par = "";
+        if (o["parent"] != nil) { par = "  ⊂ " + o["parent"]; }
+        print("  " + o["kind"] + " \"" + o["name"] + "\"  pos " + d3__v3s(o["position"]) + "  rot " + d3__v3s(o["rotation"]) +
+              "  " + d3_hex(d3_rgb(o["color"])) + par);
+    }
+    return s;
+}
+fun d3__plain(s) {
+    let objs = [];
+    for (let o in s["objects"]) {
+        let c = {};
+        for (let k in keys(o)) { c[k] = o[k]; }
+        push(objs, c);
+    }
+    return { d3: D3_VERSION, name: s["name"], background: s["background"], title: s["title"], grid: s["grid"],
+             camera: s["camera"], light: s["light"], objects: objs };
+}
+fun d3_toJson(sref) { return jsonEncode(d3__plain(d3__resolve(sref))); }
+fun d3_fromJson(src) {
+    let j = src;
+    if (type(src) == "string") { j = jsonDecode(src); }
+    let s = d3_scene(d3__opt(j, "name", "main"), nil);
+    for (let k in ["background", "title", "grid"]) { if (has(j, k)) { s[k] = j[k]; } }
+    if (has(j, "camera")) { d3__sceneSet(s, "camera", j["camera"]); }
+    if (has(j, "light")) { d3__sceneSet(s, "light", j["light"]); }
+    for (let o in d3__opt(j, "objects", [])) {
+        let props = {};
+        for (let k in keys(o)) { if (k != "kind" and k != "name") { props[k] = o[k]; } }
+        d3_make(o["kind"], o["name"], props);
+    }
+    return s;
+}
+fun d3_save(sref, path) { let t = d3_toJson(sref); writeFile(path, t); return len(t); }
+
+// ---------------------------------------------------------------------------
+// 8) المعاينة الحية: d3_html (صفحة مستقلة) · d3_live (شاشة «3d Live» في RinStudio)
+//    الصفحة تعيد بناء الإطار بنفس الرياضيات: سحب للدوران، قرص/عجلة للتقريب، spin متحرك.
+// ---------------------------------------------------------------------------
+fun d3__r3(x) { return floor(x * 1000 + 0.5) / 1000; }
+
+fun d3__liveScene(s, opts) {
+    let objs = [];
+    let index = {};
+    let i = 0;
+    for (let o in s["objects"]) { index[o["name"]] = i; i = i + 1; }
+    for (let o in s["objects"]) {
+        let m = d3_mesh(o);
+        let v = []; let f = []; let two = false;
+        if (m != nil) {
+            for (let p in m["v"]) { push(v, d3__r3(p[0])); push(v, d3__r3(p[1])); push(v, d3__r3(p[2])); }
+            f = m["f"]; two = m["two"];
+        }
+        let par = -1;
+        if (o["parent"] != nil) { if (has(index, o["parent"])) { par = index[o["parent"]]; } }
+        push(objs, { name: o["name"], kind: o["kind"], v: v, f: f, two: two, c: d3_hex(d3_rgb(o["color"])),
+                     p: o["position"], r: o["rotation"], s: o["scale"], spin: o["spin"], parent: par,
+                     vis: d3__visible(s, o, 0), wire: o["wire"] == true, op: d3__clamp(o["opacity"], 0, 1) });
+    }
+    let cam = d3__camera(s, d3_faces(s, 0), opts);
+    let lt = s["light"];
+    return { name: s["name"], title: s["title"], background: d3_hex(d3_rgb(s["background"])), objects: objs,
+             camera: { yaw: cam["yaw"], pitch: cam["pitch"], fov: cam["fov"], distance: d3__r3(cam["distance"]), target: [d3__r3(cam["target"][0]), d3__r3(cam["target"][1]), d3__r3(cam["target"][2])] },
+             light: { direction: d3__vec(d3__opt(lt, "direction", [-0.5, 1, 0.8]), [-0.5, 1, 0.8]), ambient: d3__opt(lt, "ambient", 0.35), intensity: d3__opt(lt, "intensity", 0.75) } };
+}
+
+// scenes: nil (كل المشاهد) · مشهد · اسم · قائمة
+fun d3_liveData(scenes, opts) {
+    let list = D3__SCENES;
+    if (scenes != nil) {
+        if (type(scenes) == "array") { list = scenes; } else { list = [d3__resolve(scenes)]; }
+    }
+    let out = [];
+    for (let s in list) { if (s != nil) { if (len(s["objects"]) > 0) { push(out, d3__liveScene(s, opts)); } } }
+    return { d3: D3_VERSION, title: d3__opt(opts, "title", ""), scenes: out };
+}
+fun d3_liveJson(scenes, opts) { return replace(jsonEncode(d3_liveData(scenes, opts)), "</", "<\\/"); }
+fun d3_html(scenes, opts) { return D3__VIEWER_HEAD + "<script>window.D3_DATA=" + d3_liveJson(scenes, opts) + ";</script>" + D3__VIEWER_SCRIPT; }
+fun d3_exportHtml(scenes, path, opts) { let h = d3_html(scenes, opts); writeFile(path, h); return len(h); }
+// يطبع بيانات المعاينة بين علامتين تلتقطهما شاشة «3d Live» في RinStudio
+fun d3_live(opts) { print(D3_LIVE_BEGIN + d3_liveJson(nil, opts) + D3_LIVE_END); return len(D3__SCENES); }
+
+// ---------------------------------------------------------------------------
+// 9) indsin: <View3D scene="Main" yaw={a} width=320 />  (المكوّن مدمج ويستورد 3d تلقائياً)
+//    d3_view(scene, yaw, width)  data-URI لإطار SVG — آمنة داخل خصائص indsin
+//    d3_viewLabel(scene)         «Main · 3 مجسّم · 152 وجه»
+//    d3_indsin(scene, opts)      وسم <View3D .../> جاهز
+//    ملاحظة: عند ربط 3d بـ indsin تظهر معاينة indsin نفسها (لا شاشة 3d Live).
+// ---------------------------------------------------------------------------
+fun d3_view(sref, yaw, width) {
+    let s = d3__resolve(sref);
+    if (s == nil) { return ""; }
+    let w = width;
+    if (w == nil or w <= 0) { w = 320; }
+    let o = { width: w, height: floor(w * 3 / 4) };
+    if (yaw != nil) { o["yaw"] = yaw; }
+    return d3_svgUri(s, o);
+}
+fun d3_indsin(sref, opts) {
+    let s = d3__resolve(sref);
+    return "<View3D scene=\"" + s["name"] + "\" yaw={" + d3__opt(opts, "cell", "yaw") + "} width=" + str(d3__opt(opts, "width", 320)) + " />";
+}
+
+// ---- indsin عبر indsin.run (مُخزَّنة بالوسائط؛ tick يفرض إعادة الحساب) — يستعملها <View3D> و<Player3D>
+fun d3__placeholder(msg, width) {
+    let h = floor(width * 3 / 4);
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + str(width) + "\" height=\"" + str(h) + "\"><rect width=\"100%\" height=\"100%\" fill=\"#0F1222\"/>" +
+              "<text x=\"50%\" y=\"50%\" fill=\"#8A93AB\" font-size=\"13\" text-anchor=\"middle\" font-family=\"sans-serif\">" + msg + "</text></svg>";
+    return "data:image/svg+xml;base64," + sec.base64Encode(svg);
+}
+fun d3_indsinUri(name, yaw, pitch, width, tick) {
+    let s = d3__resolve(name);
+    if (s == nil) { return d3__placeholder("3d: no scene '" + str(name) + "'", width); }
+    let o = { width: width, height: floor(width * 3 / 4) };
+    if (yaw != nil) { o["yaw"] = yaw; }
+    if (pitch != nil) { o["pitch"] = pitch; }
+    return d3_svgUri(s, o);
+}
+fun d3_indsinHeight(width, tick) { return floor(width * 3 / 4); }
+fun d3_indsinInfo(name, yaw, tick) {
+    let s = d3__resolve(name);
+    if (s == nil) { return "no 3d scene: " + str(name) + " (@make.scene / d3_scene)"; }
+    return d3_viewLabel(s) + " · yaw " + str(round(yaw)) + "°";
+}
+
+// ---- بروتوكول «3d Live» في RinStudio: سطر لكل مشهد  @@D3@@{json}  (يُلحقه المضيف بعد برنامجك)
+let D3_MARK = "@@D3@@";
+fun d3_liveEmit() {
+    let n = 0;
+    for (let s in D3__SCENES) {
+        if (len(s["objects"]) > 0) {
+            print(D3_MARK + replace(jsonEncode(d3__liveScene(s, nil)), "</", "<\\/"));
+            n = n + 1;
+        }
+    }
+    return n;
+}
+
+// قالب صفحة المعاينة (HTML/CSS/JS خالص؛ يُحقَن بينهما window.D3_DATA) — يولّده tools/gen_3d.py من lib/3d.src/viewer.html
+let D3__VIEWER_HEAD =
+    "<!doctype html><html lang=\"ar\" dir=\"rtl\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\"><title>3d live</title>\n" +
+    "<style>\n" +
+    ":root{--bg:#0f1222;--card:#171b2e;--ink:#e8ebf4;--muted:#8a93ab;--line:#2a3150;--accent:#7c5cff}\n" +
+    "@media (prefers-color-scheme:light){:root{--bg:#f3f4fa;--card:#fff;--ink:#1b2033;--muted:#5d6680;--line:#d9deea;--accent:#5b3df5}}\n" +
+    "*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,\"Segoe UI\",Tahoma,sans-serif}\n" +
+    "body{padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}\n" +
+    "header{display:flex;gap:8px;align-items:center;padding:10px 12px;flex-wrap:wrap}\n" +
+    "header b{font-size:15px;margin-inline-end:auto}\n" +
+    ".tabs{display:flex;gap:6px;flex-wrap:wrap}\n" +
+    "button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 10px;min-height:36px}\n" +
+    "button.on{border-color:var(--accent);color:var(--accent)}\n" +
+    "#wrap{position:relative;margin:0 12px;border:1px solid var(--line);border-radius:14px;overflow:hidden;touch-action:none}\n" +
+    "canvas{display:block;width:100%;height:min(62vh,520px)}\n" +
+    "#hud{position:absolute;inset-inline-start:10px;bottom:8px;color:var(--muted);font-size:12px;direction:ltr}\n" +
+    ".bar{display:flex;gap:6px;flex-wrap:wrap;padding:10px 12px}\n" +
+    ".chips{display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 10px}\n" +
+    ".chip{display:flex;align-items:center;gap:6px;font-size:12px}\n" +
+    ".dot{width:10px;height:10px;border-radius:50%}\n" +
+    "pre{margin:0 12px 16px;padding:10px;border:1px solid var(--line);border-radius:12px;white-space:pre-wrap;direction:ltr;text-align:left;color:var(--muted);max-height:30vh;overflow:auto}\n" +
+    "pre:empty{display:none}\n" +
+    "</style></head><body>\n" +
+    "<header><b id=\"title\">3d</b><div class=\"tabs\" id=\"tabs\"></div></header>\n" +
+    "<div id=\"wrap\"><canvas id=\"cv\"></canvas><div id=\"hud\"></div></div>\n" +
+    "<div class=\"bar\">\n" +
+    "<button id=\"bPlay\" class=\"on\">⏸ إيقاف</button><button id=\"bAuto\">⟳ دوران تلقائي</button>\n" +
+    "<button id=\"bGrid\" class=\"on\">▦ شبكة</button><button id=\"bWire\">◇ حواف</button><button id=\"bReset\">⌂ إعادة</button>\n" +
+    "</div>\n" +
+    "<div class=\"chips\" id=\"chips\"></div>\n" +
+    "<pre id=\"out\"></pre>\n";
+let D3__VIEWER_SCRIPT =
+    "<script>\n" +
+    "(function(){\n" +
+    "var D=null,S=0,view=null,t=0,play=true,auto=false,grid=true,wire=false,sel=-1,last=0;\n" +
+    "var cv=document.getElementById('cv'),cx=cv.getContext('2d');\n" +
+    "function $(i){return document.getElementById(i)}\n" +
+    "function rad(a){return a*Math.PI/180}\n" +
+    "function local(p,r,s){var ax=rad(r[0]),ay=rad(r[1]),az=rad(r[2]),cX=Math.cos(ax),sX=Math.sin(ax),cY=Math.cos(ay),sY=Math.sin(ay),cZ=Math.cos(az),sZ=Math.sin(az);\n" +
+    "return [cZ*cY*s[0],(cZ*sY*sX-sZ*cX)*s[1],(cZ*sY*cX+sZ*sX)*s[2],sZ*cY*s[0],(sZ*sY*sX+cZ*cX)*s[1],(sZ*sY*cX-cZ*sX)*s[2],-sY*s[0],cY*sX*s[1],cY*cX*s[2],p[0],p[1],p[2]]}\n" +
+    "function comp(p,l){return [p[0]*l[0]+p[1]*l[3]+p[2]*l[6],p[0]*l[1]+p[1]*l[4]+p[2]*l[7],p[0]*l[2]+p[1]*l[5]+p[2]*l[8],p[3]*l[0]+p[4]*l[3]+p[5]*l[6],p[3]*l[1]+p[4]*l[4]+p[5]*l[7],p[3]*l[2]+p[4]*l[5]+p[5]*l[8],p[6]*l[0]+p[7]*l[3]+p[8]*l[6],p[6]*l[1]+p[7]*l[4]+p[8]*l[7],p[6]*l[2]+p[7]*l[5]+p[8]*l[8],p[0]*l[9]+p[1]*l[10]+p[2]*l[11]+p[9],p[3]*l[9]+p[4]*l[10]+p[5]*l[11]+p[10],p[6]*l[9]+p[7]*l[10]+p[8]*l[11]+p[11]]}\n" +
+    "function mat(sc,i,d){var o=sc.objects[i],r=[o.r[0]+o.spin[0]*t,o.r[1]+o.spin[1]*t,o.r[2]+o.spin[2]*t],m=local(o.p,r,o.s);\n" +
+    "return (o.parent>=0&&d<32)?comp(mat(sc,o.parent,d+1),m):m}\n" +
+    "function sub(a,b){return [a[0]-b[0],a[1]-b[1],a[2]-b[2]]}function dot(a,b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2]}\n" +
+    "function cross(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]}\n" +
+    "function nrm(a){var l=Math.sqrt(dot(a,a));return l<1e-9?[0,0,0]:[a[0]/l,a[1]/l,a[2]/l]}\n" +
+    "function rgb(h){h=h.replace('#','');return [parseInt(h.substr(0,2),16),parseInt(h.substr(2,2),16),parseInt(h.substr(4,2),16)]}\n" +
+    "function css(c,a){return 'rgba('+Math.round(Math.min(255,c[0]))+','+Math.round(Math.min(255,c[1]))+','+Math.round(Math.min(255,c[2]))+','+a+')'}\n" +
+    "function resetView(){var c=D.scenes[S].camera;view={yaw:c.yaw,pitch:c.pitch,dist:c.distance,target:c.target.slice(),fov:c.fov}}\n" +
+    "function draw(){\n" +
+    " if(!D||!D.scenes.length||!view)return;var sc=D.scenes[S],dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;\n" +
+    " if(cv.width!==Math.round(W*dpr)||cv.height!==Math.round(H*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr)}\n" +
+    " cx.setTransform(dpr,0,0,dpr,0,0);cx.fillStyle=sc.background;cx.fillRect(0,0,W,H);\n" +
+    " var ya=rad(view.yaw),pa=rad(view.pitch),T=view.target,dd=view.dist;\n" +
+    " var eye=[T[0]+dd*Math.cos(pa)*Math.sin(ya),T[1]+dd*Math.sin(pa),T[2]+dd*Math.cos(pa)*Math.cos(ya)];\n" +
+    " var f=nrm(sub(T,eye)),r=nrm(cross(f,[0,1,0]));if(dot(r,r)<.5)r=[1,0,0];var u=cross(r,f);\n" +
+    " var fo=(H/2)/Math.tan(rad(view.fov)/2),L=nrm(sc.light.direction),amb=sc.light.ambient,inten=sc.light.intensity;\n" +
+    " function pr(p){var d=sub(p,eye),z=dot(d,f);return z<0.05?null:[W/2+dot(d,r)*fo/z,H/2-dot(d,u)*fo/z,z]}\n" +
+    " if(grid){var n=Math.min(20,Math.floor(view.dist*0.6)+1),gx=Math.round(T[0]),gz=Math.round(T[2]);cx.strokeStyle='rgba(138,147,171,.22)';cx.lineWidth=1;cx.beginPath();\n" +
+    "  for(var i=-n;i<=n;i++){[[[gx+i,0,gz-n],[gx+i,0,gz+n]],[[gx-n,0,gz+i],[gx+n,0,gz+i]]].forEach(function(s){var a=pr(s[0]),b=pr(s[1]);if(a&&b){cx.moveTo(a[0],a[1]);cx.lineTo(b[0],b[1])}})}cx.stroke()}\n" +
+    " var faces=[],tot=0;\n" +
+    " sc.objects.forEach(function(o,oi){if(!o.vis||!o.f.length)return;var m=mat(sc,oi,0),wv=[],c=rgb(o.c);\n" +
+    "  for(var k=0;k<o.v.length;k+=3){var x=o.v[k],y=o.v[k+1],z=o.v[k+2];wv.push([m[0]*x+m[1]*y+m[2]*z+m[9],m[3]*x+m[4]*y+m[5]*z+m[10],m[6]*x+m[7]*y+m[8]*z+m[11]])}\n" +
+    "  o.f.forEach(function(fc){tot++;var p=[],ds=0,ok=true;for(var j=0;j<fc.length;j++){var q=pr(wv[fc[j]]);if(!q){ok=false;break}p.push(q);ds+=q[2]}if(!ok)return;\n" +
+    "   var P0=wv[fc[0]],nn=nrm(cross(sub(wv[fc[1]],P0),sub(wv[fc[2]],P0))),fa=dot(nn,sub(eye,P0))>0;\n" +
+    "   if(!fa&&o.two){nn=[-nn[0],-nn[1],-nn[2]];fa=true}if(!fa)return;\n" +
+    "   var k2=amb+inten*Math.max(0,dot(nn,L));faces.push({p:p,d:ds/fc.length,c:[c[0]*k2,c[1]*k2,c[2]*k2],a:o.op,w:o.wire||wire,s:oi===sel})})});\n" +
+    " faces.sort(function(a,b){return b.d-a.d});\n" +
+    " faces.forEach(function(F){cx.beginPath();cx.moveTo(F.p[0][0],F.p[0][1]);for(var j=1;j<F.p.length;j++)cx.lineTo(F.p[j][0],F.p[j][1]);cx.closePath();\n" +
+    "  cx.fillStyle=css(F.c,F.a);cx.fill();cx.lineJoin='round';\n" +
+    "  if(F.s){cx.strokeStyle='#ffffff';cx.lineWidth=1.6}else if(F.w){cx.strokeStyle=css([F.c[0]*.55,F.c[1]*.55,F.c[2]*.55],F.a);cx.lineWidth=1.2}else{cx.strokeStyle=css(F.c,F.a);cx.lineWidth=.6}cx.stroke()});\n" +
+    " $('hud').textContent='yaw '+Math.round(view.yaw)+'°  pitch '+Math.round(view.pitch)+'°  t '+t.toFixed(1)+'s  '+faces.length+'/'+tot+' faces';\n" +
+    "}\n" +
+    "function loop(ts){var dt=last?Math.min(.1,(ts-last)/1000):0;last=ts;if(play)t+=dt;if(auto)view.yaw+=dt*20;draw();requestAnimationFrame(loop)}\n" +
+    "function ui(){var sc=D.scenes[S];$('title').textContent=D.title||sc.title||sc.name;\n" +
+    " var tb=$('tabs');tb.innerHTML='';if(D.scenes.length>1)D.scenes.forEach(function(s,i){var b=document.createElement('button');b.textContent=s.name;if(i===S)b.className='on';b.onclick=function(){S=i;sel=-1;resetView();ui()};tb.appendChild(b)});\n" +
+    " var ch=$('chips');ch.innerHTML='';sc.objects.forEach(function(o,i){if(!o.f.length)return;var b=document.createElement('button');b.className='chip'+(i===sel?' on':'');\n" +
+    "  b.innerHTML='<span class=\"dot\" style=\"background:'+o.c+'\"></span>';b.appendChild(document.createTextNode(o.name+' · '+o.kind));b.onclick=function(){sel=sel===i?-1:i;ui()};ch.appendChild(b)})}\n" +
+    "function tog(id,v,on,off){var b=$(id);b.className=v?'on':'';if(on)b.textContent=v?on:off}\n" +
+    "$('bPlay').onclick=function(){play=!play;tog('bPlay',play,'⏸ إيقاف','▶ تشغيل')};\n" +
+    "$('bAuto').onclick=function(){auto=!auto;tog('bAuto',auto)};$('bGrid').onclick=function(){grid=!grid;tog('bGrid',grid)};\n" +
+    "$('bWire').onclick=function(){wire=!wire;tog('bWire',wire)};$('bReset').onclick=function(){resetView();t=0};\n" +
+    "var pts={},pd=0;\n" +
+    "cv.addEventListener('pointerdown',function(e){cv.setPointerCapture(e.pointerId);pts[e.pointerId]=[e.clientX,e.clientY];pd=0});\n" +
+    "cv.addEventListener('pointermove',function(e){if(!pts[e.pointerId])return;var ids=Object.keys(pts);\n" +
+    " if(ids.length===1){var o=pts[e.pointerId];view.yaw-=(e.clientX-o[0])*0.4;view.pitch=Math.max(-89,Math.min(89,view.pitch+(e.clientY-o[1])*0.4))}\n" +
+    " pts[e.pointerId]=[e.clientX,e.clientY];\n" +
+    " if(ids.length===2){var a=pts[ids[0]],b=pts[ids[1]],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pd)view.dist=Math.max(.5,view.dist*pd/d);pd=d}});\n" +
+    "function up(e){delete pts[e.pointerId];pd=0}cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);\n" +
+    "cv.addEventListener('wheel',function(e){e.preventDefault();view.dist=Math.max(.5,view.dist*Math.exp(e.deltaY*0.001))},{passive:false});\n" +
+    "window.d3Load=function(d){if(!d||!d.scenes||!d.scenes.length){D=null;$('title').textContent='3d: لا مجسّمات بعد — أضف @make.cube';return}var keep=view&&D&&D.scenes[S]&&d.scenes[S]&&D.scenes[S].name===d.scenes[S].name;D=d;if(S>=D.scenes.length)S=0;if(!keep){resetView()}sel=-1;ui()};\n" +
+    "window.d3Output=function(s){$('out').textContent=s||''};\n" +
+    "d3Load(window.D3_DATA);requestAnimationFrame(loop);\n" +
+    "})();\n" +
+    "</script></body></html>\n";
