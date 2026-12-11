@@ -1515,6 +1515,8 @@ class MainActivity : RinBaseActivity() {
         m.add(1, 7, 40, R.string.menu_run_live_fullscreen)
         // شاشة to2b الخاصة (Run Live Preview) — تظهر فقط حين يستعمل الملف مكتبة to2b
         if (To2bLive.usesTo2b(editCode.text.toString())) m.add(1, 8, 45, R.string.menu_run_to2b_live)
+        // شاشة 3d الخاصة (3d Live) — تظهر فقط حين يستعمل الملف مكتبة 3d
+        if (D3Live.usesD3(editCode.text.toString())) m.add(1, 9, 46, R.string.menu_run_3d_live)
         // معاينة المشروع (HTML أو Rin) في متصفح الجهاز على http://localhost:7700/
         if (currentProject != null) m.add(1, 6, 50, R.string.menu_run_open_localhost)
         m.addSubMenu(2, 100, 60, R.string.menu_group_check).apply {
@@ -1528,6 +1530,7 @@ class MainActivity : RinBaseActivity() {
                 3 -> openLivePreviewManually()
                 7 -> openLivePreviewFullscreenManually()
                 8 -> openTo2bLive()
+                9 -> openD3Live()
                 4 -> checkContainerTags()
                 5 -> runAsHtmlPage()
                 6 -> openOnLocalhost()
@@ -1719,6 +1722,13 @@ class MainActivity : RinBaseActivity() {
 
     /** فتح يدوي من قائمة التشغيل (زر "معاينة حية"): يتحقق من وجود @view أو @loop root. */
     /** شاشة to2b Live الخاصة: تشغّل الملف الحالي وتعرض عوالمه (tb_live) بالرسم الأصلي. */
+    /** شاشة 3d Live الخاصة: تشغّل الملف الحالي وتعرض مشاهده (كتل @make / d3_*) بالرسم الأصلي. */
+    private fun openD3Live() {
+        val source = editCode.text.toString()
+        if (!D3Live.usesD3(source)) return
+        D3LiveActivity.start(this, source, currentProjectFile?.name?.let { "3d · $it" })
+    }
+
     private fun openTo2bLive() {
         val source = editCode.text.toString()
         if (!To2bLive.usesTo2b(source)) return
@@ -1727,6 +1737,7 @@ class MainActivity : RinBaseActivity() {
 
     private fun openLivePreviewManually() {
         val source = editCode.text.toString()
+        if (!IndsinViewTracer.containsView(source) && D3Live.usesD3(source)) { openD3Live(); return }
         if (!IndsinViewTracer.containsView(source) && To2bLive.usesTo2b(source)) { openTo2bLive(); return }
         if (!IndsinViewTracer.containsView(source)) {
             Toast.makeText(this, getString(R.string.indsin_no_view_toast), Toast.LENGTH_SHORT).show()
@@ -1740,6 +1751,7 @@ class MainActivity : RinBaseActivity() {
     private fun openLivePreviewFullscreenManually() {
         rememberBrowserTarget()
         val source = editCode.text.toString()
+        if (!IndsinViewTracer.containsView(source) && D3Live.usesD3(source)) { openD3Live(); return }
         if (!IndsinViewTracer.containsView(source) && To2bLive.usesTo2b(source)) { openTo2bLive(); return }
         if (!IndsinViewTracer.containsView(source)) {
             Toast.makeText(this, getString(R.string.indsin_no_view_toast), Toast.LENGTH_SHORT).show()
