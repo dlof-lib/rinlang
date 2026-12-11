@@ -446,4 +446,10 @@ print \"Hello, \" + name + \"!\";
     <string name="to2b_live_running">Running…</string>
     <string name="to2b_live_no_source">No code to run</string>
     <string name="to2b_live_no_world">No to2b world registered — use tb_live(w, {name: \"…\"})</string>
+    <!-- 3d Live -->
+    <string name="menu_run_3d_live">3d Live Preview</string>
+    <string name="d3_live_title">3d Live</string>
+    <string name="d3_live_running">Running…</string>
+    <string name="d3_live_no_source">No code to run</string>
+    <string name="d3_live_no_scene">No 3d scene — add e.g. @make.cube \"Box\" … .end;</string>
 </resources>
