@@ -1,0 +1,102 @@
+package com.dlof.rinlang
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.os.Bundle
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+/**
+ * شاشة 3d الخاصة — Live Preview: تشغّل البرنامج (ملف Rin بكتل @make أو دوال d3_*، أو ملف indsin يستعمل 3d)
+ * وتعرض كل مشاهده في [D3LivePanel] بالرسم الأصلي: سحب للدوران، قرص للتقريب، spin متحرك، شبكة، حواف،
+ * تحديد المجسّمات — مع مخرجات print الخاصة بالبرنامج أسفلها.
+ */
+class D3LiveActivity : RinBaseActivity() {
+
+    companion object {
+        const val EXTRA_CODE = "com.dlof.rinlang.d3.CODE"
+        const val EXTRA_TITLE = "com.dlof.rinlang.d3.TITLE"
+
+        fun start(ctx: Context, source: String, title: String? = null) {
+            ctx.startActivity(Intent(ctx, D3LiveActivity::class.java)
+                .putExtra(EXTRA_CODE, source)
+                .putExtra(EXTRA_TITLE, title ?: "3d Live"))
+        }
+    }
+
+    private lateinit var panel: D3LivePanel
+    private lateinit var status: TextView
+    private lateinit var console: TextView
+    private var source = ""
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val dp = resources.displayMetrics.density
+        source = intent.getStringExtra(EXTRA_CODE) ?: ""
+
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.rgb(12, 15, 24)) }
+
+        val bar = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((12 * dp).toInt(), (10 * dp).toInt(), (8 * dp).toInt(), (6 * dp).toInt())
+        }
+        val back = barButton("✕") { finish() }
+        bar.addView(back)
+        val ttl = TextView(this).apply {
+            text = intent.getStringExtra(EXTRA_TITLE) ?: getString(R.string.d3_live_title)
+            setTextColor(Color.WHITE); textSize = 17f; setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setPadding((8 * dp).toInt(), 0, 0, 0)
+        }
+        bar.addView(ttl, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        status = TextView(this).apply { setTextColor(Color.rgb(140, 150, 175)); textSize = 12f; setPadding(0, 0, (8 * dp).toInt(), 0) }
+        bar.addView(status)
+        bar.addView(barButton("⟳") { rerun() })
+        root.addView(bar)
+
+        panel = D3LivePanel(this, compact = false)
+        root.addView(panel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 3f))
+
+        console = TextView(this).apply {
+            setTextColor(Color.rgb(170, 180, 200)); textSize = 11.5f; typeface = Typeface.MONOSPACE
+            setPadding((10 * dp).toInt(), (6 * dp).toInt(), (10 * dp).toInt(), (10 * dp).toInt())
+        }
+        root.addView(ScrollView(this).apply { setBackgroundColor(Color.rgb(8, 10, 16)); addView(console) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        setContentView(root)
+        rerun()
+    }
+
+    private fun barButton(label: String, onTap: () -> Unit) = TextView(this).apply {
+        text = label; setTextColor(Color.WHITE); textSize = 18f; gravity = Gravity.CENTER
+        val p = (10 * resources.displayMetrics.density).toInt()
+        setPadding(p, p / 2, p, p / 2)
+        setOnClickListener { onTap() }
+    }
+
+    private fun rerun() {
+        if (source.isBlank()) { panel.showError(getString(R.string.d3_live_no_source)); return }
+        status.setText(R.string.d3_live_running)
+        panel.stop()
+        val t0 = System.currentTimeMillis()
+        D3Live.run(source) { r ->
+            if (isFinishing || isDestroyed) return@run
+            val ms = System.currentTimeMillis() - t0
+            if (r.scenes.isEmpty()) {
+                panel.showError(r.error ?: getString(R.string.d3_live_no_scene))
+                status.text = "${ms}ms"
+            } else {
+                panel.setScenes(r.scenes)
+                status.text = "${r.scenes.size} · ${ms}ms"
+            }
+            console.text = r.console.ifEmpty { "—" }
+        }
+    }
+
+    override fun onPause() { panel.stop(); super.onPause() }
+}
