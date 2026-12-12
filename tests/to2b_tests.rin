@@ -127,4 +127,434 @@ rt_describe("to2b: الإطارات والتصدير", fun() {
     });
 });
 
+rt_describe("to2b 1.1: الاستخدام العام والتكامل مع Rin", fun() {
+    rt_test("tb_scene يبني عالماً من خريطة وصفية، والاسم يُسجَّل", fun() {
+        let w = tb_scene({ name: "t_scene", w: 120, h: 80, gravity: [0, 200],
+            bodies: [ { kind: "box", id: "floor", x: 60, y: 76, w: 110, h: 6, fixed: true },
+                      { kind: "circle", id: "ball", x: 30, y: 10, r: 5, vx: 40 } ] });
+        rt_expect(tb_count(w)).toBe(2);
+        rt_expect(w["gravityY"]).toBe(200);
+        rt_expect(tb_named("t_scene")["w"]).toBe(120);
+    });
+    rt_test("tb_simulate يسجّل secs×fps خطوة + لقطة البداية", fun() {
+        let w = tb_scene({ w: 100, h: 60, bodies: [ { id: "a", x: 50, y: 10, r: 4 } ] });
+        tb_simulate(w, 1, 20);
+        rt_expect(len(w["frames"])).toBe(21);
+        rt_expect(tb_describe(w)["seconds"]).toBeCloseTo(1, 0.0001);
+    });
+    rt_test("tb_toJson ⇄ tb_fromJson يحفظان الأجسام والإعدادات", fun() {
+        let w = tb_demo("balls", 2);
+        let w2 = tb_fromJson(tb_toJson(w));
+        rt_expect(tb_count(w2)).toBe(tb_count(w));
+        rt_expect(w2["gravityY"]).toBe(w["gravityY"]);
+    });
+});
+
+rt_describe("to2b 1.1: SVG والمشغّل والمعاينة الحية وindsin", fun() {
+    rt_test("tb_svgFrame / tb_svg: SVG صالح، والمتحرك فيه animate", fun() {
+        let w = tb_demo("drop", 3);
+        tb_simulate(w, 0.5, 20);
+        rt_expect(substr(tb_svgFrame(w, 3, {}), 0, 4)).toBe("<svg");
+        rt_expect(contains(tb_svg(w, { every: 2 }), "<animate")).toBeTrue();
+        rt_expect(substr(tb_svgUri(w, 0, {}), 0, 26)).toBe("data:image/svg+xml;base64,");
+    });
+    rt_test("tb_liveData: جدول أجسام + إطار لكل لقطة، والعالم بلا إطارات يُحاكى تلقائياً", fun() {
+        let w = tb_scene({ name: "t_live", w: 80, h: 60, bodies: [ { id: "a", x: 40, y: 10, r: 4 } ] });
+        let d = tb_liveData(w, { autoSeconds: 1 });
+        rt_expect(len(d["worlds"])).toBe(1);
+        rt_expect(d["worlds"][0]["ids"][0]).toBe("a");
+        rt_expect(len(d["worlds"][0]["frames"])).toBe(31);
+    });
+    rt_test("tb_html: صفحة كاملة بالبيانات، وبلا </script> داخل JSON", fun() {
+        let h = tb_html(tb_named("t_live"), { title: "x</script>" });
+        rt_expect(contains(h, "window.TO2B_DATA=")).toBeTrue();
+        rt_expect(contains(h, "x<\\/script>")).toBeTrue();
+    });
+    rt_test("indsin: tb_view يلتفّ على الإطارات، و tb_indsin يُرجع الوسم", fun() {
+        rt_expect(tb_view("t_live", 1000, 2) == tb_view("t_live", 1000 - 31, 2)).toBeTrue();
+        rt_expect(tb_viewLabel("t_live", -1)).toContain("31/31");
+        rt_expect(tb_indsin(tb_named("t_live"), "t_live", {})).toContain("<To2bView world=\"t_live\"");
+        rt_expect(tb_viewLabel("لا_يوجد", 0)).toContain("لا يوجد عالم");
+    });
+});
+
+rt_describe("to2b 1.2: كائنات عادية بلا عالم + مضلعات + tb_animate", fun() {
+    rt_test("كائنات عادية بلا kind", fun() {
+        rt_expect(tb_collide({ x: 0, y: 0, r: 5 }, { x: 8, y: 0, r: 5 })["depth"]).toBeCloseTo(2, 0.0001);
+        rt_expect(tb_gap({ x: 0, y: 0, w: 10, h: 10 }, { left: 20, top: -5, right: 30, bottom: 5 })).toBeCloseTo(15, 0.0001);
+    });
+    rt_test("مستطيل مُدار 45° (معين) مقابل مستطيل", fun() {
+        let rb = { x: 0, y: 0, pts: tb_rotatedBoxPts(10, 10, 0.7853982) };
+        rt_expect(tb_gap(rb, { x: 12, y: 0, w: 10, h: 10 })).toBeCloseTo(-0.0711, 0.001);
+        rt_expect(tb_gap(rb, { x: 30, y: 0, w: 10, h: 10 })).toBeCloseTo(17.929, 0.001);
+    });
+    rt_test("tb_pointIn: دائرة/مستطيل/مضلع", fun() {
+        rt_expect(tb_pointIn({ x: 0, y: 0, r: 5 }, 3, 3)).toBeTrue();
+        rt_expect(tb_pointIn({ x: 0, y: 0, w: 4, h: 4 }, 3, 0)).toBeFalse();
+        let rb = { x: 0, y: 0, pts: tb_rotatedBoxPts(10, 10, 0.7853982) };
+        rt_expect(tb_pointIn(rb, 0, 6)).toBeTrue();
+        rt_expect(tb_pointIn(rb, 5, 5)).toBeFalse();
+    });
+    rt_test("tb_pushOut يُخرج الكائن من الجدار", fun() {
+        let hero = { x: 10, y: 0, r: 5 };
+        let r = tb_pushOut(hero, [{ x: 14, y: 0, w: 10, h: 10 }]);
+        rt_expect(hero["x"]).toBeCloseTo(4, 0.0001);
+        rt_expect(r["moved"]).toBe(1);
+    });
+    rt_test("tb_raycast يصيب الأقرب", fun() {
+        let h = tb_raycast([{ x: 50, y: 0, r: 5 }, { x: 30, y: 0, w: 4, h: 10 }], 0, 0, 1, 0, 0);
+        rt_expect(h["index"]).toBe(1);
+        rt_expect(h["t"]).toBeCloseTo(28, 0.0001);
+        rt_expect(tb_raycast([{ x: 50, y: 0, r: 5 }], 0, 0, 1, 0, 20)).toBeNil();
+    });
+    rt_test("مضلع منتظم يسقط ويستقر على أرضية", fun() {
+        let w = tb_world(100, 100);
+        tb_setGravity(w, 0, 500);
+        tb_box(w, "floor", 50, 95, 100, 10, { fixed: true });
+        tb_regular(w, "hex", 50, 20, 8, 6, { restitution: 0.05 });
+        tb_run(w, 240, 1 / 60);
+        rt_expect(tb_get(w, "hex")["y"]).toBeCloseTo(82.1, 1.5);
+    });
+    rt_test("tb_animate يصدّر GIF وشريط لقطات من رسم حر", fun() {
+        let r = tb_animate(40, 30, 6, fun(cv, i, n) { tb_fillCircle(cv, 5 + i * 4, 15, 4, 4); },
+            { gif: "to2b_test_out/anim.gif", sheet: "to2b_test_out/anim_sheet.png", sheetCount: 3, sheetCols: 3 });
+        rt_expect(r["frames"]).toBe(6);
+        rt_expect(r["gifBytes"]).toBeGreaterThan(50);
+    });
+    rt_test("مضلع: JSON ذهاباً وإياباً + tb_scene + tb_add", fun() {
+        let w = tb_scene({ w: 100, h: 100, bodies: [
+            { kind: "poly", id: "hex", x: 50, y: 30, radius: 8, sides: 6 },
+            { kind: "rotatedBox", id: "rb", x: 20, y: 30, w: 14, h: 4, angle: 0.5 } ] });
+        let w2 = tb_fromJson(tb_toJson(w));
+        rt_expect(tb_get(w2, "hex")["kind"]).toBe("poly");
+        rt_expect(len(tb_get(w2, "hex")["pts"])).toBe(6);
+        rt_expect(tb_get(w2, "rb")["kind"]).toBe("poly");
+    });
+    rt_test("مضلع: SVG ثابت ومتحرك + بيانات المعاينة الحية", fun() {
+        let w = tb_world(100, 100);
+        tb_setGravity(w, 0, 300);
+        tb_box(w, "floor", 50, 95, 100, 10, { fixed: true });
+        tb_regular(w, "hex", 50, 20, 8, 6, { restitution: 0.2 });
+        tb_run(w, 20, 1 / 30);
+        rt_expect(contains(tb_svgFrame(w, 0, {}), "<polygon points=")).toBeTrue();
+        let anim = tb_svg(w, {});
+        rt_expect(contains(anim, "animateTransform")).toBeTrue();
+        let d = tb_liveData(w, {});
+        let inf = d["worlds"][0]["info"];
+        let k = 0;
+        let found = 0;
+        while (k < len(inf)) { if (inf[k]["k"] == "poly" and len(inf[k]["p"]) == 6) { found = 1; } k = k + 1; }
+        rt_expect(found).toBe(1);
+        rt_expect(contains(tb_html(w, {}), "b.k=='poly'")).toBeTrue();
+    });
+});
+
+rt_describe("to2b 1.3: جويستيك", fun() {
+    rt_test("عصا تماثلية: منطقة ميتة + إعادة تحجيم + قصّ", fun() {
+        let j = tb_joystick(nil, { x: 50, y: 50, r: 20 });
+        rt_expect(tb_joyPress(j, 50, 50)).toBe("stick");
+        rt_expect(j["mag"]).toBe(0);
+        tb_joyMove(j, 60, 50);
+        rt_expect(j["nx"]).toBeCloseTo(0.4318, 0.001);
+        rt_expect(j["dir"]).toBe("right");
+        tb_joyMove(j, 100, 50);
+        rt_expect(j["nx"]).toBeCloseTo(1, 0.0001);
+        rt_expect(j["kx"]).toBeCloseTo(70, 0.0001);
+        tb_joyRelease(j);
+        rt_expect(j["active"]).toBeFalse();
+        rt_expect(j["dir"]).toBe("none");
+        rt_expect(j["kx"]).toBe(50);
+    });
+    rt_test("لمس بعيد لا يضغط العصا", fun() {
+        let j = tb_joystick(nil, { x: 50, y: 50, r: 20 });
+        rt_expect(tb_joyPress(j, 150, 90)).toBeFalse();
+        rt_expect(j["active"]).toBeFalse();
+    });
+    rt_test("أنماط dpad4 وdpad8", fun() {
+        let a = tb_joystick(nil, { x: 50, y: 50, r: 20, mode: "dpad4" });
+        tb_joySet(a, 0.9, 0.5);
+        rt_expect(a["nx"]).toBe(1);
+        rt_expect(a["ny"]).toBe(0);
+        let b = tb_joystick(nil, { x: 50, y: 50, r: 20, mode: "dpad8" });
+        tb_joyKeys(b, true, false, true, false);
+        rt_expect(b["dir"]).toBe("upleft");
+        rt_expect(b["nx"]).toBeCloseTo(-0.7071, 0.001);
+        rt_expect(b["mag"]).toBe(1);
+    });
+    rt_test("أزرار: حافّة الضغط تُقرأ مرة واحدة", fun() {
+        let j = tb_joystick(nil, { buttons: ["A", "B"] });
+        tb_joyButton(j, "A", true);
+        rt_expect(tb_joyPressed(j, "A")).toBeTrue();
+        rt_expect(tb_joyDown(j, "A")).toBeTrue();
+        tb_joyTick(j);
+        rt_expect(tb_joyPressed(j, "A")).toBeFalse();
+        rt_expect(tb_joyDown(j, "A")).toBeTrue();
+        tb_joyButton(j, "A", false);
+        rt_expect(tb_joyDown(j, "A")).toBeFalse();
+    });
+    rt_test("ربط platformer: يمشي ويقفز فقط من الأرض", fun() {
+        let w = tb_world(160, 100);
+        tb_setGravity(w, 0, 400);
+        tb_box(w, "floor", 80, 94, 160, 12, { fixed: true });
+        tb_circle(w, "hero", 20, 70, 6, { restitution: 0.1 });
+        let j = tb_joystick(w, { buttons: ["A"] });
+        tb_bindJoy(w, "hero", j, { mode: "platformer", speed: 70, jump: 210 });
+        tb_joyPlay(w, j, [[0, 20, 1, 0, ""], [20, 22, 0, 0, "A"], [30, 32, 0, 0, "A"]]);
+        tb_run(w, 20, 1 / 30);
+        let h = tb_get(w, "hero");
+        rt_expect(h["x"]).toBeGreaterThan(40);
+        rt_expect(h["grounded"]).toBeTrue();
+        tb_run(w, 5, 1 / 30);
+        rt_expect(tb_get(w, "hero")["y"]).toBeLessThan(75);
+        let yAir = tb_get(w, "hero")["vy"];
+        tb_run(w, 5, 1 / 30);
+        rt_expect(tb_get(w, "hero")["vy"]).toBeGreaterThan(yAir);
+    });
+    rt_test("ربط topdown وforce", fun() {
+        let w = tb_world(100, 100);
+        w["walls"] = false;
+        tb_circle(w, "a", 50, 50, 4, {});
+        tb_circle(w, "s", 20, 20, 4, {});
+        let j = tb_joystick(w, {});
+        tb_bindJoy(w, "a", j, { mode: "topdown", speed: 40, accel: 0 });
+        tb_bindJoy(w, "s", j, { mode: "force", thrust: 100 });
+        tb_joySet(j, 0, 1);
+        tb_step(w, 1 / 30);
+        rt_expect(tb_get(w, "a")["vy"]).toBeCloseTo(40, 0.001);
+        rt_expect(tb_get(w, "s")["vy"]).toBeCloseTo(3.333, 0.01);
+    });
+    rt_test("الإطارات المسجّلة تحمل حالة العصا وتُرسم في PNG/SVG/الحيّ", fun() {
+        let w = tb_world(100, 60);
+        tb_circle(w, "a", 50, 20, 4, {});
+        let j = tb_joystick(w, { buttons: ["A"] });
+        tb_joyPlay(w, j, [[0, 4, 1, 0, "A"]]);
+        tb_run(w, 6, 1 / 30);
+        rt_expect(w["frames"][2]["joys"][0]["dir"]).toBe("right");
+        rt_expect(w["frames"][2]["joys"][0]["buttons"][0]["down"]).toBeTrue();
+        rt_expect(w["frames"][6]["joys"][0]["dir"]).toBe("none");
+        rt_expect(len(tb_png(tb_renderFrame(w, 2, { scale: 2 }), nil))).toBeGreaterThan(100);
+        rt_expect(contains(tb_svgFrame(w, 2, {}), "fill-opacity")).toBeTrue();
+        rt_expect(contains(tb_svg(w, {}), "attributeName=\"cx\"")).toBeTrue();
+        let lj = tb_liveData(w, {})["worlds"][0];
+        rt_expect(len(lj["joyInfo"])).toBe(1);
+        rt_expect(len(lj["joyFrames"])).toBe(7);
+    });
+    rt_test("tb_playData/tb_playHtml: ربط تلقائي وصفحة لعب كاملة", fun() {
+        let w = tb_world(120, 80);
+        tb_setGravity(w, 0, 300);
+        tb_box(w, "floor", 60, 76, 120, 8, { fixed: true });
+        tb_circle(w, "p", 30, 30, 5, {});
+        let d = tb_playData(w, {});
+        rt_expect(len(d["joys"])).toBe(1);
+        rt_expect(d["binds"][0]["id"]).toBe("p");
+        rt_expect(d["binds"][0]["mode"]).toBe("platformer");
+        let html = tb_playHtml(w, {});
+        rt_expect(contains(html, "window.TO2B_PLAY={")).toBeTrue();
+        rt_expect(contains(html, "pointerdown")).toBeTrue();
+        rt_expect(tb_exportPlay(w, "to2b_test_out/play.html", {})).toBeGreaterThan(1000);
+    });
+});
+
+rt_describe("to2b 1.4: المفاصل والقيود (Joints & Constraints)", fun() {
+    fun jw() {
+        let w = tb_world(200, 120);
+        w["walls"] = false;
+        tb_setGravity(w, 0, 300);
+        return w;
+    }
+    rt_test("Distance: يبقى الطول ثابتاً (بندول قضيب) ويدور الجسم", fun() {
+        let w = jw();
+        tb_circle(w, "bob", 100, 20, 4, {});
+        tb_distanceJoint(w, "d", nil, "bob", { anchorA: [70, 20] });
+        tb_run(w, 90, 1 / 60);
+        rt_expect(tb_jointLength(w, "d")).toBeCloseTo(30, 0.05);
+        rt_expect(tb_get(w, "bob")["y"]).toBeGreaterThan(30);
+    });
+    rt_test("Revolute: مفصلة عند نقطة — المرساة تبقى على الأرض", fun() {
+        let w = jw();
+        tb_circle(w, "bob", 100, 20, 4, {});
+        tb_revoluteJoint(w, "pin", nil, "bob", { anchor: [70, 20] });
+        tb_run(w, 90, 1 / 60);
+        let p = tb_jointAnchors(w, "pin");
+        rt_expect(abs(p[2] - 70) + abs(p[3] - 20)).toBeLessThan(0.05);
+        rt_expect(abs(tb_get(w, "bob")["angle"])).toBeGreaterThan(0.5);
+    });
+    rt_test("Revolute: محرّك بسرعة ثابتة وحدود زاوية للباب", fun() {
+        let w = jw();
+        tb_setGravity(w, 0, 0);
+        tb_box(w, "arm", 80, 50, 40, 4, {});
+        tb_revoluteJoint(w, "m", nil, "arm", { anchor: [80, 50], motorSpeed: 3, maxMotorTorque: 1000 });
+        tb_run(w, 60, 1 / 60);
+        rt_expect(tb_get(w, "arm")["angle"]).toBeCloseTo(3, 0.2);
+        let w2 = jw();
+        tb_setGravity(w2, 0, 0);
+        tb_door(w2, "door", 50, 50, 30, 3, { lower: 0, upper: 1.0 });
+        tb_revoluteJoint(w2, "drv", nil, "door", { anchor: [50, 50], motorSpeed: 4, maxMotorTorque: 1000 });
+        tb_run(w2, 120, 1 / 60);
+        rt_expect(tb_jointAngle(w2, "door_hinge")).toBeCloseTo(1.0, 0.08);
+    });
+    rt_test("Weld: يثبّت الموضع والزاوية النسبية", fun() {
+        let w = jw();
+        tb_box(w, "a", 50, 20, 10, 4, {});
+        tb_box(w, "b", 60, 20, 10, 4, {});
+        tb_weldJoint(w, "w", "a", "b", { anchor: [55, 20] });
+        tb_setVelocity(w, "b", 30, 0);
+        tb_run(w, 60, 1 / 60);
+        rt_expect(tb_jointAngle(w, "w")).toBeCloseTo(0, 0.01);
+        rt_expect(tb_get(w, "b")["x"] - tb_get(w, "a")["x"]).toBeCloseTo(10, 0.05);
+    });
+    rt_test("Rope: لا يتجاوز الحد الأقصى ويرتخي عند الاقتراب", fun() {
+        let w = jw();
+        tb_circle(w, "r", 70, 20, 3, { vx: 80 });
+        tb_ropeJoint(w, "rope", nil, "r", { anchorA: [50, 20] });
+        tb_run(w, 120, 1 / 60);
+        rt_expect(tb_jointLength(w, "rope")).toBeCloseTo(20, 0.1);
+        let w2 = jw();
+        tb_setGravity(w2, 0, 0);
+        tb_circle(w2, "r", 70, 20, 3, { vx: -30 });
+        tb_ropeJoint(w2, "rope", nil, "r", { anchorA: [50, 20], maxLength: 40 });
+        tb_run(w2, 30, 1 / 60);
+        rt_expect(tb_get(w2, "r")["x"]).toBeCloseTo(55, 0.5);
+    });
+    rt_test("Spring: يتذبذب حول طول الراحة بين حدّين متماثلين", fun() {
+        let w = jw();
+        tb_setGravity(w, 0, 0);
+        tb_circle(w, "m", 100, 50, 3, {});
+        tb_springJoint(w, "s", nil, "m", { anchorA: [60, 50], length: 20, frequency: 1, dampingRatio: 0.05 });
+        let lo = 1000;
+        let hi = 0;
+        let i = 0;
+        while (i < 180) {
+            tb_step(w, 1 / 60);
+            let x = tb_get(w, "m")["x"];
+            if (x < lo) { lo = x; }
+            if (x > hi) { hi = x; }
+            i = i + 1;
+        }
+        rt_expect((lo + hi) / 2).toBeCloseTo(80, 4);
+        rt_expect(lo).toBeLessThan(70);
+    });
+    rt_test("Motor: يقود الجسم إلى الإزاحة الهدف", fun() {
+        let w = jw();
+        tb_setGravity(w, 0, 0);
+        tb_box(w, "p", 40, 50, 10, 10, {});
+        tb_motorJoint(w, "mj", nil, "p", { linearOffset: [120, 50] });
+        tb_run(w, 120, 1 / 60);
+        rt_expect(tb_get(w, "p")["x"]).toBeCloseTo(120, 0.1);
+        tb_setMotorTarget(w, "mj", 60, 30, nil);
+        tb_run(w, 120, 1 / 60);
+        rt_expect(tb_get(w, "p")["y"]).toBeCloseTo(30, 0.1);
+    });
+    rt_test("سلسلة معلّقة: المفاصل متماسكة والوسط يتدلّى", fun() {
+        let w = jw();
+        let c = tb_chain(w, "c", 30, 30, 130, 30, 10, { startFixed: true, endFixed: true });
+        tb_run(w, 90, 1 / 60);
+        rt_expect(len(c["ids"])).toBe(10);
+        rt_expect(tb_jointCount(w)).toBe(11);
+        let worst = 0;
+        for (let id in c["joints"]) { let g = tb_jointLength(w, id); if (g > worst) { worst = g; } }
+        rt_expect(worst).toBeLessThan(0.6);
+        rt_expect(tb_get(w, "c5")["y"]).toBeGreaterThan(31);
+    });
+    rt_test("الأجسام المتصلة لا تتصادم افتراضياً، وcollide:true يعيد التصادم", fun() {
+        let w = jw();
+        tb_setGravity(w, 0, 0);
+        tb_circle(w, "a", 50, 50, 6, {});
+        tb_circle(w, "b", 54, 50, 6, {});
+        tb_distanceJoint(w, "d", "a", "b", {});
+        tb_step(w, 1 / 60);
+        rt_expect(tb_get(w, "a")["x"]).toBeCloseTo(50, 0.05);
+        rt_expect(len(tb_pairs(w))).toBe(1);
+        let w2 = jw();
+        tb_setGravity(w2, 0, 0);
+        tb_circle(w2, "a", 50, 50, 6, {});
+        tb_circle(w2, "b", 54, 50, 6, {});
+        tb_springJoint(w2, "s", "a", "b", { collide: true, length: 4 });
+        tb_run(w2, 30, 1 / 60);
+        rt_expect(tb_get(w2, "b")["x"] - tb_get(w2, "a")["x"]).toBeGreaterThan(10);
+    });
+    rt_test("كسر المفصل: حدث break وإزالة المفصل", fun() {
+        let w = jw();
+        tb_circle(w, "h", 80, 50, 4, {});
+        tb_distanceJoint(w, "dd", nil, "h", { anchorA: [80, 30], breakForce: 1 });
+        let seen = [];
+        tb_on(w, "break", fun(ev) { push(seen, ev["joint"]); });
+        tb_run(w, 30, 1 / 60);
+        rt_expect(len(seen)).toBe(1);
+        rt_expect(tb_jointCount(w)).toBe(0);
+        rt_expect(tb_hasJoint(w, "dd")).toBeFalse();
+    });
+    rt_test("حذف جسم يحذف مفاصله", fun() {
+        let w = jw();
+        tb_circle(w, "a", 50, 50, 4, {});
+        tb_circle(w, "b", 70, 50, 4, {});
+        tb_distanceJoint(w, "d", "a", "b", {});
+        tb_remove(w, "a");
+        rt_expect(tb_jointCount(w)).toBe(0);
+    });
+    rt_test("الجسم المُدار يتصادم كمضلع ويُدوَّر في اللقطات", fun() {
+        let w = jw();
+        tb_setGravity(w, 0, 0);
+        let b = tb_box(w, "bx", 50, 50, 20, 4, { rotation: 1.5707963 });
+        rt_expect(tb__hx(b)).toBeCloseTo(2, 0.01);
+        rt_expect(tb__hy(b)).toBeCloseTo(10, 0.01);
+        let snap = tb_snapshot(w);
+        rt_expect(snap["bodies"][0]["kind"]).toBe("poly");
+        rt_expect(tb_collide(b, { x: 50, y: 58, r: 3 }) != nil).toBeTrue();
+        rt_expect(tb_collide(b, { x: 60, y: 50, r: 3 })).toBeNil();
+    });
+    rt_test("سرعة سطح الجسم الدوّار تدفع الأجسام (مروحة ثابتة)", fun() {
+        let w = jw();
+        tb_setGravity(w, 0, 0);
+        tb_box(w, "fan", 80, 50, 40, 4, { fixed: true, angVel: 3 });
+        tb_circle(w, "ball", 88, 54.5, 3, {});
+        tb_run(w, 10, 1 / 60);
+        rt_expect(tb_get(w, "ball")["vy"]).toBeGreaterThan(1);
+    });
+    rt_test("JSON/المشهد الوصفي: المفاصل تُحفظ وتُستعاد", fun() {
+        let w = jw();
+        tb_circle(w, "bob", 100, 20, 4, {});
+        tb_revoluteJoint(w, "pin", nil, "bob", { anchor: [70, 20], lower: -1, upper: 2 });
+        tb_box(w, "p", 40, 50, 30, 4, {});
+        tb_circle(w, "m", 40, 70, 4, {});
+        tb_springJoint(w, "sp", "p", "m", { length: 20, stiffness: 5 });
+        tb_ropeJoint(w, "rp", nil, "p", { anchorA: [20, 30], maxLength: 40 });
+        tb_simulate(w, 0.5, 30);
+        let w2 = tb_fromJson(tb_toJson(w));
+        rt_expect(tb_jointCount(w2)).toBe(3);
+        rt_expect(tb_getJoint(w2, "pin")["upper"]).toBe(2);
+        rt_expect(tb_getJoint(w2, "sp")["stiffness"]).toBe(5);
+        rt_expect(tb_getJoint(w2, "rp")["maxLength"]).toBe(40);
+        rt_expect(tb_get(w2, "bob")["angle"]).toBeCloseTo(tb_get(w, "bob")["angle"], 0.0001);
+        rt_expect(tb_describe(w2)["joints"]).toBe(3);
+        let w3 = tb_scene({ w: 100, h: 80, gravity: [0, 200],
+            bodies: [ { kind: "circle", id: "a", x: 50, y: 20, r: 3 } ],
+            joints: [ { type: "distance", id: "j", a: "", b: "a", anchorA: [30, 20] } ] });
+        rt_expect(tb_jointCount(w3)).toBe(1);
+        rt_expect(tb_jointLength(w3, "j")).toBeCloseTo(20, 0.0001);
+    });
+    rt_test("الرسم: PNG وSVG ثابت ومتحرك والمشغّل الحي وصفحة اللعب تحمل المفاصل", fun() {
+        let w = jw();
+        tb_circle(w, "bob", 100, 20, 4, {});
+        tb_revoluteJoint(w, "pin", nil, "bob", { anchor: [70, 20] });
+        tb_box(w, "p", 40, 50, 30, 4, {});
+        tb_circle(w, "m", 40, 70, 4, {});
+        tb_springJoint(w, "sp", "p", "m", { length: 20 });
+        tb_ropeJoint(w, "rp", nil, "p", { anchorA: [20, 30] });
+        tb_weldJoint(w, "wd", "p", "m", { anchor: [40, 60] });
+        tb_run(w, 6, 1 / 30);
+        rt_expect(len(w["frames"][3]["joints"])).toBe(4);
+        rt_expect(len(tb_png(tb_renderFrame(w, 3, { scale: 2 }), nil))).toBeGreaterThan(100);
+        rt_expect(contains(tb_svgFrame(w, 3, {}), "<polyline")).toBeTrue();
+        rt_expect(contains(tb_svg(w, {}), "attributeName=\"points\"")).toBeTrue();
+        rt_expect(contains(tb_svg(w, {}), "type=\"rotate\"")).toBeTrue();
+        let lj = tb_liveData(w, {})["worlds"][0];
+        rt_expect(len(lj["jointInfo"])).toBe(4);
+        rt_expect(len(lj["jointFrames"])).toBe(7);
+        let d = tb_playData(w, {});
+        rt_expect(len(d["joints"])).toBe(4);
+        rt_expect(contains(tb_playHtml(w, {}), "jointsVel")).toBeTrue();
+    });
+});
+
 rt_done();
