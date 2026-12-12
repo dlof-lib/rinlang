@@ -1,0 +1,40 @@
+// to2b 1.4 — المفاصل والقيود: سلسلة وجسر، باب بنابض إغلاق، بندول، نابض، آلة بمحرّك ومروحة
+@import "lib/to2b.og.rin";
+
+let w = tb_world(200, 120);
+tb_setGravity(w, 0, 260);
+tb_box(w, "floor", 100, 116, 200, 8, { fixed: true, color: "gray" });
+
+// 1) جسر من سلسلة معلّقة بين نقطتين ثابتتين
+tb_chain(w, "bridge", 10, 40, 80, 40, 8, { startFixed: true, endFixed: true, thickness: 2.5, color: "orange" });
+
+// 2) بندول (مفصلة) ونابض معلّق
+tb_circle(w, "bob", 120, 20, 4, { color: "red" });
+tb_revoluteJoint(w, "pendulum", nil, "bob", { anchor: [100, 12], collide: false });
+tb_box(w, "plate", 160, 40, 16, 4, { color: "teal" });
+tb_springJoint(w, "spring", nil, "plate", { anchorA: [160, 10], anchorB: [160, 40], length: 24, frequency: 1.5, dampingRatio: 0.15 });
+
+// 3) باب بمفصلة وإغلاق تلقائي بنابض زاوي
+tb_box(w, "frame", 20, 90, 3, 40, { fixed: true, color: "gray" });
+tb_door(w, "door", 21.5, 70, 38, 3, { angle: 1.5707963, lower: -1.4, upper: 1.4, closeStiffness: 400, closeDamping: 15, color: "yellow" });
+tb_circle(w, "kicker", 60, 40, 4, { vx: -40, vy: 60, color: "lime" });
+
+// 4) آلة: مروحة تدور بمحرّك تضرب كرات + مصعد بمفصل محرّك
+tb_box(w, "hub", 120, 86, 4, 4, { fixed: true });
+tb_box(w, "blade", 120, 86, 36, 3, { color: "purple" });
+tb_revoluteJoint(w, "fan", "hub", "blade", { anchor: [120, 86], motorSpeed: 4, maxMotorTorque: 100000 });
+tb_box(w, "lift", 175, 100, 20, 3, { color: "blue" });
+tb_motorJoint(w, "elevator", nil, "lift", { linearOffset: [175, 70], maxForce: 100000 });
+tb_circle(w, "ballA", 112, 60, 3, { color: "pink" });
+tb_circle(w, "ballB", 178, 40, 3, { color: "white" });
+
+// حدث الكسر: حبل بقوة تحمّل صغيرة
+tb_circle(w, "weight", 140, 70, 5, { mass: 3, color: "red" });
+tb_ropeJoint(w, "weakRope", nil, "weight", { anchorA: [140, 40], breakForce: 40 });
+tb_on(w, "break", fun(ev) { print("انكسر المفصل", ev["joint"], "عند الإطار", ev["frame"]); });
+
+tb_run(w, 240, 1 / 60);
+tb_print(w);
+tb_exportSvg(w, "to2b_joints.svg", {});
+tb_exportHtml(w, "to2b_joints_live.html", {});
+tb_exportPlay(w, "to2b_joints_play.html", { player: "kicker" });
