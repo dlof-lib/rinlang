@@ -10,9 +10,10 @@
 //
 //  الفكرة:
 //  ---------------------------------------------------------------------------
-//  1) أجسام: دوائر (circle) ومستطيلات محاذية للمحاور (box)، مركزها (x, y) — الإحداثيات تزداد
-//     يميناً ولأسفل (مثل الشاشة). جسم "ثابت" (fixed) له كتلة لانهائية (أرضية/حاجز/منصّة).
-//  2) تصادم: كشف دقيق لكل التركيبات (دائرة/دائرة، مستطيل/مستطيل، دائرة/مستطيل) يُرجع
+//  1) أجسام: دوائر (circle) ومستطيلات (box) ومضلعات محدّبة (poly: مستطيل مدوّر، مضلع منتظم،
+//     أي نقاط) — الإحداثيات تزداد يميناً ولأسفل (مثل الشاشة). جسم "ثابت" (fixed) له كتلة
+//     لانهائية (أرضية/حاجز/منصّة). المضلعات تتحرك وتتصادم لكن لا تدور ديناميكياً.
+//  2) تصادم: كشف دقيق لكل التركيبات (دائرة/مستطيل/مضلع، بنظرية SAT للمضلعات) يُرجع
 //     عمق التداخل واتجاه التصادم ونقطة التماس — دوال نقية تعمل على أي جسمين.
 //  3) رد الفعل والتباعد: دفع الجسمين بعيداً عن بعض (تصحيح موضع)، دفعة سرعة بمعامل ارتداد
 //     واحتكاك، "إبقاء مسافة دنيا" بين الأجسام (tb_keepApart)، تنافر ناعم (tb_repel)،
@@ -45,16 +46,22 @@
 //    9)  ترميز GIF (LZW)
 //    10) التصدير: لقطات / شريط لقطات / GIF
 //    11) عالم تجريبي جاهز
-//    12) استعمال عام: مواصفة JSON، حفظ/تحميل، تسمية العوالم، tb_add، استعلامات (نقطة/شعاع)، إحصاءات، إرجاع الزمن
-//    13) رسم متجهي SVG: tb_svg / tb_uri / tb_animSvg / tb_saveSvg (سريع — للويب وindsin وpiano)
-//    14) المعاينة الحيّة (Run Live Preview): tb_live / tb_liveData / tb_liveEmit — بروتوكول @@TO2B@@
-//    15) جسر indsin: tb_indsinUri / tb_indsinInfo / tb_indsinNext … (تستعملها <To2bView> و<To2bPlayer>)
+//    12) الاستخدام العام والتكامل مع Rin: tb_scene / tb_add / tb_simulate / tb_name / tb_describe / tb_print / JSON
+//    13) رسم متجهي سريع: tb_svgFrame / tb_svg (متحرك) / tb_svgUri / tb_exportSvg
+//    14) المشغّل التفاعلي tb_html + بيانات المعاينة الحية tb_live (شاشة «to2b Live» في RinStudio)
+//    15) indsin: <To2bView world="…" frame={f} /> + tb_view / tb_viewLabel / tb_indsin  (وpiano: pn_to2b_*)
+//    16) استخدام عام بلا عالم: tb_any / tb_pointIn / tb_pushOut / tb_raycast + tb_animate (أي رسم ← GIF/PNG/شريط)
+//    17) جويستيك: tb_joystick / tb_joyPress / tb_joyMove / tb_joyKeys / tb_bindJoy / tb_joyPlay + tb_playHtml (لعب تفاعلي باللمس أو الكيبورد)
 // ============================================================================
 
 // ---------------------------------------------------------------------------
 // 0) ثوابت ومساعدات داخلية
 // ---------------------------------------------------------------------------
-let TB_VERSION = "1.1.0";
+let TB_VERSION = "1.4.0";
+
+// سجلّ كل العوالم المُنشأة (للمعاينة الحية وindsin وpiano) + العوالم المسمّاة بـ tb_name
+let TB__WORLDS = [];
+let TB__NAMED = {};
 let TB_EPS = 0.000001;
 
 // لوحة الألوان الافتراضية (16 لوناً = فهرس 0..15) — كل لون [r, g, b]
@@ -66,6 +73,9 @@ let TB_PALETTE = [
     [38, 198, 218], [66, 165, 245], [171, 71, 188], [240, 98, 146],
     [8, 10, 18], [255, 255, 255], [120, 130, 150], [205, 220, 57]
 ];
+
+// ألوان رسم المفاصل حسب النوع (فهارس اللوحة)
+let TB__JOINT_COLORS = { distance: 8, revolute: 6, weld: 3, rope: 5, spring: 7, motor: 10 };
 
 let TB_COLOR_NAMES = {
     bg: 0, grid: 1, frame: 2, white: 3, red: 4, orange: 5, yellow: 6, green: 7,
@@ -87,7 +97,6 @@ fun tb__opt(opts, key, dflt) {
 fun tb_colorIndex(c) {
     if (c == nil) { return 4; }
     if (has(TB_COLOR_NAMES, str(c))) { return TB_COLOR_NAMES[str(c)]; }
-    if (type(c) != "number") { return 14; } // اسم غير معروف ← رمادي بدل خطأ
     let n = floor(c);
     if (n < 0) { return 0; }
     return n;
@@ -119,7 +128,7 @@ fun tb__pad(n, width) {
 //  substeps (خطوات فرعية لكل tb_step)، frames (اللقطات المسجَّلة)، events/handlers.
 
 fun tb_world(w, h) {
-    return {
+    let world = {
         w: w, h: h,
         bodies: [], index: {},
         gravityX: 0, gravityY: 0, damping: 0,
@@ -129,8 +138,15 @@ fun tb_world(w, h) {
         frame: 0, time: 0,
         touching: {}, events: [], stepEvents: [], lastContacts: [],
         handlers: {}, frames: [],
-        palette: nil, seed: 12345
+        palette: nil, seed: 12345,
+        name: "", fps: 30, dt: 0,
+        joys: [], binds: [], scripts: [], onTick: nil,
+        joints: [], jointSkip: {}, jointSkipN: 0, jointIterations: 10, jointPosIterations: 4,
+        jointMaxCorrection: 4, angDamping: 0, ground: nil
     };
+    push(TB__WORLDS, world);
+    world["name"] = "world" + str(len(TB__WORLDS));
+    return world;
 }
 
 fun tb_setGravity(world, gx, gy) {
@@ -169,8 +185,11 @@ fun tb__newBody(world, id, kind, x, y, opts) {
         mass: 1, invMass: 0, fixed: fixed,
         restitution: tb__opt(opts, "restitution", world["restitution"]),
         friction: tb__opt(opts, "friction", world["friction"]),
-        color: 4, hit: 0
+        color: 4, hit: 0, grounded: false,
+        angle: tb__opt(opts, "rotation", 0), angVel: tb__opt(opts, "angVel", 0), invI: 0, inertia: 0,
+        rot: false
     };
+    if (tb__opt(opts, "rotation", 0) != 0 or tb__opt(opts, "angVel", 0) != 0 or tb__opt(opts, "rotate", false)) { b["rot"] = true; }
     if (fixed) {
         b["color"] = tb_colorIndex(tb__opt(opts, "color", "gray"));
     } else {
@@ -189,6 +208,13 @@ fun tb__finishMass(b, opts, area) {
     } else {
         b["invMass"] = 1 / m;
     }
+    // عزم القصور (للمفاصل فقط): قرص/مستطيل. noRotate:true يمنع الدوران
+    let inertia = m * (b["w"] * b["w"] + b["h"] * b["h"]) / 12;
+    if (b["kind"] == "circle") { inertia = 0.5 * m * b["r"] * b["r"]; }
+    if (inertia < 0.000001) { inertia = 0.000001; }
+    b["inertia"] = inertia;
+    b["invI"] = 0;
+    if (b["fixed"] == false and tb__opt(opts, "noRotate", false) == false) { b["invI"] = 1 / inertia; }
 }
 
 fun tb__register(world, b) {
@@ -217,6 +243,91 @@ fun tb_box(world, id, x, y, w, h, opts) {
     return tb__register(world, b);
 }
 
+// نقاط مضلع منتظم (sides أضلاع، نصف قطر radius، زاوية بدء angle بالراديان) نسبةً للمركز
+fun tb_regularPts(sides, radius, angle) {
+    let pts = [];
+    let i = 0;
+    while (i < sides) {
+        let a = angle + i * 6.28318530718 / sides;
+        push(pts, [cos(a) * radius, sin(a) * radius]);
+        i = i + 1;
+    }
+    return pts;
+}
+
+// نقاط مستطيل w×h مُدار بزاوية angle (راديان) نسبةً لمركزه
+fun tb_rotatedBoxPts(w, h, angle) {
+    let c = cos(angle);
+    let s = sin(angle);
+    let src = [[0 - w / 2, 0 - h / 2], [w / 2, 0 - h / 2], [w / 2, h / 2], [0 - w / 2, h / 2]];
+    let pts = [];
+    let i = 0;
+    while (i < 4) {
+        push(pts, [src[i][0] * c - src[i][1] * s, src[i][0] * s + src[i][1] * c]);
+        i = i + 1;
+    }
+    return pts;
+}
+
+// مساحة مضلع (شوليس)
+fun tb__polyArea(pts) {
+    let a = 0;
+    let n = len(pts);
+    let i = 0;
+    while (i < n) {
+        let j = (i + 1) % n;
+        a = a + pts[i][0] * pts[j][1] - pts[j][0] * pts[i][1];
+        i = i + 1;
+    }
+    return abs(a) / 2;
+}
+
+// يعيد توسيط النقاط حول مركز صندوقها المحيط ويُرجع { pts, w, h } (x,y للجسم = مركز الصندوق)
+fun tb__polyCentered(pts) {
+    let minX = pts[0][0];
+    let maxX = pts[0][0];
+    let minY = pts[0][1];
+    let maxY = pts[0][1];
+    let i = 1;
+    while (i < len(pts)) {
+        if (pts[i][0] < minX) { minX = pts[i][0]; }
+        if (pts[i][0] > maxX) { maxX = pts[i][0]; }
+        if (pts[i][1] < minY) { minY = pts[i][1]; }
+        if (pts[i][1] > maxY) { maxY = pts[i][1]; }
+        i = i + 1;
+    }
+    let cx = (minX + maxX) / 2;
+    let cy = (minY + maxY) / 2;
+    let out = [];
+    i = 0;
+    while (i < len(pts)) {
+        push(out, [pts[i][0] - cx, pts[i][1] - cy]);
+        i = i + 1;
+    }
+    return { pts: out, w: maxX - minX, h: maxY - minY, cx: cx, cy: cy };
+}
+
+// مضلع محدّب من نقاط pts (إحداثيات نسبية للنقطة (x, y) — تُعاد توسيطها حول مركز الصندوق المحيط)
+fun tb_polygon(world, id, x, y, pts, opts) {
+    let c = tb__polyCentered(pts);
+    let b = tb__newBody(world, id, "poly", x + c["cx"], y + c["cy"], opts);
+    b["pts"] = c["pts"];
+    b["w"] = c["w"];
+    b["h"] = c["h"];
+    tb__finishMass(b, opts, tb__polyArea(pts));
+    return tb__register(world, b);
+}
+
+// مضلع منتظم (مثلث/سداسي...): sides أضلاع ونصف قطر radius
+fun tb_regular(world, id, x, y, radius, sides, opts) {
+    return tb_polygon(world, id, x, y, tb_regularPts(sides, radius, tb__opt(opts, "angle", 0 - 1.5707963)), opts);
+}
+
+// مستطيل مُدار بزاوية angle (راديان) — يُمثَّل كمضلع (لا يدور أثناء المحاكاة)
+fun tb_rotatedBox(world, id, x, y, w, h, angle, opts) {
+    return tb_polygon(world, id, x, y, tb_rotatedBoxPts(w, h, angle), opts);
+}
+
 // الجسم بمعرّفه أو nil
 fun tb_get(world, id) {
     let k = str(id);
@@ -229,6 +340,11 @@ fun tb_has(world, id) {
 }
 
 fun tb_remove(world, id) {
+    let jk = 0;
+    while (jk < len(world["joints"])) {
+        let jj = world["joints"][jk];
+        if (str(jj["a"]) == str(id) or str(jj["b"]) == str(id)) { tb_removeJoint(world, jj["id"]); } else { jk = jk + 1; }
+    }
     let kept = [];
     let i = 0;
     while (i < len(world["bodies"])) {
@@ -270,13 +386,43 @@ fun tb_rand(world) {
 }
 
 // نصف العرض/الارتفاع للصندوق المحيط (للمرحلة السريعة والجدران)
+// هل الجسم مُدار (زاوية غير صفرية)؟ الدائرة لا تتأثر هندسياً بالدوران
+fun tb__rotated(b) {
+    return has(b, "angle") and b["angle"] != 0;
+}
+
+// نصف الامتداد المحاذي للمحور (محور 0 = x، 1 = y) لجسم مُدار
+fun tb__rotHalf(b, axis) {
+    let c = abs(cos(b["angle"]));
+    let s = abs(sin(b["angle"]));
+    if (b["kind"] == "poly") {
+        let m = 0;
+        let i = 0;
+        let ca = cos(b["angle"]);
+        let sa = sin(b["angle"]);
+        while (i < len(b["pts"])) {
+            let px = b["pts"][i][0];
+            let py = b["pts"][i][1];
+            let v = abs(px * ca - py * sa);
+            if (axis == 1) { v = abs(px * sa + py * ca); }
+            if (v > m) { m = v; }
+            i = i + 1;
+        }
+        return m;
+    }
+    if (axis == 0) { return c * b["w"] / 2 + s * b["h"] / 2; }
+    return s * b["w"] / 2 + c * b["h"] / 2;
+}
+
 fun tb__hx(b) {
     if (b["kind"] == "circle") { return b["r"]; }
+    if (tb__rotated(b)) { return tb__rotHalf(b, 0); }
     return b["w"] / 2;
 }
 
 fun tb__hy(b) {
     if (b["kind"] == "circle") { return b["r"]; }
+    if (tb__rotated(b)) { return tb__rotHalf(b, 1); }
     return b["h"] / 2;
 }
 
@@ -366,11 +512,132 @@ fun tb__coreCircleBox(c, bx) {
     return { gap: 0 - (c["r"] + m), nx: 0 - pushX, ny: 0 - pushY, px: cpx, py: cpy };
 }
 
+// نقاط الجسم في إحداثيات العالم (مضلع أو مستطيل)
+fun tb__worldPts(b) {
+    let out = [];
+    let loc = nil;
+    if (b["kind"] == "poly") {
+        loc = b["pts"];
+    } else {
+        let hx = b["w"] / 2;
+        let hy = b["h"] / 2;
+        loc = [[0 - hx, 0 - hy], [hx, 0 - hy], [hx, hy], [0 - hx, hy]];
+    }
+    let c = 1;
+    let sn = 0;
+    if (tb__rotated(b)) { c = cos(b["angle"]); sn = sin(b["angle"]); }
+    let i = 0;
+    while (i < len(loc)) {
+        push(out, [b["x"] + loc[i][0] * c - loc[i][1] * sn, b["y"] + loc[i][0] * sn + loc[i][1] * c]);
+        i = i + 1;
+    }
+    return out;
+}
+
+// إسقاط نقاط على محور: [أدنى، أقصى]
+fun tb__proj(pts, nx, ny) {
+    let lo = pts[0][0] * nx + pts[0][1] * ny;
+    let hi = lo;
+    let i = 1;
+    while (i < len(pts)) {
+        let d = pts[i][0] * nx + pts[i][1] * ny;
+        if (d < lo) { lo = d; }
+        if (d > hi) { hi = d; }
+        i = i + 1;
+    }
+    return [lo, hi];
+}
+
+// محاور SAT من أضلاع مجموعة نقاط
+fun tb__axes(pts, axes) {
+    let n = len(pts);
+    let i = 0;
+    while (i < n) {
+        let j = (i + 1) % n;
+        let ex = pts[j][0] - pts[i][0];
+        let ey = pts[j][1] - pts[i][1];
+        let l = sqrt(ex * ex + ey * ey);
+        if (l > TB_EPS) { push(axes, [0 - ey / l, ex / l]); }
+        i = i + 1;
+    }
+}
+
+// تصادم عام بنظرية المحاور الفاصلة (SAT) لأي تركيبة فيها مضلع. للمتباعدين تُعاد
+// أكبر مسافة فاصلة على المحاور المختبرة (تقدير محافظ، دقيق عند التماس والتداخل).
+fun tb__coreSat(a, b) {
+    let ca = a["kind"] == "circle";
+    let cb = b["kind"] == "circle";
+    let pa = nil;
+    let pb = nil;
+    let axes = [];
+    if (ca == false) { pa = tb__worldPts(a); tb__axes(pa, axes); }
+    if (cb == false) { pb = tb__worldPts(b); tb__axes(pb, axes); }
+    // دائرة مقابل مضلع: محور إضافي من أقرب رأس إلى مركز الدائرة
+    if (ca != cb) {
+        let circ = a;
+        let pts = pb;
+        if (cb) { circ = b; pts = pa; }
+        let best = 0;
+        let bd = 1000000000000;
+        let i = 0;
+        while (i < len(pts)) {
+            let dx = pts[i][0] - circ["x"];
+            let dy = pts[i][1] - circ["y"];
+            let d = dx * dx + dy * dy;
+            if (d < bd) { bd = d; best = i; }
+            i = i + 1;
+        }
+        let l = sqrt(bd);
+        if (l > TB_EPS) { push(axes, [(pts[best][0] - circ["x"]) / l, (pts[best][1] - circ["y"]) / l]); }
+    }
+    let bestOv = 1000000000000;
+    let bnx = 1;
+    let bny = 0;
+    let k = 0;
+    while (k < len(axes)) {
+        let nx = axes[k][0];
+        let ny = axes[k][1];
+        let loA = 0;
+        let hiA = 0;
+        if (ca) { loA = a["x"] * nx + a["y"] * ny - a["r"]; hiA = loA + 2 * a["r"]; }
+        else { let pr = tb__proj(pa, nx, ny); loA = pr[0]; hiA = pr[1]; }
+        let loB = 0;
+        let hiB = 0;
+        if (cb) { loB = b["x"] * nx + b["y"] * ny - b["r"]; hiB = loB + 2 * b["r"]; }
+        else { let pr2 = tb__proj(pb, nx, ny); loB = pr2[0]; hiB = pr2[1]; }
+        let ov = min(hiA, hiB) - max(loA, loB);
+        if (ov < bestOv) { bestOv = ov; bnx = nx; bny = ny; }
+        k = k + 1;
+    }
+    if ((b["x"] - a["x"]) * bnx + (b["y"] - a["y"]) * bny < 0) { bnx = 0 - bnx; bny = 0 - bny; }
+    // نقطة التماس: أعمق نقطة من b باتجاه a
+    let px = b["x"];
+    let py = b["y"];
+    if (cb) {
+        px = b["x"] - bnx * b["r"];
+        py = b["y"] - bny * b["r"];
+    } else {
+        let lo = pb[0][0] * bnx + pb[0][1] * bny;
+        px = pb[0][0];
+        py = pb[0][1];
+        let i2 = 1;
+        while (i2 < len(pb)) {
+            let d2 = pb[i2][0] * bnx + pb[i2][1] * bny;
+            if (d2 < lo) { lo = d2; px = pb[i2][0]; py = pb[i2][1]; }
+            i2 = i2 + 1;
+        }
+    }
+    return { gap: 0 - bestOv, nx: bnx, ny: bny, px: px, py: py };
+}
+
 fun tb__core(a, b) {
+    if (a["kind"] == "poly" or b["kind"] == "poly") { return tb__coreSat(a, b); }
     if (a["kind"] == "circle") {
         if (b["kind"] == "circle") { return tb__coreCircleCircle(a, b); }
+        if (tb__rotated(b)) { return tb__coreSat(a, b); }
         return tb__coreCircleBox(a, b);
     }
+    if (tb__rotated(a) or tb__rotated(b)) { return tb__coreSat(a, b); }
     if (b["kind"] == "circle") {
         let r = tb__coreCircleBox(b, a);
         // الدالة تُرجع الاتجاه من الدائرة (b) إلى المستطيل (a): نعكسه ليصير من a إلى b
@@ -381,33 +648,52 @@ fun tb__core(a, b) {
 
 // المسافة الموقَّعة بين سطحي الجسمين: موجبة = بينهما فراغ، 0 = تماس، سالبة = تداخل
 fun tb_gap(a, b) {
-    return tb__core(a, b)["gap"];
+    return tb__core(tb_any(a), tb_any(b))["gap"];
 }
 
 // هل الجسمان متداخلان؟
 fun tb_overlaps(a, b) {
-    return tb__core(a, b)["gap"] < 0;
+    return tb__core(tb_any(a), tb_any(b))["gap"] < 0;
 }
 
 // بيان التصادم: nil إن لم يتداخلا، وإلا { nx, ny, depth, px, py }
 // (n من a إلى b؛ depth عمق التداخل؛ p نقطة التماس)
 fun tb_collide(a, b) {
+    return tb__collide(tb_any(a), tb_any(b));
+}
+
+// نسخة داخلية بلا تطبيع (للحلقات الساخنة؛ الجسمان مُطبَّعان أصلاً)
+fun tb__collide(a, b) {
     let c = tb__core(a, b);
     if (c["gap"] >= 0) { return nil; }
     return { nx: c["nx"], ny: c["ny"], depth: 0 - c["gap"], px: c["px"], py: c["py"] };
 }
 
+// يحوّل أي كائن عادي إلى جسم هندسي مُطبَّع: { kind, x, y, r, w, h[, pts] }.
+// يقبل: { x, y, r } دائرة • { x, y, w, h } مستطيل مركزه (x,y) • { left, top, right, bottom }
+// • { x, y, pts: [[px,py]...] } مضلع (نقاط نسبية). ما فيه "kind" يُعاد كما هو.
+fun tb_any(o) {
+    if (has(o, "kind")) { return o; }
+    if (has(o, "pts")) {
+        let c = tb__polyCentered(o["pts"]);
+        let ox = 0;
+        let oy = 0;
+        if (has(o, "x")) { ox = o["x"]; }
+        if (has(o, "y")) { oy = o["y"]; }
+        return { kind: "poly", x: ox + c["cx"], y: oy + c["cy"], r: 0, w: c["w"], h: c["h"], pts: c["pts"] };
+    }
+    if (has(o, "r")) { return { kind: "circle", x: o["x"], y: o["y"], r: o["r"], w: o["r"] * 2, h: o["r"] * 2 }; }
+    if (has(o, "left")) {
+        let w2 = o["right"] - o["left"];
+        let h2 = o["bottom"] - o["top"];
+        return { kind: "box", x: o["left"] + w2 / 2, y: o["top"] + h2 / 2, r: 0, w: w2, h: h2 };
+    }
+    return { kind: "box", x: o["x"], y: o["y"], r: 0, w: o["w"], h: o["h"] };
+}
+
 // ---------------------------------------------------------------------------
 // 3) التباعد
 // ---------------------------------------------------------------------------
-
-// نسخة منفوخة من جسم بمقدار amt (يُضاف لنصف القطر/الأبعاد): تُستعمل لفرض مسافة دنيا
-fun tb__inflate(b, amt) {
-    return {
-        kind: b["kind"], x: b["x"], y: b["y"],
-        r: b["r"] + amt / 2, w: b["w"] + amt, h: b["h"] + amt
-    };
-}
 
 // يزيح الجسمين بعيداً عن بعض بمقدار corr على الاتجاه (nx, ny) موزَّعاً حسب عكس الكتلة
 fun tb__push(a, b, nx, ny, corr) {
@@ -439,9 +725,9 @@ fun tb_keepApart(world, minGap, iterations) {
                 let a = bodies[i];
                 let b = bodies[j];
                 if (a["invMass"] + b["invMass"] > 0) {
-                    let c = tb__core(tb__inflate(a, minGap), tb__inflate(b, minGap));
-                    if (c["gap"] < 0) {
-                        tb__push(a, b, c["nx"], c["ny"], 0 - c["gap"]);
+                    let c = tb__core(a, b);
+                    if (c["gap"] < minGap) {
+                        tb__push(a, b, c["nx"], c["ny"], minGap - c["gap"]);
                         moved = moved + 1;
                     }
                 }
@@ -552,6 +838,11 @@ fun tb__resolvePair(world, a, b, m) {
 
     let rvx = b["vx"] - a["vx"];
     let rvy = b["vy"] - a["vy"];
+    // جسم دوّار (مفصل/محرّك): سرعة سطحه عند نقطة التماس تدخل في السرعة النسبية (بلا عزم راجع)
+    if (a["angVel"] != 0 or b["angVel"] != 0) {
+        rvx = rvx - b["angVel"] * (m["py"] - b["y"]) + a["angVel"] * (m["py"] - a["y"]);
+        rvy = rvy + b["angVel"] * (m["px"] - b["x"]) - a["angVel"] * (m["px"] - a["x"]);
+    }
     let vn = rvx * nx + rvy * ny;
     if (vn >= 0) { return 0; }
     let e = min(a["restitution"], b["restitution"]);
@@ -565,6 +856,10 @@ fun tb__resolvePair(world, a, b, m) {
     // احتكاك على المماس (قانون كولوم): نعيد حساب السرعة النسبية بعد الدفعة العمودية
     rvx = b["vx"] - a["vx"];
     rvy = b["vy"] - a["vy"];
+    if (a["angVel"] != 0 or b["angVel"] != 0) {
+        rvx = rvx - b["angVel"] * (m["py"] - b["y"]) + a["angVel"] * (m["py"] - a["y"]);
+        rvy = rvy + b["angVel"] * (m["px"] - b["x"]) - a["angVel"] * (m["px"] - a["x"]);
+    }
     let vn2 = rvx * nx + rvy * ny;
     let tx = rvx - vn2 * nx;
     let ty = rvy - vn2 * ny;
@@ -608,6 +903,7 @@ fun tb__walls(world) {
             }
             if (b["y"] + hy > world["h"]) {
                 b["y"] = world["h"] - hy;
+                b["grounded"] = true;
                 if (b["vy"] > 0) {
                     speed = b["vy"]; side = "bottom";
                     // سرعة صغيرة جداً على الأرض = استقرار لا ارتداد
@@ -628,6 +924,12 @@ fun tb__substep(world, dt) {
     let gx = world["gravityX"];
     let gy = world["gravityY"];
     let damp = world["damping"];
+    let gl = sqrt(gx * gx + gy * gy);
+    let gux = 0;
+    let guy = 0;
+    if (gl > TB_EPS) { gux = gx / gl; guy = gy / gl; }
+    let nj = len(world["joints"]);
+    let adamp = world["angDamping"];
     let i = 0;
     while (i < n) {
         let b = bodies[i];
@@ -639,15 +941,26 @@ fun tb__substep(world, dt) {
                 b["vx"] = b["vx"] * f;
                 b["vy"] = b["vy"] * f;
             }
+            if (adamp > 0 and b["angVel"] != 0) { b["angVel"] = b["angVel"] / (1 + adamp * dt); }
         }
+        i = i + 1;
+    }
+    // المفاصل: تهيئة وحلّ قيود السرعة قبل التكامل
+    if (nj > 0) { tb__jointsVel(world, dt); }
+    i = 0;
+    while (i < n) {
+        let b = bodies[i];
         // الأجسام الثابتة تتحرك فقط إن أُعطيت سرعة صريحة (منصّة متحركة)
         b["x"] = b["x"] + b["vx"] * dt;
         b["y"] = b["y"] + b["vy"] * dt;
+        if (b["angVel"] != 0) { b["angle"] = b["angle"] + b["angVel"] * dt; }
         i = i + 1;
     }
 
     let now = {};
     let found = {};
+    let skip = world["jointSkip"];
+    let skipN = world["jointSkipN"];
     let it = 0;
     while (it < world["iterations"]) {
         let pi = 0;
@@ -656,12 +969,16 @@ fun tb__substep(world, dt) {
             while (pj < n) {
                 let a = bodies[pi];
                 let b = bodies[pj];
-                if (a["invMass"] + b["invMass"] > 0) {
+                if (a["invMass"] + b["invMass"] > 0 and (skipN == 0 or has(skip, str(a["id"]) + "|" + str(b["id"])) == false)) {
                     // مرحلة سريعة: رفض بصندوقين محيطين قبل الاختبار الدقيق
                     if (abs(b["x"] - a["x"]) <= tb__hx(a) + tb__hx(b) and abs(b["y"] - a["y"]) <= tb__hy(a) + tb__hy(b)) {
-                        let m = tb_collide(a, b);
+                        let m = tb__collide(a, b);
                         if (m != nil) {
                             let key = str(a["id"]) + "|" + str(b["id"]);
+                            // ملامسة "أرض": الجسم الأعلى (باتجاه الجاذبية) يقف على الأسفل
+                            let dn = m["nx"] * gux + m["ny"] * guy;
+                            if (dn > 0.6) { a["grounded"] = true; }
+                            if (dn < -0.6) { b["grounded"] = true; }
                             let approach = tb__resolvePair(world, a, b, m);
                             if (has(found, key) == false) {
                                 found[key] = true;
@@ -677,6 +994,7 @@ fun tb__substep(world, dt) {
         it = it + 1;
     }
 
+    if (nj > 0) { tb__jointsPos(world); }
     if (world["walls"]) { tb__walls(world); }
 
     // أحداث بدء التلامس / التباعد
@@ -709,6 +1027,9 @@ fun tb__substep(world, dt) {
 fun tb_step(world, dt) {
     world["stepEvents"] = [];
     world["lastContacts"] = [];
+    tb__applyBinds(world, dt);
+    let gi = 0;
+    while (gi < len(world["bodies"])) { world["bodies"][gi]["grounded"] = false; gi = gi + 1; }
     let sub = world["substeps"];
     if (sub < 1) { sub = 1; }
     let s = 0;
@@ -721,6 +1042,7 @@ fun tb_step(world, dt) {
         if (world["bodies"][i]["hit"] > 0) { world["bodies"][i]["hit"] = world["bodies"][i]["hit"] - 1; }
         i = i + 1;
     }
+    if (len(world["joints"]) > 0) { tb__jointsBreak(world); }
     world["frame"] = world["frame"] + 1;
     world["time"] = world["time"] + dt;
     return world;
@@ -732,10 +1054,18 @@ fun tb_snapshot(world) {
     let i = 0;
     while (i < len(world["bodies"])) {
         let b = world["bodies"][i];
-        push(bs, {
+        let sb = {
             id: b["id"], kind: b["kind"], x: b["x"], y: b["y"], r: b["r"], w: b["w"], h: b["h"],
             vx: b["vx"], vy: b["vy"], color: b["color"], hit: b["hit"], fixed: b["fixed"]
-        });
+        };
+        if (b["kind"] == "poly") { sb["pts"] = tb__worldPts(b); }
+        if (b["rot"]) {
+            // جسم مُدار: المستطيل يُرسَل كمضلع بنقاط العالم، ويحمل الزاوية a وعلامة rot
+            sb["a"] = b["angle"];
+            sb["rot"] = true;
+            if (b["kind"] == "box") { sb["kind"] = "poly"; sb["pts"] = tb__worldPts(b); }
+        }
+        push(bs, sb);
         i = i + 1;
     }
     let cs = [];
@@ -750,7 +1080,19 @@ fun tb_snapshot(world) {
         push(es, world["stepEvents"][i]);
         i = i + 1;
     }
-    return { frame: world["frame"], time: world["time"], bodies: bs, contacts: cs, events: es };
+    let js = [];
+    i = 0;
+    while (i < len(world["joys"])) {
+        push(js, tb__joySnap(world["joys"][i]));
+        i = i + 1;
+    }
+    let jts = [];
+    i = 0;
+    while (i < len(world["joints"])) {
+        push(jts, tb__jointSnap(world, world["joints"][i]));
+        i = i + 1;
+    }
+    return { frame: world["frame"], time: world["time"], bodies: bs, contacts: cs, events: es, joys: js, joints: jts };
 }
 
 // يسجّل لقطة الحالة الحالية كإطار جديد
@@ -764,6 +1106,10 @@ fun tb_run(world, steps, dt) {
     if (len(world["frames"]) == 0) { tb_record(world); }
     let i = 0;
     while (i < steps) {
+        if (world["onTick"] != nil) {
+            let hook = world["onTick"];
+            hook(world, world["frame"]);
+        }
         tb_step(world, dt);
         tb_record(world);
         i = i + 1;
@@ -934,6 +1280,51 @@ fun tb_fillCircle(cv, cx, cy, r, c) {
     }
 }
 
+// يملأ مضلعاً محدّباً (نقاط [[x,y]...] مطلقة) باللون c
+fun tb_fillPoly(cv, pts, c) {
+    let n = len(pts);
+    let w = cv["w"];
+    let h = cv["h"];
+    let minY = pts[0][1];
+    let maxY = pts[0][1];
+    let i = 1;
+    while (i < n) {
+        if (pts[i][1] < minY) { minY = pts[i][1]; }
+        if (pts[i][1] > maxY) { maxY = pts[i][1]; }
+        i = i + 1;
+    }
+    let y = max(0, floor(minY));
+    let yEnd = min(h - 1, ceil(maxY));
+    while (y <= yEnd) {
+        let yc = y + 0.5;
+        let lo = 1000000000;
+        let hi = 0 - 1000000000;
+        let e = 0;
+        while (e < n) {
+            let f = (e + 1) % n;
+            let y0 = pts[e][1];
+            let y1 = pts[f][1];
+            if ((y0 <= yc and yc < y1) or (y1 <= yc and yc < y0)) {
+                let xx = pts[e][0] + (yc - y0) * (pts[f][0] - pts[e][0]) / (y1 - y0);
+                if (xx < lo) { lo = xx; }
+                if (xx > hi) { hi = xx; }
+            }
+            e = e + 1;
+        }
+        if (hi >= lo) {
+            let xa = max(0, ceil(lo - 0.5));
+            let xb = min(w - 1, floor(hi - 0.5));
+            let base = y * w;
+            let x = xa;
+            while (x <= xb) {
+                cv["px"][base + x] = c;
+                x = x + 1;
+            }
+        }
+        y = y + 1;
+    }
+}
+
 // خط من (x0,y0) إلى (x1,y1) بخوارزمية برزنهام، سُمك بكسل واحد
 fun tb_drawLine(cv, x0, y0, x1, y1, c) {
     let w = cv["w"];
@@ -1006,14 +1397,123 @@ fun tb__drawBody(cv, b, s, lw) {
     if (b["kind"] == "circle") {
         tb_fillCircle(cv, b["x"] * s, b["y"] * s, b["r"] * s, outline);
         tb_fillCircle(cv, b["x"] * s, b["y"] * s, b["r"] * s - thick, col);
-    } else {
-        let x0 = (b["x"] - b["w"] / 2) * s;
-        let y0 = (b["y"] - b["h"] / 2) * s;
-        let x1 = (b["x"] + b["w"] / 2) * s;
-        let y1 = (b["y"] + b["h"] / 2) * s;
-        tb_fillRect(cv, x0, y0, x1, y1, outline);
-        tb_fillRect(cv, x0 + thick, y0 + thick, x1 - thick, y1 - thick, col);
+        if (has(b, "rot") and b["rot"]) {
+            tb_drawLine(cv, b["x"] * s, b["y"] * s, (b["x"] + cos(b["a"]) * b["r"]) * s, (b["y"] + sin(b["a"]) * b["r"]) * s, outline);
+        }
+        return true;
     }
+    if (b["kind"] == "poly") {
+        let big = [];
+        let small = [];
+        let fx = max(0.05, (b["w"] * s - 2 * thick) / max(b["w"] * s, 1));
+        let fy = max(0.05, (b["h"] * s - 2 * thick) / max(b["h"] * s, 1));
+        let isRot = has(b, "rot") and b["rot"];
+        let ca = 1;
+        let sa = 0;
+        if (isRot) { ca = cos(b["a"]); sa = sin(b["a"]); }
+        let i = 0;
+        while (i < len(b["pts"])) {
+            let q = b["pts"][i];
+            push(big, [q[0] * s, q[1] * s]);
+            if (isRot) {
+                // تصغير الحشوة في الإطار المحلي للجسم (حدّ منتظم حول الجسم المُدار)
+                let ddx = q[0] - b["x"];
+                let ddy = q[1] - b["y"];
+                let lx = (ddx * ca + ddy * sa) * fx;
+                let ly = (0 - ddx * sa + ddy * ca) * fy;
+                push(small, [b["x"] * s + (lx * ca - ly * sa) * s, b["y"] * s + (lx * sa + ly * ca) * s]);
+            } else {
+                push(small, [b["x"] * s + (q[0] - b["x"]) * s * fx, b["y"] * s + (q[1] - b["y"]) * s * fy]);
+            }
+            i = i + 1;
+        }
+        tb_fillPoly(cv, big, outline);
+        tb_fillPoly(cv, small, col);
+        return true;
+    }
+    let x0 = (b["x"] - b["w"] / 2) * s;
+    let y0 = (b["y"] - b["h"] / 2) * s;
+    let x1 = (b["x"] + b["w"] / 2) * s;
+    let y1 = (b["y"] + b["h"] / 2) * s;
+    tb_fillRect(cv, x0, y0, x1, y1, outline);
+    tb_fillRect(cv, x0 + thick, y0 + thick, x1 - thick, y1 - thick, col);
+    return true;
+}
+
+// يرسم مفصلاً (لقطة tb__jointSnap) على لوحة بمقياس s: قضيب/حبل خط، نابض متعرّج، مفصلة دائرة، لحام مربّع، محرّك حلقة
+fun tb__drawJoint(cv, jt, s) {
+    let col = tb__opt(TB__JOINT_COLORS, jt["type"], 3);
+    if (jt["color"] != nil) { col = tb_colorIndex(jt["color"]); }
+    let ax = jt["ax"] * s;
+    let ay = jt["ay"] * s;
+    let bx = jt["bx"] * s;
+    let by = jt["by"] * s;
+    let t = jt["type"];
+    let dot = max(1, round(s * 0.8));
+    if (t == "revolute") {
+        tb_fillCircle(cv, ax, ay, 1.9 * s, 12);
+        tb_fillCircle(cv, ax, ay, 1.3 * s, col);
+        tb_fillCircle(cv, ax, ay, 0.5 * s, 12);
+        return true;
+    }
+    if (t == "weld") {
+        tb_fillRect(cv, ax - 1.5 * s, ay - 1.5 * s, ax + 1.5 * s, ay + 1.5 * s, 12);
+        tb_fillRect(cv, ax - 1.5 * s + dot, ay - 1.5 * s + dot, ax + 1.5 * s - dot, ay + 1.5 * s - dot, col);
+        return true;
+    }
+    if (t == "spring") {
+        let dx = bx - ax;
+        let dy = by - ay;
+        let l = sqrt(dx * dx + dy * dy);
+        if (l > 1) {
+            let nx = 0 - dy / l;
+            let ny = dx / l;
+            let amp = min(3 * s, l * 0.12);
+            let n = 10;
+            let px = ax;
+            let py = ay;
+            let i = 1;
+            while (i <= n) {
+                let f = i / n;
+                let off = 0;
+                if (i < n) { if (i % 2 == 1) { off = amp; } else { off = 0 - amp; } }
+                let qx = ax + dx * f + nx * off;
+                let qy = ay + dy * f + ny * off;
+                tb_drawLine(cv, px, py, qx, qy, col);
+                px = qx;
+                py = qy;
+                i = i + 1;
+            }
+        }
+        tb_fillCircle(cv, ax, ay, dot, col);
+        tb_fillCircle(cv, bx, by, dot, col);
+        return true;
+    }
+    // المحرّك: حلقة عند مرساة B فقط (A غالباً نقطة في العالم)
+    if (t == "motor") {
+        tb_fillCircle(cv, bx, by, 1.8 * s, col);
+        tb_fillCircle(cv, bx, by, 0.9 * s, 12);
+        return true;
+    }
+    // قضيب/حبل: خط بين المرساتين (الحبل المرتخي متقطّع)
+    let dashed = false;
+    if (t == "rope" and jt["max"] != nil) {
+        let l2 = sqrt((jt["bx"] - jt["ax"]) * (jt["bx"] - jt["ax"]) + (jt["by"] - jt["ay"]) * (jt["by"] - jt["ay"]));
+        dashed = l2 < jt["max"] - 0.05;
+    }
+    if (dashed) {
+        let n2 = 12;
+        let i2 = 0;
+        while (i2 < n2) {
+            tb_drawLine(cv, ax + (bx - ax) * i2 / n2, ay + (by - ay) * i2 / n2, ax + (bx - ax) * (i2 + 0.5) / n2, ay + (by - ay) * (i2 + 0.5) / n2, col);
+            i2 = i2 + 2;
+        }
+    } else {
+        tb_drawLine(cv, ax, ay, bx, by, col);
+    }
+    tb_fillCircle(cv, ax, ay, dot + 0.5, col);
+    tb_fillCircle(cv, bx, by, dot + 0.5, col);
+    return true;
 }
 
 // يرسم لقطة snap (من tb_snapshot / world["frames"][i]) إلى لوحة جديدة
@@ -1049,6 +1549,13 @@ fun tb_render(world, snap, opts) {
         }
         pass = pass + 1;
     }
+    if (tb__opt(opts, "joints", true) and has(snap, "joints")) {
+        let ji2 = 0;
+        while (ji2 < len(snap["joints"])) {
+            tb__drawJoint(cv, snap["joints"][ji2], s);
+            ji2 = ji2 + 1;
+        }
+    }
     if (tb__opt(opts, "vectors", false)) {
         let i = 0;
         while (i < len(snap["bodies"])) {
@@ -1065,6 +1572,13 @@ fun tb_render(world, snap, opts) {
             let c = snap["contacts"][i];
             if (c["fresh"]) { tb_drawCross(cv, c["x"] * s, c["y"] * s, 2 * s + 1, 15); }
             i = i + 1;
+        }
+    }
+    if (tb__opt(opts, "joystick", true) and has(snap, "joys")) {
+        let ji = 0;
+        while (ji < len(snap["joys"])) {
+            tb_drawJoystick(cv, snap["joys"][ji], s);
+            ji = ji + 1;
         }
     }
     return cv;
@@ -1456,675 +1970,2609 @@ fun tb_demo(kind, seed) {
     return w;
 }
 
-// ============================================================================
-//  12) استعمال عام: مواصفة JSON، حفظ/تحميل، تسمية العوالم، استعلامات، إحصاءات، إرجاع الزمن
-// ============================================================================
-//  أي برنامج (لعبة، محاكاة، توزيع عناصر واجهة، اختبار) يستطيع وصف عالمه كبيانات بدل الأوامر:
-//    let w = tb_fromSpec({ name: "arena", w: 200, h: 120, gravity: [0, 400],
-//                          bodies: [ { id: "floor", kind: "box", x: 100, y: 114, w: 200, h: 8, fixed: true },
-//                                    { id: "ball", x: 40, y: 20, r: 8, vx: 80, color: "red" } ] });
-//    tb_save(w, "arena.tb.json");        let w2 = tb_load("arena.tb.json");
-//  مفاتيح المواصفة: name, w, h, gravity ([gx, gy] أو {x, y}), walls, restitution, friction, iterations,
-//  substeps, damping, seed, palette, keepApart (مسافة دنيا تُفرض بعد الإنشاء), bodies.
-//  جسم: id, kind ("circle" | "box" — يُستنتج من وجود r), x, y, r | w, h + خيارات tb_circle/tb_box.
+// ---------------------------------------------------------------------------
+// 12) الاستخدام العام والتكامل مع Rin  (v1.1)
+// ---------------------------------------------------------------------------
+//  tb_scene(spec)  يبني عالماً كاملاً من خريطة وصفية (JSON/Rin) بدل سلسلة استدعاءات:
+//    let w = tb_scene({ name: "pool", w: 200, h: 120, gravity: [0, 300], walls: true,
+//                       bodies: [ { kind: "box", id: "floor", x: 100, y: 114, w: 180, h: 8, fixed: true },
+//                                 { kind: "circle", id: "ball", x: 40, y: 20, r: 8, vx: 90, color: "red" } ] });
+//  tb_add(w, spec)            جسم واحد من خريطة (kind/type: circle | box | poly (pts أو sides+radius) | rotatedBox، والباقي مثل opts)
+//  tb_simulate(w, secs, fps)  محاكاة بالثواني (يسجّل الإطارات)  ·  tb_name / tb_named / tb_worlds  سجلّ العوالم
+//  tb_describe / tb_print      ملخّص كخريطة / جدول نصّي في الطرفية
+//  tb_toJson / tb_fromJson / tb_save / tb_load   حفظ حالة العالم (الأجسام والإعدادات) واستعادتها
 
-// سجل العوالم المسمّاة: indsin والمعاينة الحيّة وpiano تصل للعالم باسمه
-let TB_REG = { worlds: {}, order: [], live: [] };
-let TB_HEXD = "0123456789abcdef";
-
-fun tb_name(world, name) {
-    let k = str(name);
-    world["name"] = k;
-    if (!has(TB_REG["worlds"], k)) { push(TB_REG["order"], k); }
-    TB_REG["worlds"][k] = world;
-    return world;
+// باقٍ موجب دائماً (‎-1 → n-1) — لتدوير أرقام الإطارات
+fun tb__mod(a, n) {
+    if (n <= 0) { return 0; }
+    let r = a - floor(a / n) * n;
+    return r;
 }
 
-// العالم المسجَّل بهذا الاسم أو nil
-fun tb_named(name) {
-    let k = str(name);
-    if (has(TB_REG["worlds"], k)) { return TB_REG["worlds"][k]; }
-    return nil;
-}
-
-fun tb_names() {
-    return TB_REG["order"];
-}
-
-// يقبل عالماً أو اسماً مسجَّلاً
-fun tb__resolve(w) {
-    if (type(w) == "map") { return w; }
-    return tb_named(w);
-}
-
-// يضيف جسماً من وصف (خريطة) — الأساس الذي يبني عليه tb_fromSpec
-fun tb_add(world, d) {
-    let id = tb__opt(d, "id", "body" + str(len(world["bodies"])));
-    let kind = tb__opt(d, "kind", nil);
-    if (kind == nil) {
-        kind = "box";
-        if (has(d, "r")) { kind = "circle"; }
-    }
-    let x = tb__opt(d, "x", world["w"] / 2);
-    let y = tb__opt(d, "y", world["h"] / 2);
-    if (kind == "circle") { return tb_circle(world, id, x, y, tb__opt(d, "r", 8), d); }
-    return tb_box(world, id, x, y, tb__opt(d, "w", 16), tb__opt(d, "h", 16), d);
-}
-
-fun tb__parseSpec(s) {
-    if (fileExists(s)) { return json.parse(readFile(s)); }
-    return json.parse(s);
-}
-
-// عالم كامل من مواصفة (خريطة، أو نص JSON، أو مسار ملف JSON)
-fun tb_fromSpec(spec) {
-    if (type(spec) == "string") { spec = tb__parseSpec(spec); }
-    let w = tb_world(tb__opt(spec, "w", 160), tb__opt(spec, "h", 100));
-    for (let k in ["walls", "restitution", "friction", "iterations", "substeps", "damping", "seed", "palette",
-                   "slop", "percent", "restThreshold", "hitFrames"]) {
-        if (has(spec, k) and spec[k] != nil) { w[k] = spec[k]; }
-    }
-    let g = tb__opt(spec, "gravity", nil);
-    if (g != nil) {
-        if (type(g) == "array") { tb_setGravity(w, g[0], g[1]); }
-        else { tb_setGravity(w, tb__opt(g, "x", 0), tb__opt(g, "y", 0)); }
-    }
-    for (let d in tb__opt(spec, "bodies", [])) { tb_add(w, d); }
-    let ka = tb__opt(spec, "keepApart", nil);
-    if (ka != nil) { tb_keepApart(w, ka, 30); }
-    let nm = tb__opt(spec, "name", "");
-    if (nm != "" and nm != nil) { tb_name(w, nm); }
-    return w;
-}
-
-// مواصفة من الحالة الحالية (عكس tb_fromSpec؛ لا تحمل الإطارات المسجَّلة)
-fun tb_toSpec(world) {
-    let bodies = [];
-    for (let b in world["bodies"]) {
-        let d = { id: b["id"], kind: b["kind"], x: b["x"], y: b["y"], vx: b["vx"], vy: b["vy"],
-                  mass: b["mass"], fixed: b["fixed"], restitution: b["restitution"],
-                  friction: b["friction"], color: b["color"] };
-        if (b["kind"] == "circle") { d["r"] = b["r"]; } else { d["w"] = b["w"]; d["h"] = b["h"]; }
-        push(bodies, d);
-    }
-    let spec = { w: world["w"], h: world["h"], gravity: [world["gravityX"], world["gravityY"]],
-                 walls: world["walls"], restitution: world["restitution"], friction: world["friction"],
-                 iterations: world["iterations"], substeps: world["substeps"], damping: world["damping"],
-                 seed: world["seed"], bodies: bodies };
-    if (has(world, "name")) { spec["name"] = world["name"]; }
-    return spec;
-}
-
-fun tb_toJson(world) {
-    return json.stringify(tb_toSpec(world));
-}
-
-fun tb_fromJson(s) {
-    return tb_fromSpec(json.parse(s));
-}
-
-fun tb_save(world, path) {
-    let s = tb_toJson(world);
-    writeFile(path, s);
-    return len(s);
-}
-
-fun tb_load(path) {
-    return tb_fromSpec(json.parse(readFile(path)));
-}
-
-// كل الأجسام التي تحتوي النقطة (x, y) — الأعلى رسماً أخيراً
-fun tb_pointQuery(world, x, y) {
-    let out = [];
-    for (let b in world["bodies"]) {
-        let dx = x - b["x"];
-        let dy = y - b["y"];
-        if (b["kind"] == "circle") {
-            if (dx * dx + dy * dy <= b["r"] * b["r"]) { push(out, b["id"]); }
-        } else {
-            if (abs(dx) <= b["w"] / 2 and abs(dy) <= b["h"] / 2) { push(out, b["id"]); }
-        }
-    }
-    return out;
-}
-
-// الجسم تحت النقطة (المتحرك قبل الثابت) أو nil — مفيد للنقر في الواجهات
-fun tb_bodyAt(world, x, y) {
-    let ids = tb_pointQuery(world, x, y);
-    let pick = nil;
-    for (let id in ids) {
-        let b = tb_get(world, id);
-        if (pick == nil or b["fixed"] == false) { pick = id; }
-    }
-    return pick;
-}
-
-// تقاطع شعاع مع دائرة/مستطيل: المسافة t ≥ 0 على الاتجاه (dx, dy) الموحَّد، أو -1
-fun tb__rayBody(b, x0, y0, dx, dy) {
-    if (b["kind"] == "circle") {
-        let fx = x0 - b["x"];
-        let fy = y0 - b["y"];
-        let bb = fx * dx + fy * dy;
-        let cc = fx * fx + fy * fy - b["r"] * b["r"];
-        let disc = bb * bb - cc;
-        if (disc < 0) { return -1; }
-        let sq = sqrt(disc);
-        let t = -bb - sq;
-        if (t < 0) { t = -bb + sq; }
-        if (t < 0) { return -1; }
-        return t;
-    }
-    let minX = b["x"] - b["w"] / 2;
-    let maxX = b["x"] + b["w"] / 2;
-    let minY = b["y"] - b["h"] / 2;
-    let maxY = b["y"] + b["h"] / 2;
-    let tmin = -1000000000;
-    let tmax = 1000000000;
-    if (abs(dx) < TB_EPS) {
-        if (x0 < minX or x0 > maxX) { return -1; }
-    } else {
-        let t1 = (minX - x0) / dx;
-        let t2 = (maxX - x0) / dx;
-        tmin = max(tmin, min(t1, t2));
-        tmax = min(tmax, max(t1, t2));
-    }
-    if (abs(dy) < TB_EPS) {
-        if (y0 < minY or y0 > maxY) { return -1; }
-    } else {
-        let t3 = (minY - y0) / dy;
-        let t4 = (maxY - y0) / dy;
-        tmin = max(tmin, min(t3, t4));
-        tmax = min(tmax, max(t3, t4));
-    }
-    if (tmax < 0 or tmin > tmax) { return -1; }
-    if (tmin < 0) { return tmax; }
-    return tmin;
-}
-
-// أول جسم يصيبه شعاع من (x0, y0) باتجاه (dx, dy) خلال maxDist ← { id, dist, x, y } أو nil
-// opts (اختياري، أو nil): ignore = معرّف أو قائمة معرّفات تُتجاهل، fixedOnly / movingOnly
-fun tb_raycast(world, x0, y0, dx, dy, maxDist, opts) {
-    let len0 = sqrt(dx * dx + dy * dy);
-    if (len0 < TB_EPS) { return nil; }
-    let ux = dx / len0;
-    let uy = dy / len0;
-    let ignore = tb__opt(opts, "ignore", []);
-    if (type(ignore) != "array") { ignore = [ignore]; }
-    let best = nil;
-    for (let b in world["bodies"]) {
-        let skip = false;
-        for (let ig in ignore) { if (str(ig) == str(b["id"])) { skip = true; } }
-        if (tb__opt(opts, "fixedOnly", false) and b["fixed"] == false) { skip = true; }
-        if (tb__opt(opts, "movingOnly", false) and b["fixed"]) { skip = true; }
-        if (!skip) {
-            let t = tb__rayBody(b, x0, y0, ux, uy);
-            if (t >= 0 and t <= maxDist and (best == nil or t < best["dist"])) {
-                best = { id: b["id"], dist: t, x: x0 + ux * t, y: y0 + uy * t };
-            }
-        }
-    }
-    return best;
-}
-
-// طاقة الحركة الكلية (½·m·v²) للأجسام المتحركة
-fun tb_energy(world) {
-    let e = 0;
-    for (let b in world["bodies"]) {
-        if (b["fixed"] == false) { e = e + 0.5 * b["mass"] * (b["vx"] * b["vx"] + b["vy"] * b["vy"]); }
-    }
-    return e;
-}
-
-// ملخّص سريع: أجسام/متحركة/ثابتة/إطارات/زمن/تصادمات/أزواج متداخلة/طاقة
-fun tb_stats(world) {
-    let moving = 0;
-    for (let b in world["bodies"]) { if (b["fixed"] == false) { moving = moving + 1; } }
-    return { bodies: len(world["bodies"]), moving: moving, fixed: len(world["bodies"]) - moving,
-             frames: len(world["frames"]), frame: world["frame"], time: world["time"],
-             events: len(world["events"]), collisions: len(tb_events(world, "collide")),
-             pairs: len(tb_pairs(world)), energy: tb_energy(world) };
-}
-
-// يعيد حالة العالم إلى الإطار المسجَّل i (المواضع/السرعات/الزمن) دون حذف الإطارات اللاحقة
-fun tb_restore(world, i) {
-    let n = len(world["frames"]);
-    if (n == 0) { return world; }
-    let k = tb__clamp(floor(i), 0, n - 1);
-    let snap = world["frames"][k];
-    for (let s in snap["bodies"]) {
-        if (tb_has(world, s["id"])) {
-            let b = tb_get(world, s["id"]);
-            b["x"] = s["x"]; b["y"] = s["y"]; b["vx"] = s["vx"]; b["vy"] = s["vy"]; b["hit"] = s["hit"];
-        }
-    }
-    world["frame"] = snap["frame"];
-    world["time"] = snap["time"];
-    world["touching"] = {};
-    return world;
-}
-
-// كـ tb_restore ثم يحذف ما بعد الإطار i من الإطارات والأحداث (إرجاع الزمن للتجربة من جديد)
-fun tb_rewind(world, i) {
-    let n = len(world["frames"]);
-    if (n == 0) { return world; }
-    let k = tb__clamp(floor(i), 0, n - 1);
-    tb_restore(world, k);
-    let keep = [];
-    let j = 0;
-    while (j <= k) { push(keep, world["frames"][j]); j = j + 1; }
-    world["frames"] = keep;
-    let ev = [];
-    for (let e in world["events"]) { if (e["frame"] <= world["frame"]) { push(ev, e); } }
-    world["events"] = ev;
-    return world;
-}
-
-// ============================================================================
-//  13) رسم متجهي SVG — أسرع بكثير من الرسم البكسلي، ويناسب indsin/الويب/piano
-// ============================================================================
-//  tb_svg(w, i, opts)       SVG للإطار i (‎-1 أو nil = الحالة الحالية)
-//  tb_uri(w, i, opts)       data:image/svg+xml;base64,… ← <Image src={…} /> في indsin
-//  tb_animSvg(w, opts)      SVG متحرك (SMIL) لكل الإطارات المسجَّلة — يتحرك وحده في المتصفح
-//  tb_animUri(w, opts) · tb_saveSvg(w, path, opts)
-//  الخيارات: width (بكسل، افتراضي w×3) · theme ("dark" | "light") · grid · gridStep (20) · contacts · vectors
-//            labels (اسم الجسم) · hud (رقم الإطار والزمن) · fps (للمتحرك، 30) · loop (true)
-
+// رقم بخانتين عشريتين كنص (لـ SVG/JSON المضغوط)
 fun tb__n(v) {
-    if (v != v) { return "0"; }
-    if (abs(v) < 0.005) { return "0"; }
     return str(round(v * 100) / 100);
 }
 
-fun tb__hex2(v) {
-    let n = tb__clamp(floor(v), 0, 255);
-    let hi = floor(n / 16);
-    return substr(TB_HEXD, hi, 1) + substr(TB_HEXD, n - hi * 16, 1);
+// يسمّي العالم (اسم فريد يُستعمل في indsin وpiano والمعاينة الحية)
+fun tb_name(world, name) {
+    world["name"] = name;
+    TB__NAMED[name] = world;
+    return world;
 }
 
-// لون اللوحة رقم idx كـ "#rrggbb"
-fun tb_hexColor(world, idx) {
-    let pal = tb__pal(world);
-    let k = tb__clamp(floor(idx), 0, len(pal) - 1);
-    let c = pal[k];
-    return "#" + tb__hex2(c[0]) + tb__hex2(c[1]) + tb__hex2(c[2]);
-}
-
-fun tb__theme(world, opts) {
-    let t = tb__opt(opts, "theme", "dark");
-    if (t == "light") {
-        return { bg: "#f8fafc", grid: "#e2e8f0", frame: "#94a3b8", outline: "#0f172a", flash: "#f59e0b",
-                 ink: "#0f172a", vec: "#0f172a", contact: "#65a30d" };
+// عالم بالاسم (أو nil)
+fun tb_named(name) {
+    if (has(TB__NAMED, name)) { return TB__NAMED[name]; }
+    let i = 0;
+    while (i < len(TB__WORLDS)) {
+        if (TB__WORLDS[i]["name"] == name) { return TB__WORLDS[i]; }
+        i = i + 1;
     }
-    return { bg: tb_hexColor(world, 0), grid: tb_hexColor(world, 1), frame: tb_hexColor(world, 2),
-             outline: tb_hexColor(world, 12), flash: tb_hexColor(world, 13), ink: tb_hexColor(world, 3),
-             vec: tb_hexColor(world, 3), contact: tb_hexColor(world, 15) };
+    return nil;
 }
 
-fun tb__esc(s) {
-    let t = replace(str(s), "&", "&amp;");
-    t = replace(t, "<", "&lt;");
-    t = replace(t, ">", "&gt;");
-    return replace(t, "\"", "&quot;");
+// كل العوالم المُنشأة في هذا التشغيل (بترتيب الإنشاء)
+fun tb_worlds() {
+    return TB__WORLDS;
 }
 
-fun tb__snapAt(world, i) {
-    if (i == nil or i < 0 or len(world["frames"]) == 0) { return tb_snapshot(world); }
+// يقبل عالماً أو اسمه
+fun tb__resolve(wref) {
+    if (type(wref) == "map") { return wref; }
+    if (wref == nil or wref == "") {
+        if (len(TB__WORLDS) > 0) { return TB__WORLDS[len(TB__WORLDS) - 1]; }
+        return nil;
+    }
+    return tb_named(str(wref));
+}
+
+// جسم من خريطة وصفية: { kind|type: "circle"|"box"|"poly"|"rotatedBox", id, x, y, r | w,h | pts | sides+radius, vx, vy, mass, fixed, restitution, friction, color,
+// rotation (زاوية ابتدائية)، angVel (سرعة زاوية)، noRotate }
+fun tb_add(world, spec) {
+    let kind = tb__opt(spec, "kind", tb__opt(spec, "type", "circle"));
+    let id = tb__opt(spec, "id", "b" + str(len(world["bodies"]) + 1));
+    let x = tb__opt(spec, "x", world["w"] / 2);
+    let y = tb__opt(spec, "y", world["h"] / 2);
+    if (kind == "box" or kind == "rect") {
+        return tb_box(world, id, x, y, tb__opt(spec, "w", 10), tb__opt(spec, "h", 10), spec);
+    }
+    if (kind == "poly" or kind == "polygon") {
+        if (has(spec, "pts")) { return tb_polygon(world, id, x, y, spec["pts"], spec); }
+        return tb_regular(world, id, x, y, tb__opt(spec, "radius", tb__opt(spec, "r", 10)), tb__opt(spec, "sides", 3), spec);
+    }
+    if (kind == "rotatedBox") {
+        return tb_rotatedBox(world, id, x, y, tb__opt(spec, "w", 10), tb__opt(spec, "h", 10), tb__opt(spec, "angle", 0), spec);
+    }
+    return tb_circle(world, id, x, y, tb__opt(spec, "r", 5), spec);
+}
+
+// عالم كامل من خريطة وصفية (أو نص JSON)
+fun tb_scene(spec) {
+    if (type(spec) == "string") { spec = json.parse(spec); }
+    let w = tb_world(tb__opt(spec, "w", 160), tb__opt(spec, "h", 100));
+    let g = tb__opt(spec, "gravity", nil);
+    if (g != nil) {
+        if (type(g) == "array") { tb_setGravity(w, g[0], g[1]); }
+        else if (type(g) == "map") { tb_setGravity(w, tb__opt(g, "x", 0), tb__opt(g, "y", 0)); }
+        else { tb_setGravity(w, 0, g); }
+    }
+    let ks = ["walls", "restitution", "friction", "iterations", "substeps", "damping", "seed", "palette", "fps",
+              "angDamping", "jointIterations", "jointPosIterations", "jointMaxCorrection"];
+    for (let k in ks) {
+        if (has(spec, k)) { w[k] = spec[k]; }
+    }
+    if (has(spec, "name")) { tb_name(w, spec["name"]); }
+    let bs = tb__opt(spec, "bodies", []);
+    for (let b in bs) { tb_add(w, b); }
+    for (let jspec in tb__opt(spec, "joints", [])) { tb_joint(w, jspec); }
+    if (tb__opt(spec, "keepApart", 0) > 0) { tb_keepApart(w, spec["keepApart"], 30); }
+    return w;
+}
+
+// محاكاة بالثواني: secs ثانية بمعدّل fps (افتراضياً fps العالم = 30) مع تسجيل كل إطار
+fun tb_simulate(world, secs, fps) {
+    if (fps == nil or fps <= 0) { fps = world["fps"]; }
+    world["fps"] = fps;
+    return tb_run(world, round(secs * fps), 1 / fps);
+}
+
+// ملخّص قابل للطباعة/التخزين (يصلح لـ container وpiano وindsin)
+fun tb_describe(world) {
+    let moving = 0;
+    let fixed = 0;
+    for (let b in world["bodies"]) {
+        if (b["fixed"]) { fixed = fixed + 1; } else { moving = moving + 1; }
+    }
     let n = len(world["frames"]);
-    return world["frames"][tb__clamp(floor(i), 0, n - 1)];
+    let secs = 0;
+    if (n > 1) { secs = (n - 1) / world["fps"]; }
+    return {
+        name: world["name"], version: TB_VERSION, w: world["w"], h: world["h"],
+        bodies: len(world["bodies"]), moving: moving, fixed: fixed, joints: len(world["joints"]),
+        frames: n, fps: world["fps"], seconds: secs, time: world["time"],
+        gravity: [world["gravityX"], world["gravityY"]],
+        collisions: len(tb_events(world, "collide")), events: len(world["events"])
+    };
 }
 
-fun tb__svgHead(world, opts) {
-    let pw = tb__opt(opts, "width", world["w"] * 3);
-    let ph = pw * world["h"] / world["w"];
-    return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + tb__n(world["w"]) + " " + tb__n(world["h"]) +
-           "\" width=\"" + tb__n(pw) + "\" height=\"" + tb__n(ph) + "\">";
+// جدول نصّي في الطرفية: الأجسام بمواقعها وسرعاتها
+fun tb_print(world) {
+    let d = tb_describe(world);
+    print("to2b «" + d["name"] + "»  " + str(d["w"]) + "×" + str(d["h"]) + "  أجسام: " + str(d["bodies"]) +
+          "  إطارات: " + str(d["frames"]) + "  تصادمات: " + str(d["collisions"]));
+    for (let b in world["bodies"]) {
+        let sz = "r=" + tb__n(b["r"]);
+        if (b["kind"] == "box") { sz = tb__n(b["w"]) + "×" + tb__n(b["h"]); }
+        if (b["kind"] == "poly") { sz = str(len(b["pts"])) + " رؤوس " + tb__n(b["w"]) + "×" + tb__n(b["h"]); }
+        let fx = "";
+        if (b["fixed"]) { fx = "  (ثابت)"; }
+        print("  " + str(b["id"]) + "  " + b["kind"] + " " + sz + "  @(" + tb__n(b["x"]) + ", " + tb__n(b["y"]) + ")  v=(" +
+              tb__n(b["vx"]) + ", " + tb__n(b["vy"]) + ")" + fx);
+    }
+    for (let j in world["joints"]) {
+        let ex = "";
+        if (has(j, "length")) { ex = " L=" + tb__n(j["length"]); }
+        if (j["type"] == "rope") { ex = " max=" + tb__n(j["maxLength"]); }
+        print("  ⛓ " + str(j["id"]) + "  " + j["type"] + "  " + str(j["a"]) + " ↔ " + str(j["b"]) + ex + "  F=" + tb__n(j["force"]));
+    }
+    return d;
 }
 
-// الخلفية + الشبكة + إطار العالم
-fun tb__svgStage(world, th, opts) {
-    let out = ["<rect width=\"" + tb__n(world["w"]) + "\" height=\"" + tb__n(world["h"]) + "\" fill=\"" + th["bg"] + "\"/>"];
+// حالة العالم كنص JSON (الإعدادات + الأجسام؛ بلا الإطارات والمستمعين) — تُستعاد بـ tb_fromJson
+fun tb_toJson(world) {
+    let bs = [];
+    for (let b in world["bodies"]) {
+        let o = { kind: b["kind"], id: b["id"], x: b["x"], y: b["y"], vx: b["vx"], vy: b["vy"], mass: b["mass"],
+                  fixed: b["fixed"], restitution: b["restitution"], friction: b["friction"], color: b["color"] };
+        if (b["kind"] == "box") { o["w"] = b["w"]; o["h"] = b["h"]; }
+        if (b["kind"] == "circle") { o["r"] = b["r"]; }
+        if (b["kind"] == "poly") { o["pts"] = b["pts"]; }
+        if (b["angle"] != 0) { o["rotation"] = b["angle"]; }
+        if (b["angVel"] != 0) { o["angVel"] = b["angVel"]; }
+        if (b["rot"]) { o["rotate"] = true; }
+        if (b["fixed"] == false and b["invI"] == 0) { o["noRotate"] = true; }
+        push(bs, o);
+    }
+    let jsx = [];
+    let jkeys = {
+        distance: ["length", "minLength", "maxLength", "frequency", "dampingRatio"],
+        rope: ["maxLength"],
+        spring: ["length", "stiffness", "damping", "frequency", "dampingRatio"],
+        revolute: ["lower", "upper", "motorSpeed", "motor", "maxMotorTorque", "friction", "springStiffness", "springDamping", "restAngle"],
+        weld: ["frequency", "dampingRatio"],
+        motor: ["linOff", "angOff", "maxForce", "maxTorque", "correction", "linVel", "angVelT"]
+    };
+    let jrename = { linOff: "linearOffset", angOff: "angularOffset", correction: "correctionFactor", linVel: "linearVelocity", angVelT: "angularVelocity" };
+    for (let j in world["joints"]) {
+        let jo = { type: j["type"], id: j["id"], a: j["a"], b: j["b"], localA: j["la"], localB: j["lb"], refAngle: j["refAngle"], collide: j["collide"] };
+        if (j["breakForce"] != nil) { jo["breakForce"] = j["breakForce"]; }
+        if (j["breakTorque"] != nil) { jo["breakTorque"] = j["breakTorque"]; }
+        if (j["color"] != nil) { jo["color"] = j["color"]; }
+        for (let k in jkeys[j["type"]]) {
+            if (has(j, k) and j[k] != nil) {
+                let nm = k;
+                if (has(jrename, k)) { nm = jrename[k]; }
+                jo[nm] = j[k];
+            }
+        }
+        push(jsx, jo);
+    }
+    return jsonEncode({
+        to2b: TB_VERSION, name: world["name"], w: world["w"], h: world["h"], gravity: [world["gravityX"], world["gravityY"]],
+        walls: world["walls"], restitution: world["restitution"], friction: world["friction"], iterations: world["iterations"],
+        substeps: world["substeps"], damping: world["damping"], seed: world["seed"], fps: world["fps"], bodies: bs,
+        angDamping: world["angDamping"], jointIterations: world["jointIterations"], jointPosIterations: world["jointPosIterations"],
+        jointMaxCorrection: world["jointMaxCorrection"], joints: jsx
+    });
+}
+
+fun tb_fromJson(src) {
+    return tb_scene(json.parse(src));
+}
+
+fun tb_save(world, path) {
+    writeFile(path, tb_toJson(world));
+    return path;
+}
+
+fun tb_load(path) {
+    return tb_fromJson(readFile(path));
+}
+
+// ---------------------------------------------------------------------------
+// 13) رسم متجهي سريع: SVG ثابت / SVG متحرك / صفحة HTML تفاعلية
+// ---------------------------------------------------------------------------
+//  أسرع بكثير من الرسم البكسلي (لا بكسلات داخل المفسّر) ويصلح لـ indsin والويب والحفظ.
+//  tb_svgFrame(w, i, opts)  إطار واحد (i = -1 للحالة الحالية؛ الأرقام تلتفّ)
+//  tb_svg(w, opts)          SVG متحرك (SMIL) لكل الإطارات المسجَّلة   ·  tb_exportSvg(w, path, opts)
+//  tb_svgUri / tb_animUri   data-URI جاهز لـ <Image src=...>
+//  tb_html(w, opts)         صفحة HTML مستقلة: مشغّل تفاعلي (تشغيل/إيقاف، شريط زمن، سرعة، أثر الحركة، سجل الأحداث)
+//  الخيارات: scale (3) · grid (true) · contacts (true) · vectors (false) · every (1) · bg (لون CSS بدل اللوحة)
+
+fun tb__pal(world) {
+    if (world["palette"] != nil) { return world["palette"]; }
+    return TB_PALETTE;
+}
+
+fun tb__css(world, idx) {
+    let pal = tb__pal(world);
+    let p = pal[tb__mod(floor(idx), len(pal))];
+    return "rgb(" + str(p[0]) + "," + str(p[1]) + "," + str(p[2]) + ")";
+}
+
+// لقطة الإطار i (تلتفّ؛ -1 أو عالم بلا إطارات ⇒ الحالة الحالية)
+fun tb__snapAt(world, i) {
+    let n = len(world["frames"]);
+    if (i == nil or i < 0 or n == 0) { return tb_snapshot(world); }
+    return world["frames"][tb__mod(floor(i), n)];
+}
+
+fun tb__svgOpen(world, opts) {
+    let s = tb__opt(opts, "scale", 3);
+    let W = world["w"];
+    let H = world["h"];
+    let bg = tb__opt(opts, "bg", tb__css(world, 0));
+    let out = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + tb__n(W * s) + "\" height=\"" + tb__n(H * s) +
+              "\" viewBox=\"0 0 " + tb__n(W) + " " + tb__n(H) + "\">";
+    out = out + "<rect width=\"" + tb__n(W) + "\" height=\"" + tb__n(H) + "\" fill=\"" + bg + "\"/>";
     if (tb__opt(opts, "grid", true)) {
         let step = tb__opt(opts, "gridStep", 20);
         let d = "";
         let gx = step;
-        while (gx < world["w"]) { d = d + "M" + tb__n(gx) + " 0V" + tb__n(world["h"]); gx = gx + step; }
+        while (gx < W) { d = d + "M" + tb__n(gx) + " 0V" + tb__n(H); gx = gx + step; }
         let gy = step;
-        while (gy < world["h"]) { d = d + "M0 " + tb__n(gy) + "H" + tb__n(world["w"]); gy = gy + step; }
-        if (d != "") {
-            push(out, "<path d=\"" + d + "\" stroke=\"" + th["grid"] + "\" stroke-width=\"1\" vector-effect=\"non-scaling-stroke\" fill=\"none\"/>");
-        }
+        while (gy < H) { d = d + "M0 " + tb__n(gy) + "H" + tb__n(W); gy = gy + step; }
+        if (d != "") { out = out + "<path d=\"" + d + "\" stroke=\"" + tb__css(world, 1) + "\" stroke-width=\"0.4\" fill=\"none\"/>"; }
     }
-    push(out, "<rect width=\"" + tb__n(world["w"]) + "\" height=\"" + tb__n(world["h"]) + "\" fill=\"none\" stroke=\"" +
-              th["frame"] + "\" stroke-width=\"2\" vector-effect=\"non-scaling-stroke\"/>");
+    out = out + "<rect x=\"0.4\" y=\"0.4\" width=\"" + tb__n(W - 0.8) + "\" height=\"" + tb__n(H - 0.8) +
+          "\" fill=\"none\" stroke=\"" + tb__css(world, 2) + "\" stroke-width=\"0.8\"/>";
     return out;
 }
 
-fun tb__svgBody(world, b, th, opts) {
-    let stroke = th["outline"];
-    let sw = "1.5";
-    if (b["hit"] > 0) { stroke = th["flash"]; sw = "2.5"; }
-    let tail = " fill=\"" + tb_hexColor(world, b["color"]) + "\" stroke=\"" + stroke + "\" stroke-width=\"" + sw +
-               "\" vector-effect=\"non-scaling-stroke\"/>";
-    let s = "";
-    if (b["kind"] == "circle") {
-        s = "<circle cx=\"" + tb__n(b["x"]) + "\" cy=\"" + tb__n(b["y"]) + "\" r=\"" + tb__n(b["r"]) + "\"" + tail;
-    } else {
-        s = "<rect x=\"" + tb__n(b["x"] - b["w"] / 2) + "\" y=\"" + tb__n(b["y"] - b["h"] / 2) + "\" width=\"" +
-            tb__n(b["w"]) + "\" height=\"" + tb__n(b["h"]) + "\" rx=\"0.6\"" + tail;
-    }
-    if (tb__opt(opts, "labels", false)) {
-        let fs = min(world["w"], world["h"]) / 24;
-        s = s + "<text x=\"" + tb__n(b["x"]) + "\" y=\"" + tb__n(b["y"] + fs * 0.35) + "\" font-size=\"" + tb__n(fs) +
-            "\" text-anchor=\"middle\" fill=\"" + th["ink"] + "\" font-family=\"monospace\">" + tb__esc(b["id"]) + "</text>";
-    }
-    return s;
+// نقاط مضلع (مطلقة) كسلسلة points لـ SVG مع إزاحة (ox, oy)
+fun tb__svgPts(pts, ox, oy) {
+    let out = [];
+    for (let q in pts) { push(out, tb__n(q[0] + ox) + "," + tb__n(q[1] + oy)); }
+    return join(out, " ");
 }
 
-// SVG للإطار i (‎-1/nil = الآن)
-fun tb_svg(world, i, opts) {
-    world = tb__resolve(world);
-    let th = tb__theme(world, opts);
+fun tb__svgBody(world, b, extra) {
+    let stroke = tb__css(world, 12);
+    let sw = "0.6";
+    if (b["hit"] > 0) { stroke = tb__css(world, 13); sw = "1"; }
+    let paint = " fill=\"" + tb__css(world, b["color"]) + "\" stroke=\"" + stroke + "\" stroke-width=\"" + sw + "\"";
+    if (b["kind"] == "circle") {
+        let spoke = "";
+        if (has(b, "rot") and b["rot"] and extra == "") {
+            spoke = "<line x1=\"" + tb__n(b["x"]) + "\" y1=\"" + tb__n(b["y"]) + "\" x2=\"" + tb__n(b["x"] + cos(b["a"]) * b["r"]) + "\" y2=\"" +
+                    tb__n(b["y"] + sin(b["a"]) * b["r"]) + "\" stroke=\"" + stroke + "\" stroke-width=\"0.6\"/>";
+        }
+        return "<circle cx=\"" + tb__n(b["x"]) + "\" cy=\"" + tb__n(b["y"]) + "\" r=\"" + tb__n(b["r"]) + "\"" + paint + ">" + extra + "</circle>" + spoke;
+    }
+    if (b["kind"] == "poly") {
+        return "<polygon points=\"" + tb__svgPts(b["pts"], 0, 0) + "\"" + paint + ">" + extra + "</polygon>";
+    }
+    return "<rect x=\"" + tb__n(b["x"] - b["w"] / 2) + "\" y=\"" + tb__n(b["y"] - b["h"] / 2) + "\" width=\"" + tb__n(b["w"]) +
+           "\" height=\"" + tb__n(b["h"]) + "\"" + paint + ">" + extra + "</rect>";
+}
+
+// عصا تحكّم كعناصر SVG: قاعدة + مقبض (+ animKnob: عناصر animate داخل المقبض) + أزرار (animBtn[i] لكل زر)
+fun tb__svgJoy(world, js, animKnob, animBtn) {
+    let out = "<circle cx=\"" + tb__n(js["x"]) + "\" cy=\"" + tb__n(js["y"]) + "\" r=\"" + tb__n(js["r"]) + "\" fill=\"" + tb__css(world, 1) +
+              "\" fill-opacity=\"0.85\" stroke=\"" + tb__css(world, 2) + "\" stroke-width=\"0.8\"/>";
+    let kc = 14;
+    if (js["active"]) { kc = 3; }
+    out = out + "<circle cx=\"" + tb__n(js["kx"]) + "\" cy=\"" + tb__n(js["ky"]) + "\" r=\"" + tb__n(js["knobR"]) + "\" fill=\"" + tb__css(world, kc) +
+          "\" stroke=\"" + tb__css(world, 12) + "\" stroke-width=\"0.6\">" + animKnob + "</circle>";
+    let i = 0;
+    while (i < len(js["buttons"])) {
+        let b = js["buttons"][i];
+        let fc = 1;
+        if (b["down"]) { fc = 11; }
+        let an = "";
+        if (i < len(animBtn)) { an = animBtn[i]; }
+        out = out + "<circle cx=\"" + tb__n(b["x"]) + "\" cy=\"" + tb__n(b["y"]) + "\" r=\"" + tb__n(b["r"]) + "\" fill=\"" + tb__css(world, fc) +
+              "\" stroke=\"" + tb__css(world, 2) + "\" stroke-width=\"0.8\">" + an + "</circle>";
+        i = i + 1;
+    }
+    return out;
+}
+
+// نقاط خط متعرّج (نابض) بين مرساتين
+fun tb__svgSpringPts(jt) {
+    let dx = jt["bx"] - jt["ax"];
+    let dy = jt["by"] - jt["ay"];
+    let l = sqrt(dx * dx + dy * dy);
+    let nx = 0;
+    let ny = 0;
+    if (l > TB_EPS) { nx = 0 - dy / l; ny = dx / l; }
+    let amp = min(3, l * 0.12);
+    let out = [tb__n(jt["ax"]) + "," + tb__n(jt["ay"])];
+    let n = 10;
+    let i = 1;
+    while (i < n) {
+        let off = amp;
+        if (i % 2 == 0) { off = 0 - amp; }
+        push(out, tb__n(jt["ax"] + dx * i / n + nx * off) + "," + tb__n(jt["ay"] + dy * i / n + ny * off));
+        i = i + 1;
+    }
+    push(out, tb__n(jt["bx"]) + "," + tb__n(jt["by"]));
+    return join(out, " ");
+}
+
+fun tb__jointCss(world, jt) {
+    let c = tb__opt(TB__JOINT_COLORS, jt["type"], 3);
+    if (jt["color"] != nil) { c = tb_colorIndex(jt["color"]); }
+    return tb__css(world, c);
+}
+
+fun tb__jointSlack(jt) {
+    if (jt["type"] != "rope" or jt["max"] == nil) { return false; }
+    let l = sqrt((jt["bx"] - jt["ax"]) * (jt["bx"] - jt["ax"]) + (jt["by"] - jt["ay"]) * (jt["by"] - jt["ay"]));
+    return l < jt["max"] - 0.05;
+}
+
+// مفصل كعنصر SVG ثابت
+fun tb__svgJoint(world, jt) {
+    let c = tb__jointCss(world, jt);
+    let k = tb__css(world, 12);
+    let t = jt["type"];
+    if (t == "revolute") {
+        return "<circle cx=\"" + tb__n(jt["ax"]) + "\" cy=\"" + tb__n(jt["ay"]) + "\" r=\"1.5\" fill=\"" + c + "\" stroke=\"" + k + "\" stroke-width=\"0.6\"/>" +
+               "<circle cx=\"" + tb__n(jt["ax"]) + "\" cy=\"" + tb__n(jt["ay"]) + "\" r=\"0.5\" fill=\"" + k + "\"/>";
+    }
+    if (t == "weld") {
+        return "<rect x=\"" + tb__n(jt["ax"] - 1.4) + "\" y=\"" + tb__n(jt["ay"] - 1.4) + "\" width=\"2.8\" height=\"2.8\" fill=\"" + c + "\" stroke=\"" + k + "\" stroke-width=\"0.6\"/>";
+    }
+    if (t == "spring") {
+        return "<polyline points=\"" + tb__svgSpringPts(jt) + "\" fill=\"none\" stroke=\"" + c + "\" stroke-width=\"0.7\" stroke-linejoin=\"round\"/>";
+    }
+    if (t == "motor") {
+        return "<circle cx=\"" + tb__n(jt["bx"]) + "\" cy=\"" + tb__n(jt["by"]) + "\" r=\"1.6\" fill=\"none\" stroke=\"" + c + "\" stroke-width=\"0.8\"/>";
+    }
+    let dash = "";
+    if (tb__jointSlack(jt)) { dash = " stroke-dasharray=\"1.5 1.5\""; }
+    let out = "<line x1=\"" + tb__n(jt["ax"]) + "\" y1=\"" + tb__n(jt["ay"]) + "\" x2=\"" + tb__n(jt["bx"]) + "\" y2=\"" + tb__n(jt["by"]) +
+              "\" stroke=\"" + c + "\" stroke-width=\"0.8\" stroke-linecap=\"round\"" + dash + "/>";
+    if (t == "motor") {
+        out = out + "<circle cx=\"" + tb__n(jt["bx"]) + "\" cy=\"" + tb__n(jt["by"]) + "\" r=\"1.4\" fill=\"none\" stroke=\"" + c + "\" stroke-width=\"0.7\"/>";
+    }
+    return out;
+}
+
+// مفصل متحرّك (SMIL): idxs أرقام الإطارات المستعملة
+fun tb__svgJointAnim(world, id, idxs, dur, rep) {
+    let first = nil;
+    let rows = [];
+    for (let k in idxs) {
+        let found = nil;
+        if (has(world["frames"][k], "joints")) {
+            for (let jt in world["frames"][k]["joints"]) { if (str(jt["id"]) == id) { found = jt; } }
+        }
+        if (found == nil) { found = first; }
+        if (first == nil) { first = found; }
+        push(rows, found);
+    }
+    if (first == nil) { return ""; }
+    let i2 = 0;
+    while (i2 < len(rows)) { if (rows[i2] == nil) { rows[i2] = first; } i2 = i2 + 1; }
+    let c = tb__jointCss(world, first);
+    let kk = tb__css(world, 12);
+    let t = first["type"];
+    let tail = " dur=\"" + dur + "\"" + rep + "/>";
+    if (t == "spring") {
+        let ps = [];
+        for (let jt2 in rows) { push(ps, tb__svgSpringPts(jt2)); }
+        return "<polyline points=\"" + ps[0] + "\" fill=\"none\" stroke=\"" + c + "\" stroke-width=\"0.7\" stroke-linejoin=\"round\">" +
+               "<animate attributeName=\"points\" values=\"" + join(ps, ";") + "\"" + tail + "</polyline>";
+    }
+    let ax = [];
+    let ay = [];
+    let bx = [];
+    let by = [];
+    let dsh = [];
+    for (let jt3 in rows) {
+        push(ax, tb__n(jt3["ax"])); push(ay, tb__n(jt3["ay"])); push(bx, tb__n(jt3["bx"])); push(by, tb__n(jt3["by"]));
+        if (tb__jointSlack(jt3)) { push(dsh, "1.5 1.5"); } else { push(dsh, "none"); }
+    }
+    if (t == "revolute") {
+        return "<circle cx=\"" + ax[0] + "\" cy=\"" + ay[0] + "\" r=\"1.5\" fill=\"" + c + "\" stroke=\"" + kk + "\" stroke-width=\"0.6\">" +
+               "<animate attributeName=\"cx\" values=\"" + join(ax, ";") + "\"" + tail + "<animate attributeName=\"cy\" values=\"" + join(ay, ";") + "\"" + tail + "</circle>" +
+               "<circle cx=\"" + ax[0] + "\" cy=\"" + ay[0] + "\" r=\"0.5\" fill=\"" + kk + "\">" +
+               "<animate attributeName=\"cx\" values=\"" + join(ax, ";") + "\"" + tail + "<animate attributeName=\"cy\" values=\"" + join(ay, ";") + "\"" + tail + "</circle>";
+    }
+    if (t == "weld") {
+        let rx = [];
+        let ry = [];
+        for (let jt4 in rows) { push(rx, tb__n(jt4["ax"] - 1.4)); push(ry, tb__n(jt4["ay"] - 1.4)); }
+        return "<rect x=\"" + rx[0] + "\" y=\"" + ry[0] + "\" width=\"2.8\" height=\"2.8\" fill=\"" + c + "\" stroke=\"" + kk + "\" stroke-width=\"0.6\">" +
+               "<animate attributeName=\"x\" values=\"" + join(rx, ";") + "\"" + tail + "<animate attributeName=\"y\" values=\"" + join(ry, ";") + "\"" + tail + "</rect>";
+    }
+    if (t == "motor") {
+        return "<circle cx=\"" + bx[0] + "\" cy=\"" + by[0] + "\" r=\"1.6\" fill=\"none\" stroke=\"" + c + "\" stroke-width=\"0.8\">" +
+               "<animate attributeName=\"cx\" values=\"" + join(bx, ";") + "\"" + tail + "<animate attributeName=\"cy\" values=\"" + join(by, ";") + "\"" + tail + "</circle>";
+    }
+    let out = "<line x1=\"" + ax[0] + "\" y1=\"" + ay[0] + "\" x2=\"" + bx[0] + "\" y2=\"" + by[0] + "\" stroke=\"" + c + "\" stroke-width=\"0.8\" stroke-linecap=\"round\">" +
+              "<animate attributeName=\"x1\" values=\"" + join(ax, ";") + "\"" + tail + "<animate attributeName=\"y1\" values=\"" + join(ay, ";") + "\"" + tail +
+              "<animate attributeName=\"x2\" values=\"" + join(bx, ";") + "\"" + tail + "<animate attributeName=\"y2\" values=\"" + join(by, ";") + "\"" + tail;
+    if (t == "rope") { out = out + "<animate attributeName=\"stroke-dasharray\" calcMode=\"discrete\" values=\"" + join(dsh, ";") + "\"" + tail; }
+    out = out + "</line>";
+    if (t == "motor") {
+        out = out + "<circle cx=\"" + bx[0] + "\" cy=\"" + by[0] + "\" r=\"1.4\" fill=\"none\" stroke=\"" + c + "\" stroke-width=\"0.7\">" +
+              "<animate attributeName=\"cx\" values=\"" + join(bx, ";") + "\"" + tail + "<animate attributeName=\"cy\" values=\"" + join(by, ";") + "\"" + tail + "</circle>";
+    }
+    return out;
+}
+
+// SVG لإطار واحد
+fun tb_svgFrame(world, i, opts) {
     let snap = tb__snapAt(world, i);
-    let out = [tb__svgHead(world, opts)];
-    for (let line in tb__svgStage(world, th, opts)) { push(out, line); }
+    let out = tb__svgOpen(world, opts);
     let pass = 0;
     while (pass < 2) {
         for (let b in snap["bodies"]) {
-            if ((pass == 0 and b["fixed"]) or (pass == 1 and b["fixed"] == false)) { push(out, tb__svgBody(world, b, th, opts)); }
+            if ((pass == 0 and b["fixed"]) or (pass == 1 and b["fixed"] == false)) { out = out + tb__svgBody(world, b, ""); }
         }
         pass = pass + 1;
+    }
+    if (tb__opt(opts, "joints", true) and has(snap, "joints")) {
+        for (let jt in snap["joints"]) { out = out + tb__svgJoint(world, jt); }
     }
     if (tb__opt(opts, "vectors", false)) {
         for (let b in snap["bodies"]) {
             if (b["fixed"] == false) {
-                push(out, "<line x1=\"" + tb__n(b["x"]) + "\" y1=\"" + tb__n(b["y"]) + "\" x2=\"" + tb__n(b["x"] + b["vx"] * 0.15) +
-                          "\" y2=\"" + tb__n(b["y"] + b["vy"] * 0.15) + "\" stroke=\"" + th["vec"] +
-                          "\" stroke-width=\"1.5\" vector-effect=\"non-scaling-stroke\"/>");
+                out = out + "<line x1=\"" + tb__n(b["x"]) + "\" y1=\"" + tb__n(b["y"]) + "\" x2=\"" + tb__n(b["x"] + b["vx"] * 0.15) +
+                      "\" y2=\"" + tb__n(b["y"] + b["vy"] * 0.15) + "\" stroke=\"" + tb__css(world, 3) + "\" stroke-width=\"0.6\"/>";
             }
         }
     }
     if (tb__opt(opts, "contacts", true)) {
-        let arm = min(world["w"], world["h"]) / 40;
         for (let c in snap["contacts"]) {
             if (c["fresh"]) {
-                push(out, "<path d=\"M" + tb__n(c["x"] - arm) + " " + tb__n(c["y"]) + "H" + tb__n(c["x"] + arm) + "M" + tb__n(c["x"]) +
-                          " " + tb__n(c["y"] - arm) + "V" + tb__n(c["y"] + arm) + "\" stroke=\"" + th["contact"] +
-                          "\" stroke-width=\"2\" vector-effect=\"non-scaling-stroke\"/>");
+                out = out + "<path d=\"M" + tb__n(c["x"] - 2) + " " + tb__n(c["y"] - 2) + "l4 4m0 -4l-4 4\" stroke=\"" + tb__css(world, 15) + "\" stroke-width=\"0.7\"/>";
             }
         }
     }
-    if (tb__opt(opts, "hud", false)) {
-        let fs = min(world["w"], world["h"]) / 16;
-        push(out, "<text x=\"" + tb__n(fs * 0.5) + "\" y=\"" + tb__n(fs * 1.2) + "\" font-size=\"" + tb__n(fs) +
-                  "\" fill=\"" + th["ink"] + "\" font-family=\"monospace\">f " + str(snap["frame"]) + " · t " + tb__n(snap["time"]) + "s</text>");
+    if (tb__opt(opts, "joystick", true) and has(snap, "joys")) {
+        for (let js in snap["joys"]) { out = out + tb__svgJoy(world, js, "", []); }
     }
-    push(out, "</svg>");
-    return join(out, "");
+    return out + "</svg>";
 }
 
-fun tb_uri(world, i, opts) {
-    return "data:image/svg+xml;base64," + sec.base64Encode(tb_svg(world, i, opts));
-}
-
-// SVG متحرك: كل جسم عنصر واحد تتحرك خصائصه عبر <animate> (خطّي)، والوميض والاختفاء متقطّعان
-fun tb_animSvg(world, opts) {
-    world = tb__resolve(world);
-    let frames = world["frames"];
-    let n = len(frames);
-    if (n < 2) { return tb_svg(world, -1, opts); }
-    let th = tb__theme(world, opts);
-    let fps = tb__opt(opts, "fps", 30);
-    let dur = tb__n(n / fps) + "s";
+// SVG متحرك (SMIL): كل جسم عنصر واحد تتحرك إحداثياته عبر الإطارات؛ every لتخفيف عدد القيم
+fun tb_svg(world, opts) {
+    let n = len(world["frames"]);
+    if (n < 2) { return tb_svgFrame(world, -1, opts); }
+    let every = max(1, floor(tb__opt(opts, "every", 1)));
+    let idxs = [];
+    let i = 0;
+    while (i < n) { push(idxs, i); i = i + every; }
+    if (idxs[len(idxs) - 1] != n - 1) { push(idxs, n - 1); }
+    let fps = tb__opt(opts, "fps", world["fps"]);
+    let dur = tb__n(max(0.05, (n - 1) / fps)) + "s";
     let rep = " repeatCount=\"indefinite\"";
-    if (tb__opt(opts, "loop", true) == false) { rep = " repeatCount=\"1\" fill=\"freeze\""; }
-    // ترتيب ظهور المعرّفات + أول لقطة لكل جسم
-    let ids = [];
-    let first = {};
-    for (let f in frames) {
-        for (let b in f["bodies"]) {
-            let k = str(b["id"]);
-            if (!has(first, k)) { first[k] = b; push(ids, k); }
-        }
-    }
-    let out = [tb__svgHead(world, opts)];
-    for (let line in tb__svgStage(world, th, opts)) { push(out, line); }
+    if (tb__opt(opts, "loop", true) == false) { rep = " fill=\"freeze\""; }
+    // ترتيب الأجسام: كل معرّف ظهر في أي إطار (الثابتة أولاً)
+    let order = [];
+    let seen = {};
     let pass = 0;
     while (pass < 2) {
-        for (let k in ids) {
-            let b0 = first[k];
-            if ((pass == 0 and b0["fixed"]) or (pass == 1 and b0["fixed"] == false)) {
-                let xs = [];
-                let ys = [];
-                let strokes = [];
-                let vis = [];
-                let lastX = b0["x"];
-                let lastY = b0["y"];
-                let moves = false;
-                let flashes = false;
-                let hides = false;
-                for (let f in frames) {
-                    let found = nil;
-                    for (let b in f["bodies"]) { if (str(b["id"]) == k) { found = b; } }
-                    if (found == nil) {
-                        push(vis, "hidden"); hides = true;
-                        push(strokes, th["outline"]);
-                    } else {
-                        push(vis, "visible");
-                        lastX = found["x"]; lastY = found["y"];
-                        if (found["hit"] > 0) { push(strokes, th["flash"]); flashes = true; } else { push(strokes, th["outline"]); }
-                    }
-                    let cx = lastX;
-                    let cy = lastY;
-                    if (b0["kind"] != "circle") { cx = lastX - b0["w"] / 2; cy = lastY - b0["h"] / 2; }
-                    push(xs, tb__n(cx));
-                    push(ys, tb__n(cy));
-                    if (tb__n(cx) != xs[0] or tb__n(cy) != ys[0]) { moves = true; }
-                }
-                let el = tb__svgBody(world, b0, th, {});
-                // ‏"/>" الأخير ← عناصر <animate> ثم الإغلاق
-                let tag = "circle";
-                let ax = "cx";
-                let ay = "cy";
-                if (b0["kind"] != "circle") { tag = "rect"; ax = "x"; ay = "y"; }
-                let anims = "";
-                if (moves) {
-                    anims = anims + "<animate attributeName=\"" + ax + "\" dur=\"" + dur + "\"" + rep + " values=\"" + join(xs, ";") + "\"/>";
-                    anims = anims + "<animate attributeName=\"" + ay + "\" dur=\"" + dur + "\"" + rep + " values=\"" + join(ys, ";") + "\"/>";
-                }
-                if (flashes) {
-                    anims = anims + "<animate attributeName=\"stroke\" calcMode=\"discrete\" dur=\"" + dur + "\"" + rep + " values=\"" + join(strokes, ";") + "\"/>";
-                }
-                if (hides) {
-                    anims = anims + "<animate attributeName=\"visibility\" calcMode=\"discrete\" dur=\"" + dur + "\"" + rep + " values=\"" + join(vis, ";") + "\"/>";
-                }
-                if (anims != "") { el = substr(el, 0, len(el) - 2) + ">" + anims + "</" + tag + ">"; }
-                push(out, el);
+        for (let k in idxs) {
+            for (let b in world["frames"][k]["bodies"]) {
+                let id = str(b["id"]);
+                if (!has(seen, id) and ((pass == 0 and b["fixed"]) or (pass == 1 and b["fixed"] == false))) { seen[id] = b; push(order, id); }
             }
         }
         pass = pass + 1;
     }
-    push(out, "</svg>");
-    return join(out, "");
+    let out = tb__svgOpen(world, opts);
+    for (let id in order) {
+        let proto = seen[id];
+        let xs = [];
+        let ys = [];
+        let vis = [];
+        let strokes = [];
+        let degs = [];
+        let sx2 = [];
+        let sy2 = [];
+        let lastB = proto;
+        for (let k in idxs) {
+            let found = nil;
+            for (let b in world["frames"][k]["bodies"]) { if (str(b["id"]) == id) { found = b; } }
+            if (found == nil) { push(vis, "0"); found = lastB; } else { push(vis, "1"); lastB = found; }
+            if (found["kind"] == "circle") { push(xs, tb__n(found["x"])); push(ys, tb__n(found["y"])); }
+            else if (found["kind"] == "poly") { push(xs, tb__n(found["x"] - proto["x"]) + " " + tb__n(found["y"] - proto["y"])); push(ys, ""); }
+            else { push(xs, tb__n(found["x"] - found["w"] / 2)); push(ys, tb__n(found["y"] - found["h"] / 2)); }
+            if (found["hit"] > 0) { push(strokes, tb__css(world, 13)); } else { push(strokes, tb__css(world, 12)); }
+            if (has(found, "a")) {
+                push(degs, tb__n((found["a"] - proto["a"]) * 57.29577951308232) + " " + tb__n(proto["x"]) + " " + tb__n(proto["y"]));
+                push(sx2, tb__n(found["x"] + cos(found["a"]) * found["r"]));
+                push(sy2, tb__n(found["y"] + sin(found["a"]) * found["r"]));
+            }
+        }
+        let isRot = has(proto, "rot") and proto["rot"];
+        let ax = "x";
+        let ay = "y";
+        if (proto["kind"] == "circle") { ax = "cx"; ay = "cy"; }
+        let anim = "";
+        if (proto["kind"] == "poly") {
+            if (proto["fixed"] == false or join(xs, ";") != xs[0]) {
+                anim = anim + "<animateTransform attributeName=\"transform\" type=\"translate\" values=\"" + join(xs, ";") + "\" dur=\"" + dur + "\"" + rep + "/>";
+            }
+            if (isRot) {
+                anim = anim + "<animateTransform attributeName=\"transform\" type=\"rotate\" additive=\"sum\" values=\"" + join(degs, ";") + "\" dur=\"" + dur + "\"" + rep + "/>";
+            }
+        } else if (proto["fixed"] == false or join(xs, ";") != xs[0]) {
+            anim = anim + "<animate attributeName=\"" + ax + "\" values=\"" + join(xs, ";") + "\" dur=\"" + dur + "\"" + rep + "/>";
+            anim = anim + "<animate attributeName=\"" + ay + "\" values=\"" + join(ys, ";") + "\" dur=\"" + dur + "\"" + rep + "/>";
+        }
+        anim = anim + "<animate attributeName=\"stroke\" calcMode=\"discrete\" values=\"" + join(strokes, ";") + "\" dur=\"" + dur + "\"" + rep + "/>";
+        if (join(vis, "") != tb__repeat("1", len(vis))) {
+            anim = anim + "<animate attributeName=\"opacity\" calcMode=\"discrete\" values=\"" + join(vis, ";") + "\" dur=\"" + dur + "\"" + rep + "/>";
+        }
+        out = out + tb__svgBody(world, proto, anim);
+        if (isRot and proto["kind"] == "circle") {
+            out = out + "<line x1=\"" + tb__n(proto["x"]) + "\" y1=\"" + tb__n(proto["y"]) + "\" x2=\"" + sx2[0] + "\" y2=\"" + sy2[0] + "\" stroke=\"" + tb__css(world, 12) + "\" stroke-width=\"0.6\">" +
+                  "<animate attributeName=\"x1\" values=\"" + join(xs, ";") + "\" dur=\"" + dur + "\"" + rep + "/>" +
+                  "<animate attributeName=\"y1\" values=\"" + join(ys, ";") + "\" dur=\"" + dur + "\"" + rep + "/>" +
+                  "<animate attributeName=\"x2\" values=\"" + join(sx2, ";") + "\" dur=\"" + dur + "\"" + rep + "/>" +
+                  "<animate attributeName=\"y2\" values=\"" + join(sy2, ";") + "\" dur=\"" + dur + "\"" + rep + "/></line>";
+        }
+    }
+    if (tb__opt(opts, "joints", true)) {
+        let jorder = [];
+        let jseen = {};
+        for (let k in idxs) {
+            if (has(world["frames"][k], "joints")) {
+                for (let jt in world["frames"][k]["joints"]) {
+                    let jid = str(jt["id"]);
+                    if (!has(jseen, jid)) { jseen[jid] = true; push(jorder, jid); }
+                }
+            }
+        }
+        for (let jid2 in jorder) { out = out + tb__svgJointAnim(world, jid2, idxs, dur, rep); }
+    }
+    if (tb__opt(opts, "joystick", true) and len(world["frames"][0]["joys"]) > 0) {
+        let ji = 0;
+        while (ji < len(world["frames"][0]["joys"])) {
+            let js0 = world["frames"][0]["joys"][ji];
+            let kxs = [];
+            let kys = [];
+            let kcs = [];
+            let bcs = [];
+            let bi = 0;
+            while (bi < len(js0["buttons"])) { push(bcs, []); bi = bi + 1; }
+            for (let k in idxs) {
+                let jk = world["frames"][k]["joys"][ji];
+                push(kxs, tb__n(jk["kx"]));
+                push(kys, tb__n(jk["ky"]));
+                if (jk["active"]) { push(kcs, tb__css(world, 3)); } else { push(kcs, tb__css(world, 14)); }
+                bi = 0;
+                while (bi < len(jk["buttons"])) {
+                    let fcol = tb__css(world, 1);
+                    if (jk["buttons"][bi]["down"]) { fcol = tb__css(world, 11); }
+                    push(bcs[bi], fcol);
+                    bi = bi + 1;
+                }
+            }
+            let ak = "<animate attributeName=\"cx\" values=\"" + join(kxs, ";") + "\" dur=\"" + dur + "\"" + rep + "/>" +
+                     "<animate attributeName=\"cy\" values=\"" + join(kys, ";") + "\" dur=\"" + dur + "\"" + rep + "/>" +
+                     "<animate attributeName=\"fill\" calcMode=\"discrete\" values=\"" + join(kcs, ";") + "\" dur=\"" + dur + "\"" + rep + "/>";
+            let ab = [];
+            bi = 0;
+            while (bi < len(bcs)) {
+                push(ab, "<animate attributeName=\"fill\" calcMode=\"discrete\" values=\"" + join(bcs[bi], ";") + "\" dur=\"" + dur + "\"" + rep + "/>");
+                bi = bi + 1;
+            }
+            out = out + tb__svgJoy(world, js0, ak, ab);
+            ji = ji + 1;
+        }
+    }
+    return out + "</svg>";
+}
+
+fun tb__repeat(s, n) {
+    let r = "";
+    let i = 0;
+    while (i < n) { r = r + s; i = i + 1; }
+    return r;
+}
+
+fun tb_svgUri(world, i, opts) {
+    return "data:image/svg+xml;base64," + sec.base64Encode(tb_svgFrame(world, i, opts));
 }
 
 fun tb_animUri(world, opts) {
-    return "data:image/svg+xml;base64," + sec.base64Encode(tb_animSvg(world, opts));
+    return "data:image/svg+xml;base64," + sec.base64Encode(tb_svg(world, opts));
 }
 
-// يحفظ SVG: متحركاً إن كان هناك أكثر من إطار مسجَّل (opts.animated=false لإطار واحد ثابت). يُرجع عدد البايتات
-fun tb_saveSvg(world, path, opts) {
-    world = tb__resolve(world);
-    let s = "";
-    if (tb__opt(opts, "animated", true) and len(world["frames"]) > 1) { s = tb_animSvg(world, opts); }
-    else { s = tb_svg(world, tb__opt(opts, "frame", -1), opts); }
+// يحفظ SVG (متحركاً إن وُجدت إطارات مسجّلة، وإلا لقطة الحالة الحالية)
+fun tb_exportSvg(world, path, opts) {
+    let s = tb_svg(world, opts);
     writeFile(path, s);
     return len(s);
 }
 
-// ============================================================================
-//  14) المعاينة الحيّة — Run Live Preview (شاشة to2b الخاصة في RinStudio، ولوحة to2b داخل indsin)
-// ============================================================================
-//  tb_live(w, opts) يعلّم العالم للمعاينة: name، title، steps (180)، dt (1/60)، fps (60).
-//  المضيف (RinStudio) يشغّل برنامجك ثم يستدعي tb_liveEmit() فيطبع سطراً لكل عالم:
-//      @@TO2B@@{"v":1,"name":…,"w":…,"h":…,"bodies":[…],"frames":[{"t":…,"b":[[x,y,vx,vy,hit]|null,…],"c":[[x,y],…]}],"events":[…]}
-//  ويرسم المضيف الإطارات أصلياً بـ 60 إطاراً/ث (تشغيل/إيقاف/تقديم/إرجاع/سرعة/فحص الأجسام).
-//  في التشغيل العادي لا يُطبع شيء — tb_live لا تطبع، فقط تسجّل.
+// ---------------------------------------------------------------------------
+// 14) المشغّل التفاعلي (HTML) + بيانات المعاينة الحية
+// ---------------------------------------------------------------------------
+//  tb_liveData(worlds, opts)  بيانات مضغوطة لكل عالم: جدول الأجسام + لكل إطار [index, x, y, vx, vy, hit]
+//  tb_html(worlds, opts)      صفحة المشغّل كاملة (worlds: عالم أو قائمة أو nil = كل العوالم)
+//  tb_exportHtml(worlds, path, opts)
+//  tb_live(opts)              يطبع بيانات المعاينة الحية لـ RinStudio (تستدعيه شاشة «to2b Live» تلقائياً)
+//  عالم بلا إطارات مسجّلة يُحاكى تلقائياً في المعاينة (opts.autoSeconds، افتراضياً 3 ث) كي يظهر متحركاً.
 
-let TB_LIVE_MARK = "@@TO2B@@";
+let TB_LIVE_BEGIN = "@@TO2B_LIVE@@";
+let TB_LIVE_END = "@@TO2B_END@@";
 
-fun tb_live(world, opts) {
-    let nm = tb__opt(opts, "name", "");
-    if (nm == "" or nm == nil) {
-        if (has(world, "name")) { nm = world["name"]; } else { nm = "world" + str(len(TB_REG["order"]) + 1); }
-    }
-    tb_name(world, nm);
-    world["live"] = { title: tb__opt(opts, "title", nm), steps: tb__opt(opts, "steps", 180),
-                      dt: tb__opt(opts, "dt", 1 / 60), fps: tb__opt(opts, "fps", 60) };
-    let seen = false;
-    for (let k in TB_REG["live"]) { if (k == nm) { seen = true; } }
-    if (!seen) { push(TB_REG["live"], nm); }
-    return world;
+fun tb__worldList(worlds) {
+    if (worlds == nil) { return TB__WORLDS; }
+    if (type(worlds) == "map") { return [worlds]; }
+    if (type(worlds) == "string") { return [tb_named(worlds)]; }
+    return worlds;
 }
 
-// بيانات المعاينة لعالم واحد (تشغّل steps خطوة أولاً إن لم تكن هناك إطارات مسجَّلة)
-fun tb_liveData(world) {
-    world = tb__resolve(world);
-    let lv = { title: "", steps: 180, dt: 1 / 60, fps: 60 };
-    if (has(world, "live") and world["live"] != nil) { lv = world["live"]; }
-    if (len(world["frames"]) == 0) { tb_run(world, lv["steps"], lv["dt"]); }
+fun tb__liveWorld(world, opts) {
+    if (len(world["frames"]) < 2 and len(world["bodies"]) > 0 and tb__opt(opts, "auto", true)) {
+        tb_simulate(world, tb__opt(opts, "autoSeconds", 3), world["fps"]);
+    }
     let ids = [];
-    let slot = {};
-    let bodies = [];
-    for (let f in world["frames"]) {
-        for (let b in f["bodies"]) {
-            let k = str(b["id"]);
-            if (!has(slot, k)) {
-                slot[k] = len(ids);
-                push(ids, k);
-                let d = { id: k, kind: b["kind"], color: tb_hexColor(world, b["color"]), fixed: b["fixed"] };
-                if (b["kind"] == "circle") { d["r"] = b["r"]; } else { d["w"] = b["w"]; d["h"] = b["h"]; }
-                push(bodies, d);
+    let info = [];
+    let at = {};
+    let frames = [];
+    let contacts = [];
+    for (let snap in world["frames"]) {
+        let row = [];
+        for (let b in snap["bodies"]) {
+            let id = str(b["id"]);
+            if (!has(at, id)) {
+                at[id] = len(ids);
+                push(ids, id);
+                let inf = { k: b["kind"], r: round(b["r"] * 100) / 100, w: round(b["w"] * 100) / 100, h: round(b["h"] * 100) / 100,
+                            c: b["color"], f: b["fixed"] };
+                if (b["kind"] == "poly") {
+                    // رؤوس المضلع نسبةً لمركزه (اللقطة تحمل إحداثيات مطلقة)
+                    let rel = [];
+                    let a0 = 0;
+                    if (has(b, "a")) { a0 = b["a"]; }
+                    let c0 = cos(a0);
+                    let s0 = sin(a0);
+                    for (let q in b["pts"]) {
+                        let ddx = q[0] - b["x"];
+                        let ddy = q[1] - b["y"];
+                        // مُدار: نُخزّن النقاط المحلية (قبل الدوران) والمشغّل يدوّرها بزاوية كل إطار
+                        push(rel, [round((ddx * c0 + ddy * s0) * 100) / 100, round((0 - ddx * s0 + ddy * c0) * 100) / 100]);
+                    }
+                    inf["p"] = rel;
+                }
+                if (has(b, "rot") and b["rot"]) { inf["rot"] = 1; }
+                push(info, inf);
+            }
+            let hit = 0;
+            if (b["hit"] > 0) { hit = 1; }
+            let ang = 0;
+            if (has(b, "a")) { ang = round(b["a"] * 1000) / 1000; }
+            push(row, [at[id], round(b["x"] * 100) / 100, round(b["y"] * 100) / 100, round(b["vx"] * 10) / 10, round(b["vy"] * 10) / 10, hit, ang]);
+        }
+        push(frames, row);
+        let cs = [];
+        for (let c in snap["contacts"]) {
+            if (c["fresh"]) { push(cs, [round(c["x"] * 100) / 100, round(c["y"] * 100) / 100]); }
+        }
+        push(contacts, cs);
+    }
+    let evs = [];
+    for (let e in world["events"]) {
+        let o = { f: e["frame"], type: e["type"] };
+        if (has(e, "a")) { o["a"] = str(e["a"]); }
+        if (has(e, "b")) { o["b"] = str(e["b"]); }
+        if (has(e, "id")) { o["a"] = str(e["id"]); }
+        if (has(e, "side")) { o["side"] = e["side"]; }
+        push(evs, o);
+    }
+    // المفاصل: بيانات ثابتة (jointInfo: [id, نوع، لون]) + لكل إطار [ax, ay, bx, by, ارتخاء] لكل مفصل
+    let jtIds = [];
+    let jtAt = {};
+    let jtInfo = [];
+    let jtFrames = [];
+    for (let snapJ in world["frames"]) {
+        if (has(snapJ, "joints")) {
+            for (let jt in snapJ["joints"]) {
+                let jid = str(jt["id"]);
+                if (!has(jtAt, jid)) {
+                    jtAt[jid] = len(jtIds);
+                    push(jtIds, jid);
+                    let jc = tb__opt(TB__JOINT_COLORS, jt["type"], 3);
+                    if (jt["color"] != nil) { jc = tb_colorIndex(jt["color"]); }
+                    push(jtInfo, { id: jid, t: jt["type"], c: jc });
+                }
             }
         }
     }
-    let frames = [];
-    for (let f in world["frames"]) {
-        let cells = [];
-        for (let k in ids) { push(cells, nil); }
-        for (let b in f["bodies"]) {
-            cells[slot[str(b["id"])]] = [round(b["x"] * 100) / 100, round(b["y"] * 100) / 100,
-                                       round(b["vx"] * 10) / 10, round(b["vy"] * 10) / 10, b["hit"]];
-        }
-        let cs = [];
-        for (let c in f["contacts"]) { if (c["fresh"]) { push(cs, [round(c["x"] * 100) / 100, round(c["y"] * 100) / 100]); } }
-        push(frames, { f: f["frame"], t: round(f["time"] * 1000) / 1000, b: cells, c: cs });
-    }
-    let events = [];
-    for (let e in world["events"]) {
-        let d = { f: e["frame"], type: e["type"] };
-        if (e["type"] == "wall") { d["a"] = str(e["id"]); d["side"] = e["side"]; }
-        else { d["a"] = str(e["a"]); d["b"] = str(e["b"]); }
-        if (has(e, "speed")) { d["speed"] = round(e["speed"] * 10) / 10; }
-        push(events, d);
-    }
-    let th = tb__theme(world, { theme: "dark" });
-    let nm = "world";
-    if (has(world, "name")) { nm = world["name"]; }
-    let title = lv["title"];
-    if (title == "" or title == nil) { title = nm; }
-    return { v: 1, lib: "to2b", version: TB_VERSION, name: nm, title: title, w: world["w"], h: world["h"],
-             dt: lv["dt"], fps: lv["fps"], gravity: [world["gravityX"], world["gravityY"]],
-             theme: { bg: th["bg"], grid: th["grid"], frame: th["frame"], outline: th["outline"], flash: th["flash"],
-                      contact: th["contact"] },
-             bodies: bodies, frames: frames, events: events };
-}
-
-fun tb_liveJson(world) {
-    return json.stringify(tb_liveData(world));
-}
-
-// يطبع سطر @@TO2B@@ لكل عالم معلَّم بـ tb_live (وإن لم يوجد: كل العوالم المسمّاة). يُرجع عدد العوالم
-fun tb_liveEmit() {
-    let names = TB_REG["live"];
-    if (len(names) == 0) { names = TB_REG["order"]; }
-    let n = 0;
-    for (let k in names) {
-        let w = tb_named(k);
-        if (w != nil) {
-            print(TB_LIVE_MARK + tb_liveJson(w));
-            n = n + 1;
+    if (len(jtIds) > 0) {
+        for (let snapJ2 in world["frames"]) {
+            let rowJ = [];
+            if (has(snapJ2, "joints")) {
+                for (let jt2 in snapJ2["joints"]) {
+                    let sl = 0;
+                    if (tb__jointSlack(jt2)) { sl = 1; }
+                    push(rowJ, [jtAt[str(jt2["id"])], round(jt2["ax"] * 100) / 100, round(jt2["ay"] * 100) / 100, round(jt2["bx"] * 100) / 100, round(jt2["by"] * 100) / 100, sl]);
+                }
+            }
+            push(jtFrames, rowJ);
         }
     }
-    return n;
+    // عصا التحكّم: بيانات ثابتة (joyInfo) + حالة كل إطار (jframes: [kx, ky, نشطة, [أزرار مضغوطة]] لكل عصا)
+    let jinfo = [];
+    let jframes = [];
+    if (len(world["frames"]) > 0) {
+        for (let js in world["frames"][0]["joys"]) {
+            let bsx = [];
+            for (let b in js["buttons"]) { push(bsx, [b["name"], round(b["x"] * 100) / 100, round(b["y"] * 100) / 100, round(b["r"] * 100) / 100]); }
+            push(jinfo, { x: js["x"], y: js["y"], r: js["r"], kr: js["knobR"], b: bsx });
+        }
+        for (let snap2 in world["frames"]) {
+            let row2 = [];
+            for (let js2 in snap2["joys"]) {
+                let dn = [];
+                for (let b2 in js2["buttons"]) { if (b2["down"]) { push(dn, 1); } else { push(dn, 0); } }
+                let act = 0;
+                if (js2["active"]) { act = 1; }
+                push(row2, [round(js2["kx"] * 100) / 100, round(js2["ky"] * 100) / 100, act, dn]);
+            }
+            push(jframes, row2);
+        }
+    }
+    return { name: world["name"], w: world["w"], h: world["h"], fps: world["fps"], palette: tb__pal(world),
+             ids: ids, info: info, frames: frames, contacts: contacts, events: evs, joyInfo: jinfo, joyFrames: jframes,
+             jointInfo: jtInfo, jointFrames: jtFrames };
 }
 
-// ============================================================================
-//  15) جسر indsin — يستعملها المكوّنان الجاهزان <To2bView> و<To2bPlayer> (ويمكن استدعاؤها مباشرة)
-// ============================================================================
-//  <Rin> @import "to2b"; let w = tb_demo("drop", 7); tb_live(w, { name: "arena" }); tb_run(w, 90, 1 / 30); </Rin>
-//  <To2bView name="arena" frame={f} width=320 />                  ← صورة الإطار + سطر إحصاءات
-//  <To2bPlayer name="arena" frame={f} width=320 step=1 />         ← نفسه مع ⏮ ◀ ▶ ⏭
-//  الوسيط tick في آخر كل دالة لإعادة الحساب فقط (نتيجة indsin.run مخزّنة بمفتاح الوسائط).
-
-fun tb__placeholder(msg, width) {
-    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 160 100\" width=\"" + tb__n(width) + "\" height=\"" +
-              tb__n(width * 100 / 160) + "\"><rect width=\"160\" height=\"100\" rx=\"6\" fill=\"#101420\"/>" +
-              "<text x=\"80\" y=\"54\" font-size=\"7\" text-anchor=\"middle\" fill=\"#94a3b8\" font-family=\"monospace\">" +
-              tb__esc(msg) + "</text></svg>";
-    return "data:image/svg+xml;base64," + sec.base64Encode(svg);
+fun tb_liveData(worlds, opts) {
+    let ws = [];
+    for (let w in tb__worldList(worlds)) {
+        if (w != nil and len(w["bodies"]) > 0) { push(ws, tb__liveWorld(w, opts)); }
+    }
+    return { to2b: TB_VERSION, title: tb__opt(opts, "title", ""), autoplay: tb__opt(opts, "autoplay", true), worlds: ws };
 }
 
-fun tb_indsinFrames(name, tick) {
-    let w = tb_named(name);
+fun tb_liveJson(worlds, opts) {
+    return replace(jsonEncode(tb_liveData(worlds, opts)), "</", "<\\/");
+}
+
+fun tb_html(worlds, opts) {
+    return TB__PLAYER_HEAD + "<script>window.TO2B_DATA=" + tb_liveJson(worlds, opts) + ";</script>" + TB__PLAYER_SCRIPT;
+}
+
+fun tb_exportHtml(worlds, path, opts) {
+    let s = tb_html(worlds, opts);
+    writeFile(path, s);
+    return len(s);
+}
+
+// يطبع بيانات كل العوالم بين علامتين تلتقطهما شاشة «to2b Live» في RinStudio
+fun tb_live(opts) {
+    print(TB_LIVE_BEGIN + tb_liveJson(nil, opts) + TB_LIVE_END);
+    return len(TB__WORLDS);
+}
+
+// ---------------------------------------------------------------------------
+// 15) indsin: <To2bView world="sim" frame={f} />  (المكوّن مدمج في indsin ويستورد to2b تلقائياً)
+// ---------------------------------------------------------------------------
+//  tb_view(world, frame, scale)   data-URI لإطار (world: عالم أو اسمه؛ frame يلتفّ) — آمنة داخل خصائص indsin
+//  tb_viewLabel(world, frame)     «إطار 3/91 · 0.07s · تصادمات 2»
+//  tb_viewCount(world)            عدد الإطارات
+//  tb_indsin(world, name, opts)   يسمّي العالم ويُرجع وسم <To2bView .../> جاهزاً لصفحة indsin
+//  ملاحظة: عند ربط to2b بـ indsin تظهر معاينة indsin نفسها (لا شاشة to2b Live).
+
+fun tb_view(wref, frame, scale) {
+    let w = tb__resolve(wref);
+    if (w == nil) { return ""; }
+    if (len(w["frames"]) == 0 and len(w["bodies"]) > 0) { tb_simulate(w, 3, w["fps"]); }
+    let s = scale;
+    if (s == nil or s <= 0) { s = 3; }
+    return tb_svgUri(w, frame, { scale: s });
+}
+
+fun tb_viewCount(wref) {
+    let w = tb__resolve(wref);
     if (w == nil) { return 0; }
     return len(w["frames"]);
 }
 
-fun tb_indsinUri(name, frame, width, theme, tick) {
-    let w = tb_named(name);
-    if (w == nil) { return tb__placeholder("to2b: no world '" + str(name) + "'", width); }
-    let i = -1;
-    if (len(w["frames"]) > 0) { i = frame - floor(frame / len(w["frames"])) * len(w["frames"]); }
-    return tb_uri(w, i, { width: width, theme: theme, hud: true });
-}
-
-fun tb_indsinAnimUri(name, width, theme, tick) {
-    let w = tb_named(name);
-    if (w == nil) { return tb__placeholder("to2b: no world '" + str(name) + "'", width); }
-    return tb_animUri(w, { width: width, theme: theme });
-}
-
-fun tb_indsinInfo(name, frame, tick) {
-    let w = tb_named(name);
-    if (w == nil) { return "no to2b world: " + str(name) + " (tb_name / tb_live)"; }
+fun tb_viewLabel(wref, frame) {
+    let w = tb__resolve(wref);
+    if (w == nil) { return "to2b: لا يوجد عالم باسم «" + str(wref) + "»"; }
     let n = len(w["frames"]);
-    let st = tb_stats(w);
-    if (n == 0) { return str(st["bodies"]) + " bodies · not recorded (tb_run)"; }
-    let k = frame - floor(frame / n) * n;
-    let snap = w["frames"][k];
+    if (n == 0) { return str(len(w["bodies"])) + " أجسام · بلا إطارات"; }
+    let i = tb__mod(floor(frame), n);
     let hits = 0;
-    for (let e in w["events"]) { if (e["type"] == "collide" and e["frame"] <= snap["frame"]) { hits = hits + 1; } }
-    return "frame " + str(k + 1) + "/" + str(n) + " · t " + tb__n(snap["time"]) + "s · " + str(st["bodies"]) +
-           " bodies · " + str(hits) + " hits";
+    for (let e in w["events"]) {
+        if (e["type"] == "collide" and e["frame"] <= w["frames"][i]["frame"]) { hits = hits + 1; }
+    }
+    return "إطار " + str(i + 1) + "/" + str(n) + " · " + tb__n(w["frames"][i]["time"]) + "s · تصادمات " + str(hits);
 }
 
-// ارتفاع الصورة بالبكسل لعرض width (نسبة العالم)
-fun tb_indsinHeight(name, width, tick) {
-    let w = tb_named(name);
-    if (w == nil) { return round(width * 100 / 160); }
-    return round(width * w["h"] / w["w"]);
+fun tb_indsin(world, name, opts) {
+    tb_name(world, name);
+    let s = tb__opt(opts, "scale", 3);
+    let wd = tb__opt(opts, "width", floor(world["w"] * 2));
+    return "<To2bView world=\"" + name + "\" frame={" + tb__opt(opts, "cell", "frame") + "} scale=" + str(s) + " width=" + str(wd) + " />";
 }
 
-// الإطار التالي/السابق مع الالتفاف (step سالب للرجوع)
-fun tb_indsinNext(name, frame, step) {
-    let n = tb_indsinFrames(name, 0);
-    if (n == 0) { return 0; }
-    let k = frame + step;
-    return k - floor(k / n) * n;
+// قالب صفحة المشغّل (HTML/CSS/JS خالص، بلا أي مكتبة خارجية؛ يُحقَن بينهما window.TO2B_DATA)
+let TB__PLAYER_HEAD =
+    "<!doctype html><html lang=\"ar\" dir=\"rtl\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\"><title>to2b live</title>\n" +
+    "<style>\n" +
+    ":root{--bg:#0f1320;--card:#171c2c;--ink:#e8ebf4;--muted:#8a93ab;--line:#2a3150;--accent:#4fc3f7;--hot:#ff7043}\n" +
+    "@media (prefers-color-scheme:light){:root{--bg:#f3f5fa;--card:#fff;--ink:#1b2033;--muted:#5d6680;--line:#d9deea;--accent:#0b7fc1;--hot:#e2562b}}\n" +
+    "*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,\"Segoe UI\",Tahoma,sans-serif}\n" +
+    "body{padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}\n" +
+    "header{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:2}\n" +
+    "header b{font-size:16px}header .sp{flex:1}.badge{font-size:11px;color:var(--accent);border:1px solid var(--accent);border-radius:9px;padding:1px 7px}\n" +
+    "button,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 10px;min-height:36px}\n" +
+    "button.on{border-color:var(--accent);color:var(--accent)}button.pri{background:var(--accent);color:#fff;border-color:var(--accent)}\n" +
+    "main{padding:10px 12px;display:flex;flex-direction:column;gap:10px;max-width:980px;margin:0 auto}\n" +
+    ".tabs{display:flex;gap:6px;overflow-x:auto}.stage{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px}\n" +
+    "canvas{display:block;width:100%;height:auto;border-radius:8px;touch-action:none}\n" +
+    ".bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.bar .lbl{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;direction:ltr}\n" +
+    "input[type=range]{flex:1;min-width:140px;accent-color:var(--accent)}\n" +
+    ".grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}\n" +
+    ".stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px}.stat i{display:block;font-style:normal;color:var(--muted);font-size:11px}.stat b{font-size:16px}\n" +
+    ".log{background:var(--card);border:1px solid var(--line);border-radius:12px;max-height:190px;overflow:auto;font-size:12px}\n" +
+    ".log div{padding:5px 10px;border-bottom:1px solid var(--line);cursor:pointer;direction:ltr;text-align:left}.log div:hover{color:var(--accent)}\n" +
+    ".empty{color:var(--muted);padding:20px;text-align:center}\n" +
+    "details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 10px}summary{cursor:pointer;color:var(--muted)}\n" +
+    "#out{white-space:pre-wrap;direction:ltr;text-align:left;font:12px ui-monospace,Menlo,monospace;margin:6px 0 0;max-height:220px;overflow:auto}\n" +
+    "</style></head><body>\n" +
+    "<header><b>to2b</b><span class=\"badge\">Live</span><span class=\"sp\"></span><span id=\"ttl\" class=\"lbl\"></span>\n" +
+    "<button id=\"rr\" hidden>⟳ إعادة التشغيل</button><button id=\"cl\" hidden>✕</button></header>\n" +
+    "<main><div class=\"tabs\" id=\"tabs\"></div>\n" +
+    "<div class=\"stage\"><canvas id=\"cv\"></canvas></div>\n" +
+    "<div class=\"bar\" dir=\"ltr\"><button id=\"b0\">⏮</button><button id=\"bp\">◀</button><button id=\"pl\" class=\"pri\">▶ تشغيل</button><button id=\"bn\">▶︎|</button>\n" +
+    "<input id=\"sc\" type=\"range\" min=\"0\" max=\"0\" value=\"0\"><span id=\"fl\" class=\"lbl\"></span></div>\n" +
+    "<div class=\"bar\"><select id=\"sp\"><option value=\"0.25\">×0.25</option><option value=\"0.5\">×0.5</option><option value=\"1\" selected>×1</option><option value=\"2\">×2</option></select>\n" +
+    "<button id=\"tg\" class=\"on\">شبكة</button><button id=\"tv\">أسهم السرعة</button><button id=\"tc\" class=\"on\">نقاط التماس</button><button id=\"tt\">أثر الحركة</button><button id=\"tj\" class=\"on\">المفاصل</button><button id=\"lp\" class=\"on\">تكرار</button></div>\n" +
+    "<div class=\"grid2\" id=\"st\"></div>\n" +
+    "<div class=\"log\" id=\"lg\"></div>\n" +
+    "<details id=\"od\" hidden><summary>المخرجات</summary><pre id=\"out\"></pre></details></main>\n";
+
+let TB__PLAYER_SCRIPT =
+    "<script>\n" +
+    "var DATA=window.TO2B_DATA||{worlds:[]};var host=window.To2bHost||null;\n" +
+    "var W=null,wi=0,fr=0,playing=false,acc=0,last=0,opt={grid:true,vec:false,con:true,trail:false,loop:true,jnt:true},speed=1;\n" +
+    "var cv=document.getElementById('cv'),cx=cv.getContext('2d');\n" +
+    "function $(i){return document.getElementById(i)}\n" +
+    "function rgb(c,a){var p=(W.palette||[])[c]||[200,200,200];return 'rgba('+p[0]+','+p[1]+','+p[2]+','+(a==null?1:a)+')'}\n" +
+    "function pick(i){wi=i;W=DATA.worlds[i];fr=0;acc=0;$('sc').max=Math.max(0,W.frames.length-1);tabs();stats();log();size();draw()}\n" +
+    "function tabs(){var t=$('tabs');t.innerHTML='';if(DATA.worlds.length<2)return;DATA.worlds.forEach(function(w,i){var b=document.createElement('button');b.textContent=w.name;if(i==wi)b.className='on';b.onclick=function(){pick(i)};t.appendChild(b)})}\n" +
+    "function stats(){var n=W.frames.length,ev=W.events||[],c=0;ev.forEach(function(e){if(e.type=='collide')c++});\n" +
+    "var it=[['الأجسام',W.ids.length],['الإطارات',n],['المدة',(n>1?((n-1)/W.fps).toFixed(2):'0')+' ث'],['FPS',W.fps],['التصادمات',c],['المفاصل',(W.jointInfo||[]).length],['الأبعاد','<span dir=\"ltr\">'+W.w+'×'+W.h+'</span>']];\n" +
+    "$('st').innerHTML=it.map(function(x){return '<div class=\"stat\"><i>'+x[0]+'</i><b>'+x[1]+'</b></div>'}).join('')}\n" +
+    "function log(){var ev=W.events||[];var g=$('lg');if(!ev.length){g.innerHTML='<div class=\"empty\">لا أحداث مسجّلة</div>';return}\n" +
+    "g.innerHTML='';ev.slice(0,300).forEach(function(e){var d=document.createElement('div');d.textContent='#'+e.f+'  '+e.type+'  '+(e.a||'')+(e.b?' × '+e.b:'')+(e.side?' ('+e.side+')':'');d.onclick=function(){go(e.f)};g.appendChild(d)})}\n" +
+    "function size(){var dpr=window.devicePixelRatio||1,cw=cv.clientWidth||cv.parentNode.clientWidth;var s=cw/W.w;cv.width=Math.round(cw*dpr);cv.height=Math.round(W.h*s*dpr);cv.style.height=(W.h*s)+'px';W._s=s*dpr}\n" +
+    "function body(b,e,alpha){var s=W._s,x=e[1]*s,y=e[2]*s,rt=b.rot?(e[6]||0):0;cx.save();if(rt){cx.translate(x,y);cx.rotate(rt);x=0;y=0}cx.beginPath();if(b.k=='circle'){cx.arc(x,y,b.r*s,0,Math.PI*2)}else if(b.k=='poly'){for(var i=0;i<b.p.length;i++){var q=b.p[i];if(i){cx.lineTo(x+q[0]*s,y+q[1]*s)}else{cx.moveTo(x+q[0]*s,y+q[1]*s)}}cx.closePath()}else{cx.rect(x-b.w*s/2,y-b.h*s/2,b.w*s,b.h*s)}\n" +
+    "cx.fillStyle=rgb(b.c,alpha);cx.fill();if(alpha<1){cx.restore();return}cx.lineWidth=Math.max(1,s*(e[5]>0?0.9:0.5));cx.strokeStyle=e[5]>0?'#fff':rgb(12);cx.stroke();if(b.rot&&b.k=='circle'){cx.beginPath();cx.moveTo(x,y);cx.lineTo(x+b.r*s,y);cx.stroke()}cx.restore()}\n" +
+    "function joint(ji,e){var s=W._s,ax=e[1]*s,ay=e[2]*s,bx=e[3]*s,by=e[4]*s,c=rgb(ji.c),t=ji.t;cx.lineWidth=Math.max(1,s*0.7);cx.strokeStyle=c;cx.fillStyle=c;\n" +
+    "if(t=='revolute'){cx.beginPath();cx.arc(ax,ay,1.6*s,0,7);cx.fill();cx.strokeStyle=rgb(12);cx.stroke();cx.beginPath();cx.arc(ax,ay,0.5*s,0,7);cx.fillStyle=rgb(12);cx.fill();return}\n" +
+    "if(t=='weld'){cx.fillRect(ax-1.4*s,ay-1.4*s,2.8*s,2.8*s);cx.strokeStyle=rgb(12);cx.strokeRect(ax-1.4*s,ay-1.4*s,2.8*s,2.8*s);return}\n" +
+    "if(t=='spring'){var dx=bx-ax,dy=by-ay,l=Math.sqrt(dx*dx+dy*dy)||1,nx=-dy/l,ny=dx/l,am=Math.min(3*s,l*0.12);cx.beginPath();cx.moveTo(ax,ay);for(var i=1;i<10;i++){var o=(i%2?am:-am);cx.lineTo(ax+dx*i/10+nx*o,ay+dy*i/10+ny*o)}cx.lineTo(bx,by);cx.stroke();return}\n" +
+    "if(t=='motor'){cx.beginPath();cx.arc(bx,by,1.6*s,0,7);cx.stroke();return}\n" +
+    "if(e[5])cx.setLineDash([1.5*s,1.5*s]);cx.beginPath();cx.moveTo(ax,ay);cx.lineTo(bx,by);cx.stroke();cx.setLineDash([])}\n" +
+    "function draw(){if(!W)return;var s=W._s,f=W.frames[fr]||[];cx.fillStyle=rgb(0);cx.fillRect(0,0,cv.width,cv.height);\n" +
+    "if(opt.grid){cx.strokeStyle=rgb(1);cx.lineWidth=1;cx.beginPath();for(var gx=20;gx<W.w;gx+=20){cx.moveTo(gx*s,0);cx.lineTo(gx*s,cv.height)}for(var gy=20;gy<W.h;gy+=20){cx.moveTo(0,gy*s);cx.lineTo(cv.width,gy*s)}cx.stroke()}\n" +
+    "cx.strokeStyle=rgb(2);cx.lineWidth=2;cx.strokeRect(1,1,cv.width-2,cv.height-2);\n" +
+    "if(opt.trail){for(var k=Math.max(0,fr-12);k<fr;k++){(W.frames[k]||[]).forEach(function(e){var b=W.info[e[0]];if(!b.f)body(b,e,0.12+0.3*(k-fr+12)/12)})}}\n" +
+    "for(var p=0;p<2;p++)f.forEach(function(e){var b=W.info[e[0]];if((p==0)==!!b.f)body(b,e,1)});\n" +
+    "if(opt.jnt&&W.jointInfo&&W.jointInfo.length){((W.jointFrames||[])[fr]||[]).forEach(function(e){joint(W.jointInfo[e[0]],e)})}\n" +
+    "if(opt.vec){cx.strokeStyle=rgb(3);cx.lineWidth=Math.max(1,s*0.4);f.forEach(function(e){var b=W.info[e[0]];if(b.f)return;cx.beginPath();cx.moveTo(e[1]*s,e[2]*s);cx.lineTo((e[1]+e[3]*0.15)*s,(e[2]+e[4]*0.15)*s);cx.stroke()})}\n" +
+    "if(opt.con){cx.strokeStyle=rgb(15);cx.lineWidth=Math.max(1,s*0.5);((W.contacts||[])[fr]||[]).forEach(function(c){var r=2.5*s;cx.beginPath();cx.moveTo(c[0]*s-r,c[1]*s-r);cx.lineTo(c[0]*s+r,c[1]*s+r);cx.moveTo(c[0]*s+r,c[1]*s-r);cx.lineTo(c[0]*s-r,c[1]*s+r);cx.stroke()})}\n" +
+    "if(opt.joy!==false&&W.joyInfo&&W.joyInfo.length){var jf=(W.joyFrames||[])[fr]||[];W.joyInfo.forEach(function(ji,n){var st=jf[n];if(!st)return;cx.beginPath();cx.arc(ji.x*s,ji.y*s,ji.r*s,0,7);cx.fillStyle='rgba(30,36,54,0.85)';cx.fill();cx.lineWidth=Math.max(1,s*0.8);cx.strokeStyle=rgb(2);cx.stroke();cx.beginPath();cx.arc(st[0]*s,st[1]*s,ji.kr*s,0,7);cx.fillStyle=st[2]?rgb(3):rgb(14);cx.fill();cx.strokeStyle=rgb(12);cx.stroke();ji.b.forEach(function(bt,k){cx.beginPath();cx.arc(bt[1]*s,bt[2]*s,bt[3]*s,0,7);cx.fillStyle=st[3][k]?rgb(11):'rgba(30,36,54,0.85)';cx.fill();cx.strokeStyle=rgb(2);cx.stroke()})})}\n" +
+    "$('sc').value=fr;$('fl').textContent=(fr+1)+' / '+W.frames.length+'   t='+(fr/W.fps).toFixed(2)+'s'}\n" +
+    "function go(i){var n=W.frames.length;if(!n)return;fr=Math.max(0,Math.min(n-1,i));draw()}\n" +
+    "function tick(ts){if(!playing)return;if(!last)last=ts;acc+=(ts-last)/1000*W.fps*speed;last=ts;var adv=Math.floor(acc);if(adv>0){acc-=adv;var n=W.frames.length;if(fr+adv>=n){if(opt.loop)fr=(fr+adv)%n;else{fr=n-1;play(false)}}else fr+=adv;draw()}requestAnimationFrame(tick)}\n" +
+    "function play(on){playing=on;last=0;acc=0;$('pl').textContent=on?'❚❚ إيقاف':'▶ تشغيل';if(on)requestAnimationFrame(tick)}\n" +
+    "function tog(id,k){$(id).onclick=function(){opt[k]=!opt[k];this.className=opt[k]?'on':'';draw()}}\n" +
+    "$('pl').onclick=function(){if(W&&W.frames.length>1)play(!playing)};$('b0').onclick=function(){play(false);go(0)};$('bp').onclick=function(){play(false);go(fr-1)};$('bn').onclick=function(){play(false);go(fr+1)};\n" +
+    "$('sc').oninput=function(){play(false);go(+this.value)};$('sp').onchange=function(){speed=+this.value};\n" +
+    "tog('tg','grid');tog('tv','vec');tog('tc','con');tog('tt','trail');tog('tj','jnt');tog('lp','loop');\n" +
+    "window.addEventListener('resize',function(){if(W){size();draw()}});\n" +
+    "document.addEventListener('keydown',function(e){if(!W)return;if(e.key==' '){e.preventDefault();$('pl').onclick()}if(e.key=='ArrowLeft')go(fr+1);if(e.key=='ArrowRight')go(fr-1)});\n" +
+    "if(host){$('rr').hidden=false;$('cl').hidden=false;$('rr').onclick=function(){host.rerun()};$('cl').onclick=function(){host.close()}}\n" +
+    "$('ttl').textContent=DATA.title||'';\n" +
+    "if(DATA.worlds.length){pick(0);if(DATA.autoplay!==false&&W.frames.length>1)play(true)}else{$('st').innerHTML='';$('lg').innerHTML='<div class=\"empty\">لا يوجد عالم to2b في هذا الملف — أنشئ واحداً بـ tb_world(...)</div>'}\n" +
+    "window.to2bOutput=function(t){t=(t||'').trim();$('od').hidden=!t;$('out').textContent=t};\n" +
+    "window.to2bLoad=function(d){play(false);DATA=d;if(DATA.worlds.length)pick(Math.min(wi,DATA.worlds.length-1));if(W&&W.frames.length>1)play(true)};\n" +
+    "</script></body></html>\n";
+
+// ---------------------------------------------------------------------------
+// 16) استخدام عام — كائنات عادية بلا عالم + أي رسم حر
+// ---------------------------------------------------------------------------
+
+// هل النقطة (x, y) داخل الكائن؟ يقبل أي شكل يقبله tb_any (دائرة/مستطيل/مضلع)
+fun tb_pointIn(o, x, y) {
+    let n = tb_any(o);
+    if (n["kind"] == "circle") {
+        let dx = x - n["x"];
+        let dy = y - n["y"];
+        return dx * dx + dy * dy <= n["r"] * n["r"];
+    }
+    if (n["kind"] == "box") {
+        return abs(x - n["x"]) <= n["w"] / 2 and abs(y - n["y"]) <= n["h"] / 2;
+    }
+    let pts = tb__worldPts(n);
+    let pos = false;
+    let neg = false;
+    let i = 0;
+    while (i < len(pts)) {
+        let j = (i + 1) % len(pts);
+        let cr = (pts[j][0] - pts[i][0]) * (y - pts[i][1]) - (pts[j][1] - pts[i][1]) * (x - pts[i][0]);
+        if (cr > 0) { pos = true; }
+        if (cr < 0) { neg = true; }
+        i = i + 1;
+    }
+    return (pos and neg) == false;
 }
 
-fun tb_indsinLast(name) {
-    let n = tb_indsinFrames(name, 0);
-    if (n == 0) { return 0; }
-    return n - 1;
+// يُخرج الكائن obj (خريطة عادية قابلة للتعديل: x,y أو left/top/right/bottom) من التداخل مع قائمة
+// others (كائنات عادية). يعدّل obj مباشرةً ويُرجع { moved: عدد التصحيحات, dx, dy }.
+// لبناء حركة "تصادم وانزلاق" في الألعاب: حرّك الكائن ثم استدعِ tb_pushOut(obj, الجدران).
+fun tb_pushOut(obj, others) {
+    let tdx = 0;
+    let tdy = 0;
+    let moved = 0;
+    let it = 0;
+    while (it < 4) {
+        let any = 0;
+        let n = tb_any(obj);
+        n = { kind: n["kind"], x: n["x"] + tdx, y: n["y"] + tdy, r: n["r"], w: n["w"], h: n["h"], pts: n["pts"] };
+        if (n["kind"] != "poly") { remove(n, "pts"); }
+        let i = 0;
+        while (i < len(others)) {
+            let m = tb_collide(n, others[i]);
+            if (m != nil) {
+                tdx = tdx - m["nx"] * m["depth"];
+                tdy = tdy - m["ny"] * m["depth"];
+                n["x"] = n["x"] - m["nx"] * m["depth"];
+                n["y"] = n["y"] - m["ny"] * m["depth"];
+                moved = moved + 1;
+                any = 1;
+            }
+            i = i + 1;
+        }
+        if (any == 0) { it = 4; } else { it = it + 1; }
+    }
+    if (has(obj, "left")) {
+        obj["left"] = obj["left"] + tdx;
+        obj["right"] = obj["right"] + tdx;
+        obj["top"] = obj["top"] + tdy;
+        obj["bottom"] = obj["bottom"] + tdy;
+    } else {
+        obj["x"] = obj["x"] + tdx;
+        obj["y"] = obj["y"] + tdy;
+    }
+    return { moved: moved, dx: tdx, dy: tdy };
+}
+
+// شعاع من (ox, oy) باتجاه (dx, dy) ضد قائمة كائنات (أي شكل). يُرجع أقرب إصابة
+// { index, t, x, y, nx, ny } (t = المسافة) أو nil. maxDist اختياري (0 = بلا حدّ).
+fun tb_raycast(objs, ox, oy, dx, dy, maxDist) {
+    let dl = sqrt(dx * dx + dy * dy);
+    if (dl < TB_EPS) { return nil; }
+    dx = dx / dl;
+    dy = dy / dl;
+    let best = nil;
+    let i = 0;
+    while (i < len(objs)) {
+        let n = tb_any(objs[i]);
+        let t = 0 - 1;
+        let nx = 0;
+        let ny = 0;
+        if (n["kind"] == "circle") {
+            let ocx = ox - n["x"];
+            let ocy = oy - n["y"];
+            let bb = ocx * dx + ocy * dy;
+            let cc = ocx * ocx + ocy * ocy - n["r"] * n["r"];
+            let disc = bb * bb - cc;
+            if (disc >= 0) {
+                if (cc < 0) {
+                    t = 0;
+                } else {
+                    let t1 = 0 - bb - sqrt(disc);
+                    if (t1 >= 0) { t = t1; }
+                }
+                if (t >= 0) {
+                    nx = (ox + dx * t - n["x"]) / n["r"];
+                    ny = (oy + dy * t - n["y"]) / n["r"];
+                }
+            }
+        } else {
+            let pts = tb__worldPts(n);
+            let e = 0;
+            while (e < len(pts)) {
+                let f = (e + 1) % len(pts);
+                let ex = pts[f][0] - pts[e][0];
+                let ey = pts[f][1] - pts[e][1];
+                let den = dx * ey - dy * ex;
+                if (abs(den) > TB_EPS) {
+                    let qx = pts[e][0] - ox;
+                    let qy = pts[e][1] - oy;
+                    let tt = (qx * ey - qy * ex) / den;
+                    let uu = (qx * dy - qy * dx) / den;
+                    if (tt >= 0 and uu >= 0 and uu <= 1) {
+                        if (t < 0 or tt < t) {
+                            t = tt;
+                            let el = sqrt(ex * ex + ey * ey);
+                            nx = ey / el;
+                            ny = 0 - ex / el;
+                            if (nx * dx + ny * dy > 0) { nx = 0 - nx; ny = 0 - ny; }
+                        }
+                    }
+                }
+                e = e + 1;
+            }
+        }
+        if (t >= 0 and (maxDist <= 0 or t <= maxDist)) {
+            if (best == nil or t < best["t"]) {
+                best = { index: i, t: t, x: ox + dx * t, y: oy + dy * t, nx: nx, ny: ny };
+            }
+        }
+        i = i + 1;
+    }
+    return best;
+}
+
+// يحرّك أي رسم تصنعه بنفسك لقطة لقطة / GIF — بلا عالم فيزياء.
+// drawFn(cv, i, count) يرسم الإطار i على لوحة جديدة cv (مقاس w×h، خلفية opts.bg) باستعمال
+// tb_fillRect / tb_fillCircle / tb_fillPoly / tb_drawLine ...
+// opts: gif (مسار GIF)، delay (4)، loop (0)، dir (مجلد لقطات PNG)، sheet (مسار شريط لقطات)،
+// sheetCount (8)، sheetCols (4)، bg (0)، palette. يُرجع { frames, gifBytes }
+fun tb_animate(w, h, count, drawFn, opts) {
+    let pal = tb__opt(opts, "palette", nil);
+    if (pal == nil) { pal = TB_PALETTE; }
+    let bg = tb__opt(opts, "bg", 0);
+    let gifPath = tb__opt(opts, "gif", "");
+    let dir = tb__opt(opts, "dir", "");
+    let sheetPath = tb__opt(opts, "sheet", "");
+    let enc = nil;
+    if (gifPath != "") { enc = tb_gifBegin(w, h, pal, tb__opt(opts, "loop", 0)); }
+    let sc = min(count, tb__opt(opts, "sheetCount", 8));
+    let cols = min(sc, tb__opt(opts, "sheetCols", 4));
+    let rows = ceil(sc / max(cols, 1));
+    let gap = 2;
+    let sheet = nil;
+    let slots = {};
+    if (sheetPath != "") {
+        sheet = tb_canvas(cols * (w + gap) + gap, rows * (h + gap) + gap, 2);
+        let k = 0;
+        while (k < sc) {
+            let fi = 0;
+            if (sc > 1) { fi = round(k * (count - 1) / (sc - 1)); }
+            slots[str(fi)] = k;
+            k = k + 1;
+        }
+    }
+    let i = 0;
+    while (i < count) {
+        let cv = tb_canvas(w, h, bg);
+        drawFn(cv, i, count);
+        if (enc != nil) { tb_gifAdd(enc, cv, tb__opt(opts, "delay", 4)); }
+        if (dir != "") { tb_savePng(cv, dir + "/frame_" + tb__pad(i + 1, 4) + ".png", pal); }
+        if (sheet != nil and has(slots, str(i))) {
+            let k2 = slots[str(i)];
+            tb_blit(sheet, cv, gap + (k2 % cols) * (w + gap), gap + floor(k2 / cols) * (h + gap));
+        }
+        i = i + 1;
+    }
+    let bytes = 0;
+    if (enc != nil) {
+        let data = tb_gifEnd(enc);
+        writeFile(gifPath, data);
+        bytes = len(data);
+    }
+    if (sheet != nil) { tb_savePng(sheet, sheetPath, pal); }
+    return { frames: count, gifBytes: bytes };
+}
+
+// ---------------------------------------------------------------------------
+// 17) جويستيك (Joystick) — عصا تحكّم افتراضية: لمس / كيبورد / سيناريو مبرمج
+// ---------------------------------------------------------------------------
+//  let j = tb_joystick(w, { buttons: ["A", "B"] });      // عصا + زرّان على الشاشة (بوحدات العالم)
+//  tb_bindJoy(w, "hero", j, { mode: "platformer", speed: 70, jump: 210 });
+//  tb_joyPlay(w, j, [[0, 40, 1, 0, ""], [40, 50, 0, 0, "A"]]);   // سيناريو: [من, إلى, nx, ny, زر]
+//  tb_run(w, 120, 1 / 30);  tb_exportGif(w, "out/joy.gif", {}); // العصا تظهر مرسومة في كل إطار
+//  tb_exportPlay(w, "out/play.html", {});                        // صفحة تُلعب باللمس والكيبورد
+//
+//  المحاور: nx يمين+ / ny أسفل+ (مثل إحداثيات الشاشة)، القيم في [-1, 1].
+//  الأوضاع: "analog" (قيم متصلة) • "dpad4" (4 اتجاهات) • "dpad8" (8 اتجاهات).
+//  أوضاع الربط بجسم: "topdown" (سرعة مباشرة بسلاسة accel) • "platformer" (يمين/يسار + قفز عند
+//  الوقوف على أرض) • "force" (دفع/تسارع، مثل مركبة فضاء).
+
+let TB__JOY_DIRS = ["right", "downright", "down", "downleft", "left", "upleft", "up", "upright"];
+
+fun tb__r4(v) {
+    return round(v * 10000) / 10000;
+}
+
+// يسجّل عصا تحكّم: opts { name, x, y, r, knobR, dead, mode, spring, buttons: ["A","B"] }.
+// إن مُرِّر عالم (غير nil) تُوضَع افتراضياً أسفل يسار الشاشة وتُسجَّل فيه لتظهر في الإطارات.
+fun tb_joystick(world, opts) {
+    let r = tb__opt(opts, "r", 20);
+    let wx = 160;
+    let wy = 100;
+    if (world != nil) { wx = world["w"]; wy = world["h"]; }
+    let j = {
+        name: tb__opt(opts, "name", "joy"), x: tb__opt(opts, "x", r * 1.5), y: tb__opt(opts, "y", wy - r * 1.5), r: r,
+        knobR: tb__opt(opts, "knobR", r * 0.45), dead: tb__opt(opts, "dead", 0.12), mode: tb__opt(opts, "mode", "analog"),
+        spring: tb__opt(opts, "spring", true),
+        nx: 0, ny: 0, mag: 0, angle: 0, dir: "none", active: false, kx: 0, ky: 0, buttons: []
+    };
+    j["kx"] = j["x"];
+    j["ky"] = j["y"];
+    let names = tb__opt(opts, "buttons", []);
+    let br = r * 0.42;
+    let i = 0;
+    while (i < len(names)) {
+        // الأزرار على يمين الشاشة (أقرب زر للحافّة هو الأول)، الثاني فوقه قليلاً
+        push(j["buttons"], {
+            name: names[i], r: br, down: false, pressed: false, released: false,
+            x: tb__opt(opts, "buttonX", wx - br * 2.2 - i * br * 2.6), y: tb__opt(opts, "buttonY", wy - br * 2.2 - i * br * 0.9)
+        });
+        i = i + 1;
+    }
+    if (world != nil) { push(world["joys"], j); }
+    return j;
+}
+
+// يُرجع اسم الاتجاه (8 جهات أو "none") من متجه (nx, ny)
+fun tb_joyDirName(nx, ny) {
+    if (abs(nx) < 0.0001 and abs(ny) < 0.0001) { return "none"; }
+    let idx = round(atan2(ny, nx) / 0.78539816339);
+    if (idx < 0) { idx = idx + 8; }
+    return TB__JOY_DIRS[idx % 8];
+}
+
+// يثبّت المخرجات (nx, ny, mag) بعد تطبيق نمط الاتجاهات
+fun tb__joyOut(j, nx, ny, mag) {
+    if (mag <= 0) {
+        nx = 0; ny = 0; mag = 0;
+    } else {
+        if (j["mode"] == "dpad4") {
+            if (abs(nx) >= abs(ny)) { nx = tb__sgn(nx); ny = 0; } else { nx = 0; ny = tb__sgn(ny); }
+            mag = 1;
+        }
+        if (j["mode"] == "dpad8") {
+            let idx = round(atan2(ny, nx) / 0.78539816339);
+            nx = tb__r4(cos(idx * 0.78539816339));
+            ny = tb__r4(sin(idx * 0.78539816339));
+            mag = 1;
+        }
+    }
+    j["nx"] = nx;
+    j["ny"] = ny;
+    j["mag"] = mag;
+    j["angle"] = 0;
+    if (mag > 0) { j["angle"] = atan2(ny, nx); }
+    j["dir"] = tb_joyDirName(nx, ny);
+}
+
+// يحرّك مقبض العصا إلى النقطة (px, py) (إحداثيات العالم) إن كانت العصا مضغوطة
+fun tb_joyMove(j, px, py) {
+    if (j["active"] == false) { return false; }
+    let dx = px - j["x"];
+    let dy = py - j["y"];
+    let d = sqrt(dx * dx + dy * dy);
+    let ux = 0;
+    let uy = 0;
+    if (d > TB_EPS) { ux = dx / d; uy = dy / d; }
+    let raw = min(1, d / j["r"]);
+    j["kx"] = j["x"] + ux * raw * j["r"];
+    j["ky"] = j["y"] + uy * raw * j["r"];
+    let mag = 0;
+    if (raw > j["dead"]) { mag = (raw - j["dead"]) / (1 - j["dead"]); }
+    tb__joyOut(j, ux * mag, uy * mag, mag);
+    return true;
+}
+
+// لمس عند (px, py): يضغط العصا إن كانت النقطة قرب قاعدتها (حتى 1.6×r)، أو زراً. يُرجع "stick" أو اسم الزر أو false
+fun tb_joyPress(j, px, py) {
+    let dx = px - j["x"];
+    let dy = py - j["y"];
+    if (sqrt(dx * dx + dy * dy) <= j["r"] * 1.6) {
+        j["active"] = true;
+        tb_joyMove(j, px, py);
+        return "stick";
+    }
+    let i = 0;
+    while (i < len(j["buttons"])) {
+        let b = j["buttons"][i];
+        let bx = px - b["x"];
+        let by = py - b["y"];
+        if (sqrt(bx * bx + by * by) <= b["r"] * 1.3) {
+            tb_joyButton(j, b["name"], true);
+            return b["name"];
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+// يرفع الإصبع عن العصا (ترجع للمركز) — ويرفع كل الأزرار
+fun tb_joyRelease(j) {
+    j["active"] = false;
+    j["kx"] = j["x"];
+    j["ky"] = j["y"];
+    tb__joyOut(j, 0, 0, 0);
+    let i = 0;
+    while (i < len(j["buttons"])) {
+        tb_joyButton(j, j["buttons"][i]["name"], false);
+        i = i + 1;
+    }
+}
+
+// يضبط الاتجاه برمجياً (كيبورد/يد تحكّم/سيناريو): (nx, ny) يُقصّ طوله إلى 1
+fun tb_joySet(j, nx, ny) {
+    let l = sqrt(nx * nx + ny * ny);
+    if (l > 1) { nx = nx / l; ny = ny / l; l = 1; }
+    if (l < j["dead"]) { l = 0; }
+    tb__joyOut(j, nx, ny, l);
+    j["active"] = l > 0;
+    j["kx"] = j["x"] + j["nx"] * j["r"];
+    j["ky"] = j["y"] + j["ny"] * j["r"];
+    return j;
+}
+
+// من حالة مفاتيح الأسهم (true/false)
+fun tb_joyKeys(j, left, right, up, down) {
+    let nx = 0;
+    let ny = 0;
+    if (left) { nx = nx - 1; }
+    if (right) { nx = nx + 1; }
+    if (up) { ny = ny - 1; }
+    if (down) { ny = ny + 1; }
+    return tb_joySet(j, nx, ny);
+}
+
+// يضغط/يرفع زراً بالاسم؛ يسجّل حافّتي الضغط (pressed) والرفع (released) لتُقرأ مرة واحدة
+fun tb_joyButton(j, name, down) {
+    let i = 0;
+    while (i < len(j["buttons"])) {
+        let b = j["buttons"][i];
+        if (b["name"] == name) {
+            if (down and b["down"] == false) { b["pressed"] = true; }
+            if (down == false and b["down"]) { b["released"] = true; }
+            b["down"] = down;
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+// هل الزر مضغوط الآن؟ / هل ضُغط للتو (حافّة)؟
+fun tb_joyDown(j, name) {
+    let i = 0;
+    while (i < len(j["buttons"])) {
+        if (j["buttons"][i]["name"] == name) { return j["buttons"][i]["down"]; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fun tb_joyPressed(j, name) {
+    let i = 0;
+    while (i < len(j["buttons"])) {
+        if (j["buttons"][i]["name"] == name) { return j["buttons"][i]["pressed"]; }
+        i = i + 1;
+    }
+    return false;
+}
+
+// يمسح حافّات الضغط/الرفع (تُستدعى تلقائياً بعد كل tb_step)
+fun tb_joyTick(j) {
+    let i = 0;
+    while (i < len(j["buttons"])) {
+        j["buttons"][i]["pressed"] = false;
+        j["buttons"][i]["released"] = false;
+        i = i + 1;
+    }
+}
+
+// لقطة نسخية لحالة العصا (تُخزَّن في كل إطار مسجَّل)
+fun tb__joySnap(j) {
+    let bs = [];
+    let i = 0;
+    while (i < len(j["buttons"])) {
+        let b = j["buttons"][i];
+        push(bs, { name: b["name"], x: b["x"], y: b["y"], r: b["r"], down: b["down"] });
+        i = i + 1;
+    }
+    return { name: j["name"], x: j["x"], y: j["y"], r: j["r"], knobR: j["knobR"], kx: j["kx"], ky: j["ky"],
+             active: j["active"], nx: j["nx"], ny: j["ny"], mag: j["mag"], dir: j["dir"], buttons: bs };
+}
+
+// يربط العصا بجسم: opts { mode: "topdown"|"platformer"|"force", speed (60)، accel (12: سلاسة، 0 = فوري)،
+// jump (200: سرعة القفز)، jumpButton ("A")، thrust (300: تسارع وضع force) }
+fun tb_bindJoy(world, bodyId, j, opts) {
+    let b = {
+        id: bodyId, joy: j, mode: tb__opt(opts, "mode", "topdown"), speed: tb__opt(opts, "speed", 60),
+        accel: tb__opt(opts, "accel", 12), jump: tb__opt(opts, "jump", 200), jumpButton: tb__opt(opts, "jumpButton", "A"),
+        thrust: tb__opt(opts, "thrust", 300)
+    };
+    push(world["binds"], b);
+    return b;
+}
+
+// سيناريو إدخال مبرمج للعصا: كل عنصر [من, إلى, nx, ny, زر] — خلال الإطارات [من، إلى) تُضبط العصا على (nx, ny)
+// ويُضغط الزر المذكور ("" = لا زر)؛ خارج كل المقاطع تعود العصا للمركز.
+fun tb_joyPlay(world, j, script) {
+    push(world["scripts"], { joy: j, script: script });
+    return world;
+}
+
+// يطبّق السيناريوهات ثم الربط على الأجسام (قبل كل خطوة) ثم يمسح حافّات الأزرار
+fun tb__applyBinds(world, dt) {
+    let k = 0;
+    while (k < len(world["scripts"])) {
+        let sc = world["scripts"][k];
+        let j = sc["joy"];
+        let f = world["frame"];
+        let nx = 0;
+        let ny = 0;
+        let btn = "";
+        let i = 0;
+        while (i < len(sc["script"])) {
+            let e = sc["script"][i];
+            if (f >= e[0] and f < e[1]) {
+                nx = e[2];
+                ny = e[3];
+                if (len(e) > 4) { btn = e[4]; }
+            }
+            i = i + 1;
+        }
+        tb_joySet(j, nx, ny);
+        let bi = 0;
+        while (bi < len(j["buttons"])) {
+            tb_joyButton(j, j["buttons"][bi]["name"], j["buttons"][bi]["name"] == btn);
+            bi = bi + 1;
+        }
+        k = k + 1;
+    }
+    let n = 0;
+    while (n < len(world["binds"])) {
+        let bd = world["binds"][n];
+        let body = tb_get(world, bd["id"]);
+        if (body != nil) {
+            let j2 = bd["joy"];
+            let kk = 1;
+            if (bd["accel"] > 0) { kk = min(1, bd["accel"] * dt); }
+            if (bd["mode"] == "topdown") {
+                body["vx"] = body["vx"] + (j2["nx"] * bd["speed"] - body["vx"]) * kk;
+                body["vy"] = body["vy"] + (j2["ny"] * bd["speed"] - body["vy"]) * kk;
+            }
+            if (bd["mode"] == "platformer") {
+                body["vx"] = body["vx"] + (j2["nx"] * bd["speed"] - body["vx"]) * kk;
+                if (tb_joyPressed(j2, bd["jumpButton"]) and body["grounded"]) { body["vy"] = 0 - bd["jump"]; }
+            }
+            if (bd["mode"] == "force") {
+                body["vx"] = body["vx"] + j2["nx"] * bd["thrust"] * dt;
+                body["vy"] = body["vy"] + j2["ny"] * bd["thrust"] * dt;
+            }
+        }
+        n = n + 1;
+    }
+    let ji = 0;
+    while (ji < len(world["joys"])) {
+        tb_joyTick(world["joys"][ji]);
+        ji = ji + 1;
+    }
+    let si = 0;
+    while (si < len(world["scripts"])) {
+        tb_joyTick(world["scripts"][si]["joy"]);
+        si = si + 1;
+    }
+}
+
+// يضيف خطّاً/خطاً يُنفَّذ قبل كل خطوة في tb_run: fn(world, frameIndex) — مثلاً لقراءة يد تحكّم
+fun tb_onTick(world, fn) {
+    world["onTick"] = fn;
+    return world;
+}
+
+// يرسم عصا (لقطة tb__joySnap) على لوحة بمقياس s: قاعدة حلقية + مقبض (أبيض إن كانت مضغوطة) + الأزرار
+fun tb_drawJoystick(cv, js, s) {
+    tb_fillCircle(cv, js["x"] * s, js["y"] * s, js["r"] * s, 2);
+    tb_fillCircle(cv, js["x"] * s, js["y"] * s, js["r"] * s - max(1, round(s * 0.75)), 1);
+    let kc = 14;
+    if (js["active"]) { kc = 3; }
+    tb_fillCircle(cv, js["kx"] * s, js["ky"] * s, js["knobR"] * s, 12);
+    tb_fillCircle(cv, js["kx"] * s, js["ky"] * s, js["knobR"] * s - max(1, round(s * 0.6)), kc);
+    let i = 0;
+    while (i < len(js["buttons"])) {
+        let b = js["buttons"][i];
+        tb_fillCircle(cv, b["x"] * s, b["y"] * s, b["r"] * s, 2);
+        let fc = 1;
+        if (b["down"]) { fc = 11; }
+        tb_fillCircle(cv, b["x"] * s, b["y"] * s, b["r"] * s - max(1, round(s * 0.75)), fc);
+        i = i + 1;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// صفحة اللعب التفاعلية: tb_playHtml / tb_exportPlay
+// ---------------------------------------------------------------------------
+//  صفحة HTML واحدة بلا أي تبعيات: نسخة JavaScript من محرّك to2b (دوائر/مستطيلات/مضلعات، ارتداد،
+//  احتكاك، جدران) + عصا تحكّم باللمس (متعدّدة اللمس) + أزرار A/B + كيبورد (أسهم/WASD، مسافة = A، X = B).
+//  تبدأ من الحالة الحالية للعالم؛ ومن ثمّ استدعِها قبل tb_run أو على عالم جديد.
+//  opts: player (معرّف الجسم المتحكَّم به؛ الافتراضي أول جسم متحرك)، mode ("topdown" | "platformer" | "force"؛
+//  الافتراضي platformer إن وُجدت جاذبية وإلا topdown)، speed (70)، jump (210)، title.
+//  إن لم يكن في العالم عصا/ربط يُنشآن تلقائياً.
+
+fun tb__joyIndex(world, j) {
+    let i = 0;
+    while (i < len(world["joys"])) {
+        if (world["joys"][i]["name"] == j["name"]) { return i; }
+        i = i + 1;
+    }
+    return 0;
+}
+
+fun tb_playData(world, opts) {
+    if (len(world["joys"]) == 0) { tb_joystick(world, { buttons: ["A", "B"] }); }
+    if (len(world["binds"]) == 0) {
+        let pid = tb__opt(opts, "player", nil);
+        if (pid == nil) {
+            let i = 0;
+            while (i < len(world["bodies"]) and pid == nil) {
+                if (world["bodies"][i]["fixed"] == false) { pid = world["bodies"][i]["id"]; }
+                i = i + 1;
+            }
+        }
+        let mode = "topdown";
+        if (abs(world["gravityY"]) + abs(world["gravityX"]) > 0) { mode = "platformer"; }
+        if (pid != nil) {
+            tb_bindJoy(world, pid, world["joys"][0], { mode: tb__opt(opts, "mode", mode), speed: tb__opt(opts, "speed", 70), jump: tb__opt(opts, "jump", 210) });
+        }
+    }
+    let bs = [];
+    let i2 = 0;
+    while (i2 < len(world["bodies"])) {
+        let b = world["bodies"][i2];
+        let o = { id: str(b["id"]), k: b["kind"], x: b["x"], y: b["y"], r: b["r"], w: b["w"], h: b["h"], vx: b["vx"], vy: b["vy"],
+                  fixed: b["fixed"], mass: b["mass"], restitution: b["restitution"], friction: b["friction"], c: b["color"] };
+        if (b["kind"] == "poly") { o["p"] = b["pts"]; }
+        o["a"] = b["angle"]; o["av"] = b["angVel"]; o["ii"] = b["invI"]; o["rot"] = b["rot"];
+        push(bs, o);
+        i2 = i2 + 1;
+    }
+    let jts = [];
+    for (let jt in world["joints"]) {
+        let jc = {};
+        for (let k in keys(jt)) { if (k != "A" and k != "B") { jc[k] = jt[k]; } }
+        push(jts, jc);
+    }
+    let js = [];
+    i2 = 0;
+    while (i2 < len(world["joys"])) {
+        let j = world["joys"][i2];
+        let sn = tb__joySnap(j);
+        sn["dead"] = j["dead"];
+        sn["mode"] = j["mode"];
+        push(js, sn);
+        i2 = i2 + 1;
+    }
+    let bd = [];
+    i2 = 0;
+    while (i2 < len(world["binds"])) {
+        let b2 = world["binds"][i2];
+        push(bd, { id: str(b2["id"]), joy: tb__joyIndex(world, b2["joy"]), mode: b2["mode"], speed: b2["speed"], accel: b2["accel"],
+                   jump: b2["jump"], jumpButton: b2["jumpButton"], thrust: b2["thrust"] });
+        i2 = i2 + 1;
+    }
+    return {
+        w: world["w"], h: world["h"], gx: world["gravityX"], gy: world["gravityY"], damping: world["damping"], walls: world["walls"],
+        iterations: world["iterations"], substeps: world["substeps"], slop: world["slop"], percent: world["percent"],
+        restThreshold: world["restThreshold"], hitFrames: world["hitFrames"], palette: tb__pal(world),
+        title: tb__opt(opts, "title", "to2b • " + str(world["name"])), bodies: bs, joys: js, binds: bd,
+        joints: jts, jcolors: TB__JOINT_COLORS, angDamping: world["angDamping"], jointIterations: world["jointIterations"],
+        jointPosIterations: world["jointPosIterations"], jointMaxCorrection: world["jointMaxCorrection"]
+    };
+}
+
+fun tb_playHtml(world, opts) {
+    return TB__PLAY_HEAD + replace(jsonEncode(tb_playData(world, opts)), "</", "<\\/") + ";" + TB__PLAY_SCRIPT;
+}
+
+fun tb_exportPlay(world, path, opts) {
+    let s = tb_playHtml(world, opts);
+    writeFile(path, s);
+    return len(s);
+}
+
+let TB__PLAY_HEAD =
+    "<!DOCTYPE html>\n" +
+    "<html lang='ar' dir='rtl'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no'>\n" +
+    "<title>to2b — جويستيك</title>\n" +
+    "<style>\n" +
+    "*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}\n" +
+    "html,body{margin:0;height:100%;background:#0b0f19;color:#dfe6f3;font:14px system-ui,'Segoe UI',Tahoma,sans-serif;overflow:hidden;touch-action:none}\n" +
+    "#bar{display:flex;gap:8px;align-items:center;padding:8px 10px;background:#121829;border-bottom:1px solid #222c45}\n" +
+    "#bar b{flex:1;font-size:15px}\n" +
+    "button{background:#1c2540;color:#dfe6f3;border:1px solid #2c3858;border-radius:8px;padding:6px 12px;font:inherit}\n" +
+    "button:active{background:#2a3763}\n" +
+    "#st{font:12px ui-monospace,Consolas,monospace;color:#8fa0c4;direction:ltr}\n" +
+    "#wrap{position:absolute;top:44px;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center}\n" +
+    "canvas{background:#10141f;border:1px solid #2a3452;border-radius:6px;touch-action:none;max-width:100%;max-height:100%}\n" +
+    "#hint{position:absolute;bottom:6px;left:0;right:0;text-align:center;font-size:11px;color:#5d6d92;pointer-events:none}\n" +
+    "</style></head><body>\n" +
+    "<div id='bar'><b id='ttl'>to2b • جويستيك</b><span id='st'></span><button id='rs'>↺ إعادة</button><button id='ps'>❚❚</button></div>\n" +
+    "<div id='wrap'><canvas id='cv'></canvas></div>\n" +
+    "<div id='hint'>اسحب العصا للتحرك • الأزرار على اليمين • كيبورد: الأسهم/WASD والمسافة (A) وX (B)</div>\n" +
+    "<script>window.TO2B_PLAY=";
+
+let TB__PLAY_SCRIPT =
+    ";(function(){\n" +
+    "var D=window.TO2B_PLAY,cv=document.getElementById('cv'),cx=cv.getContext('2d'),PAL=D.palette;\n" +
+    "function rgb(i,a){var c=PAL[i]||[255,255,255];return 'rgba('+c[0]+','+c[1]+','+c[2]+','+(a==null?1:a)+')'}\n" +
+    "var B,J,BD,paused=false,S;\n" +
+    "function clone(o){return JSON.parse(JSON.stringify(o))}\n" +
+    "function reset(){\n" +
+    "  B=clone(D.bodies);B.forEach(function(b){b.grounded=false;b.hit=0;b.im=b.fixed?0:1/Math.max(b.mass,1e-6);b.a=b.a||0;b.av=b.av||0;b.ii=b.ii||0});\n" +
+    "  JT=clone(D.joints||[]);skipRebuild();\n" +
+    "  J=clone(D.joys);J.forEach(function(j){j.nx=j.ny=j.mag=0;j.active=false;j.kx=j.x;j.ky=j.y;j.dir='none';j.pid=null;j.keys={};j.buttons.forEach(function(b){b.down=false;b.pressed=false;b.pid=null})});\n" +
+    "  BD=D.binds\n" +
+    "}\n" +
+    "function byId(id){for(var i=0;i<B.length;i++)if(B[i].id==id)return B[i]}\n" +
+    "function rh(b,ax){var m=0;wp(b).forEach(function(q){var v=Math.abs(ax?q[1]-b.y:q[0]-b.x);if(v>m)m=v});return m}\n" +
+    "function hx(b){return b.k=='circle'?b.r:b.a?rh(b,0):b.w/2}function hy(b){return b.k=='circle'?b.r:b.a?rh(b,1):b.h/2}\n" +
+    "function wp(b){var c=Math.cos(b.a||0),s=Math.sin(b.a||0),w2=b.w/2,h2=b.h/2,L=b.k=='poly'?b.p:[[-w2,-h2],[w2,-h2],[w2,h2],[-w2,h2]];return L.map(function(q){return[b.x+q[0]*c-q[1]*s,b.y+q[0]*s+q[1]*c]})}\n" +
+    "function proj(p,nx,ny){var lo=1e18,hi=-1e18;p.forEach(function(q){var d=q[0]*nx+q[1]*ny;if(d<lo)lo=d;if(d>hi)hi=d});return[lo,hi]}\n" +
+    "function axes(p,o){for(var i=0;i<p.length;i++){var j=(i+1)%p.length,ex=p[j][0]-p[i][0],ey=p[j][1]-p[i][1],l=Math.sqrt(ex*ex+ey*ey);if(l>1e-6)o.push([-ey/l,ex/l])}}\n" +
+    "function core(a,b){\n" +
+    "  var ca=a.k=='circle',cb=b.k=='circle';\n" +
+    "  if(ca&&cb){var dx=b.x-a.x,dy=b.y-a.y,d=Math.sqrt(dx*dx+dy*dy),nx=1,ny=0;if(d>1e-6){nx=dx/d;ny=dy/d}return{gap:d-a.r-b.r,nx:nx,ny:ny,px:a.x+nx*a.r,py:a.y+ny*a.r}}\n" +
+    "  var pa=ca?null:wp(a),pb=cb?null:wp(b),ax=[];\n" +
+    "  if(!ca)axes(pa,ax);if(!cb)axes(pb,ax);\n" +
+    "  if(ca!=cb){var c=ca?a:b,pp=ca?pb:pa,bi=0,bd=1e18;pp.forEach(function(q,i){var dx=q[0]-c.x,dy=q[1]-c.y,d=dx*dx+dy*dy;if(d<bd){bd=d;bi=i}});var l=Math.sqrt(bd);if(l>1e-6)ax.push([(pp[bi][0]-c.x)/l,(pp[bi][1]-c.y)/l])}\n" +
+    "  var best=1e18,bn=[1,0];\n" +
+    "  ax.forEach(function(n){var A=ca?[a.x*n[0]+a.y*n[1]-a.r,a.x*n[0]+a.y*n[1]+a.r]:proj(pa,n[0],n[1]),Bp=cb?[b.x*n[0]+b.y*n[1]-b.r,b.x*n[0]+b.y*n[1]+b.r]:proj(pb,n[0],n[1]);var ov=Math.min(A[1],Bp[1])-Math.max(A[0],Bp[0]);if(ov<best){best=ov;bn=n}});\n" +
+    "  var nx=bn[0],ny=bn[1];if((b.x-a.x)*nx+(b.y-a.y)*ny<0){nx=-nx;ny=-ny}\n" +
+    "  var cpx=b.x,cpy=b.y;if(cb){cpx=b.x-nx*b.r;cpy=b.y-ny*b.r}else{var lo=1e18;pb.forEach(function(q){var d=q[0]*nx+q[1]*ny;if(d<lo){lo=d;cpx=q[0];cpy=q[1]}})}\n" +
+    "  return{gap:-best,nx:nx,ny:ny,px:cpx,py:cpy}\n" +
+    "}\n" +
+    "function resolve(a,b,m){\n" +
+    "  var inv=a.im+b.im,nx=m.nx,ny=m.ny,corr=Math.max(m.depth-D.slop,0)/inv*D.percent;\n" +
+    "  a.x-=nx*corr*a.im;a.y-=ny*corr*a.im;b.x+=nx*corr*b.im;b.y+=ny*corr*b.im;\n" +
+    "  var rx=b.vx-a.vx,ry=b.vy-a.vy;if(a.av||b.av){rx+=-b.av*(m.py-b.y)+a.av*(m.py-a.y);ry+=b.av*(m.px-b.x)-a.av*(m.px-a.x)}var vn=rx*nx+ry*ny;if(vn>=0)return;if(-vn>D.restThreshold){a.hit=b.hit=D.hitFrames}\n" +
+    "  var e=Math.min(a.restitution,b.restitution);if(-vn<D.restThreshold)e=0;\n" +
+    "  var j=-(1+e)*vn/inv;a.vx-=j*a.im*nx;a.vy-=j*a.im*ny;b.vx+=j*b.im*nx;b.vy+=j*b.im*ny;\n" +
+    "  rx=b.vx-a.vx;ry=b.vy-a.vy;if(a.av||b.av){rx+=-b.av*(m.py-b.y)+a.av*(m.py-a.y);ry+=b.av*(m.px-b.x)-a.av*(m.px-a.x)}var vn2=rx*nx+ry*ny,tx=rx-vn2*nx,ty=ry-vn2*ny,tl=Math.sqrt(tx*tx+ty*ty);\n" +
+    "  if(tl>1e-6){tx/=tl;ty/=tl;var jt=-(rx*tx+ry*ty)/inv,mu=Math.sqrt(a.friction*b.friction),lim=j*mu;jt=Math.max(-lim,Math.min(lim,jt));a.vx-=jt*a.im*tx;a.vy-=jt*a.im*ty;b.vx+=jt*b.im*tx;b.vy+=jt*b.im*ty}\n" +
+    "}\n" +
+    "function sub(dt){\n" +
+    "  var gx=D.gx,gy=D.gy,gl=Math.sqrt(gx*gx+gy*gy),ux=gl>1e-6?gx/gl:0,uy=gl>1e-6?gy/gl:0;\n" +
+    "  B.forEach(function(b){if(!b.fixed){b.vx+=gx*dt;b.vy+=gy*dt;if(D.damping>0){var f=1/(1+D.damping*dt);b.vx*=f;b.vy*=f}if(D.angDamping>0&&b.av)b.av/=1+D.angDamping*dt}});\n" +
+    "  if(JT.length)jointsVel(dt);\n" +
+    "  B.forEach(function(b){b.x+=b.vx*dt;b.y+=b.vy*dt;if(b.av)b.a+=b.av*dt});\n" +
+    "  for(var it=0;it<D.iterations;it++)for(var i=0;i<B.length;i++)for(var k=i+1;k<B.length;k++){\n" +
+    "    var a=B[i],b=B[k];if(a.im+b.im<=0)continue;if(JT.length&&SK[a.id+'|'+b.id])continue;\n" +
+    "    if(Math.abs(b.x-a.x)>hx(a)+hx(b)||Math.abs(b.y-a.y)>hy(a)+hy(b))continue;\n" +
+    "    var c=core(a,b);if(c.gap>=0)continue;var m={nx:c.nx,ny:c.ny,depth:-c.gap,px:c.px,py:c.py};\n" +
+    "    var dn=m.nx*ux+m.ny*uy;if(dn>0.6)a.grounded=true;if(dn<-0.6)b.grounded=true;\n" +
+    "    resolve(a,b,m)\n" +
+    "  }\n" +
+    "  if(JT.length)jointsPos();\n" +
+    "  if(D.walls)B.forEach(function(b){if(b.fixed)return;var a=hx(b),c=hy(b),e=b.restitution;\n" +
+    "    if(b.x-a<0){b.x=a;if(b.vx<0)b.vx=-b.vx*e}if(b.x+a>D.w){b.x=D.w-a;if(b.vx>0)b.vx=-b.vx*e}\n" +
+    "    if(b.y-c<0){b.y=c;if(b.vy<0)b.vy=-b.vy*e}\n" +
+    "    if(b.y+c>D.h){b.y=D.h-c;b.grounded=true;if(b.vy>0){if(b.vy<D.restThreshold)b.vy=0;else b.vy=-b.vy*e}}})\n" +
+    "}\n" +
+    "function applyBinds(dt){\n" +
+    "  BD.forEach(function(bd){var b=byId(bd.id),j=J[bd.joy];if(!b||!j)return;var k=bd.accel>0?Math.min(1,bd.accel*dt):1;\n" +
+    "    if(bd.mode=='topdown'){b.vx+=(j.nx*bd.speed-b.vx)*k;b.vy+=(j.ny*bd.speed-b.vy)*k}\n" +
+    "    else if(bd.mode=='platformer'){b.vx+=(j.nx*bd.speed-b.vx)*k;j.buttons.forEach(function(x){if(x.name==bd.jumpButton&&x.pressed&&b.grounded)b.vy=-bd.jump})}\n" +
+    "    else if(bd.mode=='force'){b.vx+=j.nx*bd.thrust*dt;b.vy+=j.ny*bd.thrust*dt}});\n" +
+    "  J.forEach(function(j){j.buttons.forEach(function(x){x.pressed=false})})\n" +
+    "}\n" +
+    "function step(dt){applyBinds(dt);B.forEach(function(b){b.grounded=false;if(b.hit>0)b.hit--});var n=D.substeps||1;for(var s=0;s<n;s++)sub(dt/n);if(JT.length)jointsBreak()}\n" +
+    "/* ---- joints (mirrors tb__joint* in Rin) ---- */\n" +
+    "var JT=[],SK={},GR={id:'ground',x:0,y:0,vx:0,vy:0,a:0,av:0,im:0,ii:0,fixed:true};\n" +
+    "function jb(id){if(id==null||id==='')return GR;var b=byId(id);return b||(id=='world'||id=='ground'?GR:null)}\n" +
+    "function jpt(b,l){var c=Math.cos(b.a),s=Math.sin(b.a);return[b.x+l[0]*c-l[1]*s,b.y+l[0]*s+l[1]*c]}\n" +
+    "function jframe(j){var A=j.A,B=j.B,ca=Math.cos(A.a),sa=Math.sin(A.a),cb=Math.cos(B.a),sb=Math.sin(B.a);j.rAx=j.la[0]*ca-j.la[1]*sa;j.rAy=j.la[0]*sa+j.la[1]*ca;j.rBx=j.lb[0]*cb-j.lb[1]*sb;j.rBy=j.lb[0]*sb+j.lb[1]*cb}\n" +
+    "function japply(A,B,rAx,rAy,rBx,rBy,px,py){A.vx-=A.im*px;A.vy-=A.im*py;A.av-=A.ii*(rAx*py-rAy*px);B.vx+=B.im*px;B.vy+=B.im*py;B.av+=B.ii*(rBx*py-rBy*px)}\n" +
+    "function jmove(A,B,rAx,rAy,rBx,rBy,px,py){A.x-=A.im*px;A.y-=A.im*py;A.a-=A.ii*(rAx*py-rAy*px);B.x+=B.im*px;B.y+=B.im*py;B.a+=B.ii*(rBx*py-rBy*px)}\n" +
+    "function jK(j){var A=j.A,B=j.B;return[A.im+B.im+A.ii*j.rAy*j.rAy+B.ii*j.rBy*j.rBy,-A.ii*j.rAx*j.rAy-B.ii*j.rBx*j.rBy,A.im+B.im+A.ii*j.rAx*j.rAx+B.ii*j.rBx*j.rBx]}\n" +
+    "function sgam(k,c,dt){var g=dt*(c+dt*k);return g>0?1/g:g}\n" +
+    "function clampv(v,lo,hi){return v<lo?lo:v>hi?hi:v}\n" +
+    "function angSoft(j,A,B,C,k,c,dt){var ii=A.ii+B.ii;if(ii<=0)return;var g=sgam(k,c,dt),bias=C*dt*k*g,m=1/(ii+g),cd=B.av-A.av,imp=-m*(cd+bias+g*j.asa);j.asa+=imp;A.av-=A.ii*imp;B.av+=B.ii*imp;j.tq+=imp}\n" +
+    "function jinitDist(j,dt){var A=j.A,B=j.B,dx=B.x+j.rBx-A.x-j.rAx,dy=B.y+j.rBy-A.y-j.rAy,l=Math.sqrt(dx*dx+dy*dy),nx=1,ny=0;if(l>1e-6){nx=dx/l;ny=dy/l}\n" +
+    "  var cA=j.rAx*ny-j.rAy*nx,cB=j.rBx*ny-j.rBy*nx,kk=A.im+B.im+A.ii*cA*cA+B.ii*cB*cB;j.nx=nx;j.ny=ny;j.k=kk;var t=j.type;\n" +
+    "  j.soft=t=='spring'||(t=='distance'&&j.frequency>0);j.side=0;j.on=false;if(kk<=0)return;\n" +
+    "  if(j.soft){var C=l-j.length,kS,cS;if(t=='spring'&&j.stiffness!=null){kS=j.stiffness;cS=j.damping}else{var om=6.28318530718*j.frequency;kS=om*om/kk;cS=2*j.dampingRatio*om/kk}\n" +
+    "    var g=sgam(kS,cS,dt);j.gamma=g;j.bias=C*dt*kS*g;j.mass=1/(kk+g);j.on=true;return}\n" +
+    "  var lo,hi,bil=false;if(t=='rope'){lo=-1;hi=j.maxLength}else if(j.minLength!=null||j.maxLength!=null){lo=j.minLength!=null?j.minLength:0;hi=j.maxLength!=null?j.maxLength:1e9}else{lo=hi=j.length;bil=true}\n" +
+    "  j.bil=bil;if(bil){j.on=true}else if(l>hi){j.side=1;j.on=true}else if(l<lo){j.side=-1;j.on=true}}\n" +
+    "function jvDist(j){if(!j.on)return;var A=j.A,B=j.B,nx=j.nx,ny=j.ny,vAx=A.vx-A.av*j.rAy,vAy=A.vy+A.av*j.rAx,vBx=B.vx-B.av*j.rBy,vBy=B.vy+B.av*j.rBx,cd=nx*(vBx-vAx)+ny*(vBy-vAy),imp;\n" +
+    "  if(j.soft){imp=-j.mass*(cd+j.bias+j.gamma*j.acc);j.acc+=imp}else{imp=-cd/j.k;var na=j.acc+imp;if(j.side>0&&na>0)na=0;if(j.side<0&&na<0)na=0;imp=na-j.acc;j.acc=na}\n" +
+    "  japply(A,B,j.rAx,j.rAy,j.rBx,j.rBy,imp*nx,imp*ny)}\n" +
+    "function jpDist(j,mc){if(j.soft||j.k<=0)return 0;jframe(j);var A=j.A,B=j.B,dx=B.x+j.rBx-A.x-j.rAx,dy=B.y+j.rBy-A.y-j.rAy,l=Math.sqrt(dx*dx+dy*dy);if(l<1e-6)return 0;var nx=dx/l,ny=dy/l,C=0,t=j.type;\n" +
+    "  if(t=='rope')C=Math.max(l-j.maxLength,0);else if(t=='distance'&&(j.minLength!=null||j.maxLength!=null)){var lo=j.minLength!=null?j.minLength:0,hi=j.maxLength!=null?j.maxLength:1e9;if(l>hi)C=l-hi;else if(l<lo)C=l-lo}else C=l-j.length;\n" +
+    "  if(C==0)return 0;var cA=j.rAx*ny-j.rAy*nx,cB=j.rBx*ny-j.rBy*nx,kk=A.im+B.im+A.ii*cA*cA+B.ii*cB*cB;if(kk<=0)return 0;var err=Math.abs(C),imp=-clampv(C,-mc,mc)/kk;jmove(A,B,j.rAx,j.rAy,j.rBx,j.rBy,imp*nx,imp*ny);return err}\n" +
+    "function jvPoint(j){var A=j.A,B=j.B,cx=(B.vx-B.av*j.rBy)-(A.vx-A.av*j.rAy),cy=(B.vy+B.av*j.rBx)-(A.vy+A.av*j.rAx),K=jK(j),det=K[0]*K[2]-K[1]*K[1];if(Math.abs(det)<1e-6)return;\n" +
+    "  var px=-(K[2]*cx-K[1]*cy)/det,py=-(-K[1]*cx+K[0]*cy)/det;j.px+=px;j.py+=py;japply(A,B,j.rAx,j.rAy,j.rBx,j.rBy,px,py)}\n" +
+    "function jpPoint(j,mc){jframe(j);var A=j.A,B=j.B,cx=B.x+j.rBx-A.x-j.rAx,cy=B.y+j.rBy-A.y-j.rAy,err=Math.sqrt(cx*cx+cy*cy);if(err<1e-4)return err;\n" +
+    "  if(err>mc){cx*=mc/err;cy*=mc/err}var K=jK(j),det=K[0]*K[2]-K[1]*K[1];if(Math.abs(det)<1e-6)return 0;\n" +
+    "  jmove(A,B,j.rAx,j.rAy,j.rBx,j.rBy,-(K[2]*cx-K[1]*cy)/det,-(-K[1]*cx+K[0]*cy)/det);return err}\n" +
+    "function jvRev(j,dt){var A=j.A,B=j.B,ii=A.ii+B.ii;\n" +
+    "  if(ii>0){var ang=B.a-A.a-j.refAngle;\n" +
+    "    if(j.springStiffness>0||j.springDamping>0)angSoft(j,A,B,ang-j.restAngle,j.springStiffness,j.springDamping,dt);\n" +
+    "    if(j.motor||j.friction>0){var sp=0,lim=j.friction*dt;if(j.motor){sp=j.motorSpeed;lim=j.maxMotorTorque*dt}var imp=-(B.av-A.av-sp)/ii,na=clampv(j.mi+imp,-lim,lim);imp=na-j.mi;j.mi=na;A.av-=A.ii*imp;B.av+=B.ii*imp;j.tq+=imp}\n" +
+    "    if(j.lower!=null){var C=ang-j.lower,i2=-((B.av-A.av)+Math.max(C,0)/dt)/ii,n2=Math.max(j.li+i2,0);i2=n2-j.li;j.li=n2;A.av-=A.ii*i2;B.av+=B.ii*i2;j.tq+=i2}\n" +
+    "    if(j.upper!=null){var C3=j.upper-ang,i3=-((A.av-B.av)+Math.max(C3,0)/dt)/ii,n3=Math.max(j.ui+i3,0);i3=n3-j.ui;j.ui=n3;A.av+=A.ii*i3;B.av-=B.ii*i3;j.tq-=i3}}\n" +
+    "  jvPoint(j)}\n" +
+    "function jpRev(j,mc){var A=j.A,B=j.B,ii=A.ii+B.ii,ae=0;\n" +
+    "  if(ii>0&&(j.lower!=null||j.upper!=null)){var ang=B.a-A.a-j.refAngle,C=0;if(j.lower!=null&&ang<j.lower)C=clampv(ang-j.lower+0.01,-0.2,0);else if(j.upper!=null&&ang>j.upper)C=clampv(ang-j.upper-0.01,0,0.2);\n" +
+    "    if(C!=0){var imp=-C/ii;A.a-=A.ii*imp;B.a+=B.ii*imp;ae=Math.abs(C)}}\n" +
+    "  return Math.max(ae,jpPoint(j,mc))}\n" +
+    "function jvWeld(j,dt){var A=j.A,B=j.B,ii=A.ii+B.ii;\n" +
+    "  if(ii>0){if(j.frequency>0){var om=6.28318530718*j.frequency;angSoft(j,A,B,B.a-A.a-j.refAngle,om*om/ii,2*j.dampingRatio*om/ii,dt)}else{var imp=-(B.av-A.av)/ii;A.av-=A.ii*imp;B.av+=B.ii*imp;j.tq+=imp}}\n" +
+    "  jvPoint(j)}\n" +
+    "function jpWeld(j,mc){var A=j.A,B=j.B,ii=A.ii+B.ii,ae=0;if(ii>0&&j.frequency<=0){var C=B.a-A.a-j.refAngle,imp=-C/ii;A.a-=A.ii*imp;B.a+=B.ii*imp;ae=Math.abs(C)}return Math.max(ae,jpPoint(j,mc))}\n" +
+    "function jinitMotor(j,dt){var A=j.A,B=j.B;j.linOff=[j.linOff[0]+j.linVel[0]*dt,j.linOff[1]+j.linVel[1]*dt];j.angOff+=j.angVelT*dt;var c=Math.cos(A.a),s=Math.sin(A.a),tx=j.linOff[0]*c-j.linOff[1]*s,ty=j.linOff[0]*s+j.linOff[1]*c;\n" +
+    "  j.ex=B.x+j.rBx-A.x-j.rAx-tx;j.ey=B.y+j.rBy-A.y-j.rAy-ty;j.ea=B.a-A.a-j.angOff}\n" +
+    "function jvMotor(j,dt){var A=j.A,B=j.B,cr=j.correction,ii=A.ii+B.ii;\n" +
+    "  if(ii>0){var imp=-(B.av-A.av+cr*j.ea/dt)/ii,lim=j.maxTorque*dt,na=clampv(j.mi+imp,-lim,lim);imp=na-j.mi;j.mi=na;A.av-=A.ii*imp;B.av+=B.ii*imp;j.tq+=imp}\n" +
+    "  var cx=(B.vx-B.av*j.rBy)-(A.vx-A.av*j.rAy)+cr*j.ex/dt,cy=(B.vy+B.av*j.rBx)-(A.vy+A.av*j.rAx)+cr*j.ey/dt,K=jK(j),det=K[0]*K[2]-K[1]*K[1];if(Math.abs(det)<1e-6)return;\n" +
+    "  var px=-(K[2]*cx-K[1]*cy)/det,py=-(-K[1]*cx+K[0]*cy)/det,nx=j.ax+px,ny=j.ay+py,m=Math.sqrt(nx*nx+ny*ny),mx=j.maxForce*dt;if(m>mx&&m>0){nx*=mx/m;ny*=mx/m}\n" +
+    "  px=nx-j.ax;py=ny-j.ay;j.ax=nx;j.ay=ny;j.px+=px;j.py+=py;japply(A,B,j.rAx,j.rAy,j.rBx,j.rBy,px,py)}\n" +
+    "function jointsVel(dt){var n=JT.length,k,j,t;\n" +
+    "  for(k=0;k<n;k++){j=JT[k];j.A=jb(j.a);j.B=jb(j.b);var wx=j.lpx||0,wy=j.lpy||0,wa=j.lacc||0;j.px=j.py=j.tq=j.acc=0;j.li=j.ui=j.mi=j.asa=0;j.ax=j.ay=0;jframe(j);t=j.type;\n" +
+    "    if(t=='distance'||t=='rope'||t=='spring'){jinitDist(j,dt);if(j.on&&!j.soft&&wa!=0){if(j.bil||(j.side>0&&wa<0)||(j.side<0&&wa>0)){j.acc=wa;japply(j.A,j.B,j.rAx,j.rAy,j.rBx,j.rBy,wa*j.nx,wa*j.ny)}}}\n" +
+    "    if(t=='revolute'||t=='weld'){j.px=wx;j.py=wy;japply(j.A,j.B,j.rAx,j.rAy,j.rBx,j.rBy,wx,wy)}\n" +
+    "    if(t=='motor')jinitMotor(j,dt)}\n" +
+    "  for(var it=0;it<D.jointIterations;it++)for(k=0;k<n;k++){j=JT[k];t=j.type;\n" +
+    "    if(t=='distance'||t=='rope'||t=='spring')jvDist(j);else if(t=='revolute')jvRev(j,dt);else if(t=='weld')jvWeld(j,dt);else if(t=='motor')jvMotor(j,dt)}\n" +
+    "  for(k=0;k<n;k++){j=JT[k];t=j.type;j.force=(t=='distance'||t=='rope'||t=='spring')?Math.abs(j.acc)/dt:Math.sqrt(j.px*j.px+j.py*j.py)/dt;j.torque=Math.abs(j.tq)/dt;j.lpx=j.px;j.lpy=j.py;j.lacc=j.acc}}\n" +
+    "function jointsPos(){var n=JT.length,mc=D.jointMaxCorrection;for(var it=0;it<D.jointPosIterations;it++){var worst=0;\n" +
+    "  for(var k=0;k<n;k++){var j=JT[k],t=j.type,e=0;if(t=='distance'||t=='rope')e=jpDist(j,mc);else if(t=='revolute')e=jpRev(j,mc);else if(t=='weld')e=jpWeld(j,mc);if(e>worst)worst=e}\n" +
+    "  if(worst<0.001)return}}\n" +
+    "function jointsBreak(){for(var k=0;k<JT.length;){var j=JT[k];if((j.breakForce!=null&&j.force>j.breakForce)||(j.breakTorque!=null&&j.torque>j.breakTorque)){JT.splice(k,1);skipRebuild()}else k++}}\n" +
+    "function skipRebuild(){SK={};JT.forEach(function(j){if(!j.collide&&jb(j.a)!==GR&&jb(j.b)!==GR&&j.a!=null&&j.b!=null){SK[j.a+'|'+j.b]=1;SK[j.b+'|'+j.a]=1}})}\n" +
+    "/* ---- joystick logic (mirrors tb_joy* in Rin) ---- */\n" +
+    "function jout(j,nx,ny,mag){\n" +
+    "  if(mag<=0){nx=ny=mag=0}else{\n" +
+    "    if(j.mode=='dpad4'){if(Math.abs(nx)>=Math.abs(ny)){nx=nx<0?-1:1;ny=0}else{nx=0;ny=ny<0?-1:1}mag=1}\n" +
+    "    if(j.mode=='dpad8'){var i=Math.round(Math.atan2(ny,nx)/(Math.PI/4));nx=Math.round(Math.cos(i*Math.PI/4)*1e4)/1e4;ny=Math.round(Math.sin(i*Math.PI/4)*1e4)/1e4;mag=1}}\n" +
+    "  j.nx=nx;j.ny=ny;j.mag=mag;\n" +
+    "  if(mag<=0)j.dir='none';else{var i2=Math.round(Math.atan2(ny,nx)/(Math.PI/4));if(i2<0)i2+=8;j.dir=['right','downright','down','downleft','left','upleft','up','upright'][i2%8]}\n" +
+    "}\n" +
+    "function jmove(j,px,py){var dx=px-j.x,dy=py-j.y,d=Math.sqrt(dx*dx+dy*dy),ux=d>1e-6?dx/d:0,uy=d>1e-6?dy/d:0,raw=Math.min(1,d/j.r);\n" +
+    "  j.kx=j.x+ux*raw*j.r;j.ky=j.y+uy*raw*j.r;var mag=raw>j.dead?(raw-j.dead)/(1-j.dead):0;jout(j,ux*mag,uy*mag,mag)}\n" +
+    "function jset(j,nx,ny){var l=Math.sqrt(nx*nx+ny*ny);if(l>1){nx/=l;ny/=l;l=1}if(l<j.dead)l=0;jout(j,nx,ny,l);j.active=l>0;j.kx=j.x+j.nx*j.r;j.ky=j.y+j.ny*j.r}\n" +
+    "function jbtn(j,name,down){j.buttons.forEach(function(b){if(b.name==name){if(down&&!b.down)b.pressed=true;b.down=down}})}\n" +
+    "/* ---- input ---- */\n" +
+    "function wpos(e){var r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width*D.w,(e.clientY-r.top)/r.height*D.h]}\n" +
+    "cv.addEventListener('pointerdown',function(e){e.preventDefault();try{cv.setPointerCapture(e.pointerId)}catch(_){}var p=wpos(e);\n" +
+    "  for(var i=0;i<J.length;i++){var j=J[i],dx=p[0]-j.x,dy=p[1]-j.y;\n" +
+    "    if(j.pid==null&&Math.sqrt(dx*dx+dy*dy)<=j.r*1.6){j.pid=e.pointerId;j.active=true;jmove(j,p[0],p[1]);return}\n" +
+    "    for(var k=0;k<j.buttons.length;k++){var b=j.buttons[k],bx=p[0]-b.x,by=p[1]-b.y;if(b.pid==null&&Math.sqrt(bx*bx+by*by)<=b.r*1.3){b.pid=e.pointerId;jbtn(j,b.name,true);return}}}});\n" +
+    "cv.addEventListener('pointermove',function(e){var p=wpos(e);J.forEach(function(j){if(j.pid===e.pointerId)jmove(j,p[0],p[1])})});\n" +
+    "function up(e){J.forEach(function(j){if(j.pid===e.pointerId){j.pid=null;j.active=false;j.kx=j.x;j.ky=j.y;jout(j,0,0,0)}j.buttons.forEach(function(b){if(b.pid===e.pointerId){b.pid=null;jbtn(j,b.name,false)}})})}\n" +
+    "cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);\n" +
+    "var K={};\n" +
+    "var MAP={ArrowLeft:'l',a:'l',A:'l',ArrowRight:'r',d:'r',D:'r',ArrowUp:'u',w:'u',W:'u',ArrowDown:'d',s:'d',S:'d'},BTN={' ':0,z:0,Z:0,x:1,X:1};\n" +
+    "function keysApply(){J.forEach(function(j){if(j.pid==null&&(j.keys.l||j.keys.r||j.keys.u||j.keys.d||j.keysOn)){j.keysOn=!!(j.keys.l||j.keys.r||j.keys.u||j.keys.d);jset(j,(j.keys.r?1:0)-(j.keys.l?1:0),(j.keys.d?1:0)-(j.keys.u?1:0))}})}\n" +
+    "document.addEventListener('keydown',function(e){var m=MAP[e.key];if(m!=null){e.preventDefault();J.forEach(function(j){j.keys[m]=true});keysApply()}\n" +
+    "  if(BTN[e.key]!=null){e.preventDefault();J.forEach(function(j){if(j.buttons[BTN[e.key]])jbtn(j,j.buttons[BTN[e.key]].name,true)})}});\n" +
+    "document.addEventListener('keyup',function(e){var m=MAP[e.key];if(m!=null){J.forEach(function(j){j.keys[m]=false});keysApply()}\n" +
+    "  if(BTN[e.key]!=null)J.forEach(function(j){if(j.buttons[BTN[e.key]])jbtn(j,j.buttons[BTN[e.key]].name,false)})});\n" +
+    "/* ---- draw ---- */\n" +
+    "function disc(x,y,r,fill,stroke,lw){cx.beginPath();cx.arc(x,y,r,0,7);cx.fillStyle=fill;cx.fill();if(stroke){cx.lineWidth=lw;cx.strokeStyle=stroke;cx.stroke()}}\n" +
+    "function body(b,s){cx.beginPath();if(b.k=='circle')cx.arc(b.x*s,b.y*s,b.r*s,0,7);else{var p=wp(b);p.forEach(function(q,i){if(i)cx.lineTo(q[0]*s,q[1]*s);else cx.moveTo(q[0]*s,q[1]*s)});cx.closePath()}\n" +
+    "  cx.fillStyle=rgb(b.c);cx.fill();cx.lineWidth=Math.max(1,s*(b.hit>0?0.9:0.5));cx.strokeStyle=b.hit>0?'#fff':rgb(12);cx.stroke();if(b.rot&&b.k=='circle'){cx.beginPath();cx.moveTo(b.x*s,b.y*s);cx.lineTo((b.x+Math.cos(b.a)*b.r)*s,(b.y+Math.sin(b.a)*b.r)*s);cx.stroke()}}\n" +
+    "function jdraw(j,s){var A=jb(j.a),B=jb(j.b);if(!A||!B)return;var pa=jpt(A,j.la),pb=jpt(B,j.lb),ax=pa[0]*s,ay=pa[1]*s,bx=pb[0]*s,by=pb[1]*s,c=rgb(j.color!=null?j.color:(D.jcolors[j.type]||3)),t=j.type;cx.lineWidth=Math.max(1,s*0.7);cx.strokeStyle=c;cx.fillStyle=c;\n" +
+    "  if(t=='revolute'){cx.beginPath();cx.arc(ax,ay,1.6*s,0,7);cx.fill();cx.strokeStyle=rgb(12);cx.stroke();cx.beginPath();cx.arc(ax,ay,0.5*s,0,7);cx.fillStyle=rgb(12);cx.fill();return}\n" +
+    "  if(t=='weld'){cx.fillRect(ax-1.4*s,ay-1.4*s,2.8*s,2.8*s);cx.strokeStyle=rgb(12);cx.strokeRect(ax-1.4*s,ay-1.4*s,2.8*s,2.8*s);return}\n" +
+    "  if(t=='spring'){var dx=bx-ax,dy=by-ay,l=Math.sqrt(dx*dx+dy*dy)||1,nx=-dy/l,ny=dx/l,am=Math.min(3*s,l*0.12);cx.beginPath();cx.moveTo(ax,ay);for(var i=1;i<10;i++){var o=(i%2?am:-am);cx.lineTo(ax+dx*i/10+nx*o,ay+dy*i/10+ny*o)}cx.lineTo(bx,by);cx.stroke();return}\n" +
+    "  if(t=='motor'){cx.beginPath();cx.arc(bx,by,1.6*s,0,7);cx.stroke();return}\n" +
+    "  var slack=t=='rope'&&Math.sqrt((bx-ax)*(bx-ax)+(by-ay)*(by-ay))<(j.maxLength-0.05)*s;if(slack)cx.setLineDash([1.5*s,1.5*s]);cx.beginPath();cx.moveTo(ax,ay);cx.lineTo(bx,by);cx.stroke();cx.setLineDash([])}\n" +
+    "function draw(){var s=cv.width/D.w;cx.fillStyle=rgb(0);cx.fillRect(0,0,cv.width,cv.height);\n" +
+    "  cx.strokeStyle=rgb(1);cx.lineWidth=1;cx.beginPath();for(var g=20;g<D.w;g+=20){cx.moveTo(g*s,0);cx.lineTo(g*s,cv.height)}for(var h=20;h<D.h;h+=20){cx.moveTo(0,h*s);cx.lineTo(cv.width,h*s)}cx.stroke();\n" +
+    "  for(var p=0;p<2;p++)B.forEach(function(b){if((p==0)==!!b.fixed)body(b,s)});\n" +
+    "  JT.forEach(function(j){jdraw(j,s)});\n" +
+    "  J.forEach(function(j){disc(j.x*s,j.y*s,j.r*s,rgb(1,0.85),rgb(2),Math.max(1,s*0.8));\n" +
+    "    disc(j.kx*s,j.ky*s,j.knobR*s,j.active?rgb(3):rgb(14),rgb(12),Math.max(1,s*0.6));\n" +
+    "    j.buttons.forEach(function(b){disc(b.x*s,b.y*s,b.r*s,b.down?rgb(11):rgb(1,0.85),rgb(2),Math.max(1,s*0.8));cx.fillStyle=rgb(3);cx.font=Math.round(b.r*s*0.9)+'px sans-serif';cx.textAlign='center';cx.textBaseline='middle';cx.fillText(b.name,b.x*s,b.y*s)})});\n" +
+    "  var j0=J[0];document.getElementById('st').textContent=j0?(j0.dir+'  '+j0.mag.toFixed(2)):''}\n" +
+    "function size(){var dpr=window.devicePixelRatio||1,box=document.getElementById('wrap'),aw=box.clientWidth-4,ah=box.clientHeight-4,sc=Math.min(aw/D.w,ah/D.h);\n" +
+    "  cv.style.width=(D.w*sc)+'px';cv.style.height=(D.h*sc)+'px';cv.width=Math.round(D.w*sc*dpr);cv.height=Math.round(D.h*sc*dpr)}\n" +
+    "var last=0,acc=0,DT=1/60;\n" +
+    "function loop(ts){if(!last)last=ts;var d=Math.min(0.1,(ts-last)/1000);last=ts;if(!paused){acc+=d;var n=0;while(acc>=DT&&n<6){step(DT);acc-=DT;n++}}draw();requestAnimationFrame(loop)}\n" +
+    "document.getElementById('rs').onclick=reset;\n" +
+    "document.getElementById('ps').onclick=function(){paused=!paused;this.textContent=paused?'▶':'❚❚'};\n" +
+    "document.getElementById('ttl').textContent=D.title||'to2b • جويستيك';\n" +
+    "window.addEventListener('resize',size);\n" +
+    "reset();size();requestAnimationFrame(loop);\n" +
+    "window.__to2b={joints:function(){return JT},bodies:function(){return B},joys:function(){return J},step:function(n){for(var i=0;i<n;i++)step(DT)},reset:reset,jset:jset,jbtn:jbtn};\n" +
+    "})();\n" +
+    "</script></body></html>\n";
+
+// ---------------------------------------------------------------------------
+// 18) المفاصل والقيود (Joints & Constraints) — لربط الأجسام وبناء الآلات والأبواب والسلاسل
+// ---------------------------------------------------------------------------
+//  ستة أنواع (الكل بتواقيع tb_xxxJoint(world, id, bodyA, bodyB, opts)):
+//    tb_distanceJoint  قضيب بطول ثابت (أو مدى minLength/maxLength، أو نابض ناعم بـ frequency)
+//    tb_revoluteJoint  مفصلة/محور دوران عند نقطة (حدود زاوية lower/upper، محرّك motorSpeed، احتكاك، نابض زاوي)
+//    tb_weldJoint      لحام: يثبّت الموضع والزاوية النسبية (حزمة صلبة، أو مرنة بـ frequency)
+//    tb_ropeJoint      حبل: يمنع تجاوز maxLength فقط (يرتخي عند الاقتراب)
+//    tb_springJoint    نابض: stiffness/damping (أو frequency/dampingRatio) حول طول الراحة
+//    tb_motorJoint     محرّك: يقود الجسم B نحو إزاحة/زاوية هدف بقوة وعزم محدودين (مصاعد، أذرع، منصّات)
+//  bodyA/bodyB: معرّف جسم، أو nil/"world" لنقطة ثابتة في العالم (الأرض).
+//  النقاط: anchor (نقطة واحدة بإحداثيات العالم) أو anchorA/anchorB، وإلا مركز الجسم.
+//  الدوران: لكل جسم angle/angVel/invI. يقوده نظام المفاصل (وangVel الصريح)، أما ملامسة التصادم فخطّية
+//  لكنها تحسب سرعة سطح الجسم الدوّار (مراوح/مجاديف/أحزمة). حلّال: دفعات تسلسلية + تصحيح موضع.
+//  خيارات عامة: collide (false: لا يتصادم الجسمان المتصلان)، breakForce/breakTorque (ينكسر ويُطلق حدث "break")، color.
+
+fun tb__ground(world) {
+    if (world["ground"] == nil) {
+        world["ground"] = { id: "ground", kind: "circle", x: 0, y: 0, vx: 0, vy: 0, angle: 0, angVel: 0, r: 0, w: 0, h: 0,
+                            invMass: 0, invI: 0, mass: 1, fixed: true, rot: false };
+    }
+    return world["ground"];
+}
+
+// معرّف جسم أو nil/"world"/"ground" ⇒ الأرض (جسم حقيقي بالاسم "ground" له الأولوية)
+fun tb__jbody(world, ref) {
+    if (ref == nil or ref == "") { return tb__ground(world); }
+    if (tb_has(world, ref)) { return tb_get(world, ref); }
+    if (ref == "world" or ref == "ground") { return tb__ground(world); }
+    return nil;
+}
+
+fun tb__isGround(world, ref) {
+    if (ref == nil or ref == "") { return true; }
+    if (tb_has(world, ref)) { return false; }
+    return ref == "world" or ref == "ground";
+}
+
+// نقطة عالمية ← إحداثيات محلية في إطار الجسم (R(-angle))
+fun tb__toLocal(body, wx, wy) {
+    let dx = wx - body["x"];
+    let dy = wy - body["y"];
+    let c = cos(body["angle"]);
+    let s = sin(body["angle"]);
+    return [dx * c + dy * s, 0 - dx * s + dy * c];
+}
+
+// بناء المفصل المشترك لكل الأنواع
+fun tb__jointNew(world, id, type, a, b, opts) {
+    if (opts == nil) { opts = {}; }
+    let A = tb__jbody(world, a);
+    let B = tb__jbody(world, b);
+    if (id == nil) { id = "j" + str(len(world["joints"]) + 1); }
+    if (A == nil) { throw "to2b: المفصل «" + str(id) + "»: الجسم A غير موجود: " + str(a); }
+    if (B == nil) { throw "to2b: المفصل «" + str(id) + "»: الجسم B غير موجود: " + str(b); }
+    let la = tb__opt(opts, "localA", nil);
+    let lb = tb__opt(opts, "localB", nil);
+    if (la == nil or lb == nil) {
+        let wa = tb__opt(opts, "anchorA", tb__opt(opts, "anchor", nil));
+        let wb = tb__opt(opts, "anchorB", tb__opt(opts, "anchor", nil));
+        let pin = type == "revolute" or type == "weld";
+        if (wa == nil) { if (pin) { wa = [B["x"], B["y"]]; } else { wa = [A["x"], A["y"]]; } }
+        if (wb == nil) { if (pin) { wb = wa; } else { wb = [B["x"], B["y"]]; } }
+        if (la == nil) { la = tb__toLocal(A, wa[0], wa[1]); }
+        if (lb == nil) { lb = tb__toLocal(B, wb[0], wb[1]); }
+    }
+    let j = {
+        id: id, type: type, a: a, b: b, A: A, B: B, la: la, lb: lb,
+        collide: tb__opt(opts, "collide", false), breakForce: tb__opt(opts, "breakForce", nil),
+        breakTorque: tb__opt(opts, "breakTorque", nil), color: tb__opt(opts, "color", nil),
+        refAngle: tb__opt(opts, "refAngle", B["angle"] - A["angle"]),
+        force: 0, torque: 0, acc: 0, px: 0, py: 0, tq: 0, lowerImp: 0, upperImp: 0, motorImp: 0, active: 0
+    };
+    // طول بين النقطتين الآن (افتراضي أطوال القضبان/الحبال/النوابض)
+    let pa = tb__jpt(A, la);
+    let pb = tb__jpt(B, lb);
+    let dx = pb[0] - pa[0];
+    let dy = pb[1] - pa[1];
+    let curLen = sqrt(dx * dx + dy * dy);
+    if (type == "distance") {
+        j["length"] = tb__opt(opts, "length", curLen);
+        j["minLength"] = tb__opt(opts, "minLength", nil);
+        j["maxLength"] = tb__opt(opts, "maxLength", nil);
+        j["frequency"] = tb__opt(opts, "frequency", 0);
+        j["dampingRatio"] = tb__opt(opts, "dampingRatio", 0.5);
+    } else if (type == "rope") {
+        j["maxLength"] = tb__opt(opts, "maxLength", tb__opt(opts, "length", curLen));
+    } else if (type == "spring") {
+        j["length"] = tb__opt(opts, "length", tb__opt(opts, "restLength", curLen));
+        j["stiffness"] = tb__opt(opts, "stiffness", nil);
+        j["damping"] = tb__opt(opts, "damping", 0);
+        j["frequency"] = tb__opt(opts, "frequency", 4);
+        j["dampingRatio"] = tb__opt(opts, "dampingRatio", 0.1);
+    } else if (type == "revolute") {
+        j["lower"] = tb__opt(opts, "lower", nil);
+        j["upper"] = tb__opt(opts, "upper", nil);
+        j["motorSpeed"] = tb__opt(opts, "motorSpeed", 0);
+        j["motor"] = tb__opt(opts, "motor", has(opts, "motorSpeed"));
+        j["maxMotorTorque"] = tb__opt(opts, "maxMotorTorque", 1000000);
+        j["friction"] = tb__opt(opts, "friction", 0);
+        j["springStiffness"] = tb__opt(opts, "springStiffness", 0);
+        j["springDamping"] = tb__opt(opts, "springDamping", 0);
+        j["restAngle"] = tb__opt(opts, "restAngle", 0);
+    } else if (type == "weld") {
+        j["frequency"] = tb__opt(opts, "frequency", 0);
+        j["dampingRatio"] = tb__opt(opts, "dampingRatio", 0.5);
+    } else if (type == "motor") {
+        let c = cos(A["angle"]);
+        let s = sin(A["angle"]);
+        j["linOff"] = tb__opt(opts, "linearOffset", [dx * c + dy * s, 0 - dx * s + dy * c]);
+        j["angOff"] = tb__opt(opts, "angularOffset", B["angle"] - A["angle"]);
+        j["maxForce"] = tb__opt(opts, "maxForce", 1000000);
+        j["maxTorque"] = tb__opt(opts, "maxTorque", 1000000);
+        j["correction"] = tb__opt(opts, "correctionFactor", 0.3);
+        j["linVel"] = tb__opt(opts, "linearVelocity", [0, 0]);
+        j["angVelT"] = tb__opt(opts, "angularVelocity", 0);
+    } else {
+        throw "to2b: نوع مفصل غير معروف: " + str(type);
+    }
+    // الأجسام التي ستدور بفعل المفصل تُعلَّم rot كي ترسمها العارضات مُدارة
+    let needRot = type == "revolute" or type == "weld" or type == "motor";
+    if (needRot == false and (abs(la[0]) + abs(la[1]) + abs(lb[0]) + abs(lb[1])) > 0.0001) { needRot = true; }
+    if (needRot) {
+        if (A["fixed"] == false) { A["rot"] = true; }
+        if (B["fixed"] == false) { B["rot"] = true; }
+    }
+    if (tb_hasJoint(world, id)) { tb_removeJoint(world, id); }
+    push(world["joints"], j);
+    if (j["collide"] == false and tb__isGround(world, a) == false and tb__isGround(world, b) == false) {
+        tb__skipAdd(world, str(A["id"]) + "|" + str(B["id"]), 1);
+        tb__skipAdd(world, str(B["id"]) + "|" + str(A["id"]), 1);
+    }
+    return j;
+}
+
+fun tb__skipAdd(world, key, d) {
+    let sk = world["jointSkip"];
+    let c = 0;
+    if (has(sk, key)) { c = sk[key]; }
+    c = c + d;
+    if (c <= 0) { if (has(sk, key)) { remove(sk, key); } } else { sk[key] = c; }
+    world["jointSkipN"] = len(keys(sk));
+}
+
+// نقطة عالمية للمرساة المحلية la على الجسم
+fun tb__jpt(body, la) {
+    let c = cos(body["angle"]);
+    let s = sin(body["angle"]);
+    return [body["x"] + la[0] * c - la[1] * s, body["y"] + la[0] * s + la[1] * c];
+}
+
+fun tb_distanceJoint(world, id, a, b, opts) { return tb__jointNew(world, id, "distance", a, b, opts); }
+fun tb_revoluteJoint(world, id, a, b, opts) { return tb__jointNew(world, id, "revolute", a, b, opts); }
+fun tb_weldJoint(world, id, a, b, opts) { return tb__jointNew(world, id, "weld", a, b, opts); }
+fun tb_ropeJoint(world, id, a, b, opts) { return tb__jointNew(world, id, "rope", a, b, opts); }
+fun tb_springJoint(world, id, a, b, opts) { return tb__jointNew(world, id, "spring", a, b, opts); }
+fun tb_motorJoint(world, id, a, b, opts) { return tb__jointNew(world, id, "motor", a, b, opts); }
+
+// مفصل من خريطة وصفية: { type, id, a, b, ...الخيارات } (تُستعمل في tb_scene وJSON)
+fun tb_joint(world, spec) {
+    return tb__jointNew(world, tb__opt(spec, "id", nil), tb__opt(spec, "type", tb__opt(spec, "kind", "distance")),
+                        tb__opt(spec, "a", nil), tb__opt(spec, "b", nil), spec);
+}
+
+fun tb_hasJoint(world, id) {
+    for (let j in world["joints"]) { if (str(j["id"]) == str(id)) { return true; } }
+    return false;
+}
+
+fun tb_getJoint(world, id) {
+    for (let j in world["joints"]) { if (str(j["id"]) == str(id)) { return j; } }
+    return nil;
+}
+
+fun tb_jointCount(world) {
+    return len(world["joints"]);
+}
+
+fun tb_joints(world) {
+    return world["joints"];
+}
+
+// مفاصل جسم معيّن
+fun tb_jointsOf(world, bodyId) {
+    let out = [];
+    for (let j in world["joints"]) {
+        if (str(j["a"]) == str(bodyId) or str(j["b"]) == str(bodyId)) { push(out, j); }
+    }
+    return out;
+}
+
+fun tb_removeJoint(world, id) {
+    let kept = [];
+    let found = nil;
+    for (let j in world["joints"]) {
+        if (str(j["id"]) == str(id) and found == nil) { found = j; } else { push(kept, j); }
+    }
+    if (found == nil) { return false; }
+    world["joints"] = kept;
+    if (found["collide"] == false and tb__isGround(world, found["a"]) == false and tb__isGround(world, found["b"]) == false) {
+        tb__skipAdd(world, str(found["a"]) + "|" + str(found["b"]), 0 - 1);
+        tb__skipAdd(world, str(found["b"]) + "|" + str(found["a"]), 0 - 1);
+    }
+    return true;
+}
+
+// ---- ضبط أثناء التشغيل -----------------------------------------------------
+fun tb_setMotor(world, id, speed, maxTorque) {
+    let j = tb_getJoint(world, id);
+    if (j == nil or j["type"] != "revolute") { return false; }
+    j["motor"] = true;
+    j["motorSpeed"] = speed;
+    if (maxTorque != nil) { j["maxMotorTorque"] = maxTorque; }
+    return true;
+}
+
+fun tb_stopMotor(world, id) {
+    let j = tb_getJoint(world, id);
+    if (j == nil) { return false; }
+    j["motor"] = false;
+    return true;
+}
+
+fun tb_setLimits(world, id, lower, upper) {
+    let j = tb_getJoint(world, id);
+    if (j == nil or j["type"] != "revolute") { return false; }
+    j["lower"] = lower;
+    j["upper"] = upper;
+    return true;
+}
+
+// هدف المحرّك (motor joint): إزاحة B نسبةً إلى A (بإطار A) وزاوية نسبية
+fun tb_setMotorTarget(world, id, x, y, angle) {
+    let j = tb_getJoint(world, id);
+    if (j == nil or j["type"] != "motor") { return false; }
+    j["linOff"] = [x, y];
+    if (angle != nil) { j["angOff"] = angle; }
+    return true;
+}
+
+fun tb_setSpring(world, id, stiffness, damping) {
+    let j = tb_getJoint(world, id);
+    if (j == nil or j["type"] != "spring") { return false; }
+    j["stiffness"] = stiffness;
+    j["damping"] = damping;
+    return true;
+}
+
+// طول الراحة/الطول الثابت/الحد الأقصى حسب النوع
+fun tb_setLength(world, id, length) {
+    let j = tb_getJoint(world, id);
+    if (j == nil) { return false; }
+    if (j["type"] == "rope") { j["maxLength"] = length; return true; }
+    if (j["type"] == "distance" or j["type"] == "spring") { j["length"] = length; return true; }
+    return false;
+}
+
+fun tb_setAngle(world, id, angle) {
+    let b = tb_get(world, id);
+    if (b == nil) { return false; }
+    b["angle"] = angle;
+    b["rot"] = true;
+    return true;
+}
+
+fun tb_setAngularVelocity(world, id, w) {
+    let b = tb_get(world, id);
+    if (b == nil) { return false; }
+    b["angVel"] = w;
+    b["rot"] = true;
+    return true;
+}
+
+// ---- استعلامات -------------------------------------------------------------
+// نقاط المرساة بإحداثيات العالم: [ax, ay, bx, by]
+fun tb_jointAnchors(world, id) {
+    let j = tb_getJoint(world, id);
+    if (j == nil) { return nil; }
+    return tb__jointPts(world, j);
+}
+
+fun tb__jointPts(world, j) {
+    let A = tb__jbody(world, j["a"]);
+    let B = tb__jbody(world, j["b"]);
+    let pa = tb__jpt(A, j["la"]);
+    let pb = tb__jpt(B, j["lb"]);
+    return [pa[0], pa[1], pb[0], pb[1]];
+}
+
+// الطول الحالي بين نقطتي المرساة
+fun tb_jointLength(world, id) {
+    let p = tb_jointAnchors(world, id);
+    if (p == nil) { return nil; }
+    return sqrt((p[2] - p[0]) * (p[2] - p[0]) + (p[3] - p[1]) * (p[3] - p[1]));
+}
+
+// الزاوية النسبية الحالية (B − A − refAngle)
+fun tb_jointAngle(world, id) {
+    let j = tb_getJoint(world, id);
+    if (j == nil) { return nil; }
+    return tb__jbody(world, j["b"])["angle"] - tb__jbody(world, j["a"])["angle"] - j["refAngle"];
+}
+
+// آخر قوة/عزم يتحمّلهما المفصل (للتحقق من الكسر): { force, torque }
+fun tb_jointReaction(world, id) {
+    let j = tb_getJoint(world, id);
+    if (j == nil) { return nil; }
+    return { force: j["force"], torque: j["torque"] };
+}
+
+fun tb__jointSnap(world, j) {
+    let p = tb__jointPts(world, j);
+    let o = { id: j["id"], type: j["type"], ax: p[0], ay: p[1], bx: p[2], by: p[3], color: j["color"] };
+    if (j["type"] == "rope") { o["max"] = j["maxLength"]; }
+    if (j["type"] == "spring" or j["type"] == "distance") { o["rest"] = j["length"]; }
+    if (j["type"] == "revolute") { o["motor"] = j["motor"]; }
+    return o;
+}
+
+// ---- الحلّال ---------------------------------------------------------------
+
+// يُطبّق دفعة (px, py) عند نقطتي المرساة: A بالسالب وB بالموجب (سرعات)
+fun tb__jApply(A, B, rAx, rAy, rBx, rBy, px, py) {
+    A["vx"] = A["vx"] - A["invMass"] * px;
+    A["vy"] = A["vy"] - A["invMass"] * py;
+    A["angVel"] = A["angVel"] - A["invI"] * (rAx * py - rAy * px);
+    B["vx"] = B["vx"] + B["invMass"] * px;
+    B["vy"] = B["vy"] + B["invMass"] * py;
+    B["angVel"] = B["angVel"] + B["invI"] * (rBx * py - rBy * px);
+}
+
+// نفس الشيء على المواضع/الزوايا (تصحيح موضع)
+fun tb__jMove(A, B, rAx, rAy, rBx, rBy, px, py) {
+    A["x"] = A["x"] - A["invMass"] * px;
+    A["y"] = A["y"] - A["invMass"] * py;
+    A["angle"] = A["angle"] - A["invI"] * (rAx * py - rAy * px);
+    B["x"] = B["x"] + B["invMass"] * px;
+    B["y"] = B["y"] + B["invMass"] * py;
+    B["angle"] = B["angle"] + B["invI"] * (rBx * py - rBy * px);
+}
+
+// يحسب rA/rB (دوّارة) لحالة الأجسام الحالية
+fun tb__jFrame(j) {
+    let A = j["A"];
+    let B = j["B"];
+    let ca = cos(A["angle"]);
+    let sa = sin(A["angle"]);
+    let cb = cos(B["angle"]);
+    let sb = sin(B["angle"]);
+    let la = j["la"];
+    let lb = j["lb"];
+    j["rAx"] = la[0] * ca - la[1] * sa;
+    j["rAy"] = la[0] * sa + la[1] * ca;
+    j["rBx"] = lb[0] * cb - lb[1] * sb;
+    j["rBy"] = lb[0] * sb + lb[1] * cb;
+}
+
+// المصفوفة 2×2 للقيد النقطي: يُرجع [k11, k12, k22]
+fun tb__jK2(j) {
+    let A = j["A"];
+    let B = j["B"];
+    let mA = A["invMass"];
+    let mB = B["invMass"];
+    let iA = A["invI"];
+    let iB = B["invI"];
+    let rAx = j["rAx"];
+    let rAy = j["rAy"];
+    let rBx = j["rBx"];
+    let rBy = j["rBy"];
+    return [mA + mB + iA * rAy * rAy + iB * rBy * rBy, 0 - iA * rAx * rAy - iB * rBx * rBy, mA + mB + iA * rAx * rAx + iB * rBx * rBx];
+}
+
+// نابض/ثابت ناعم: يحسب [gamma, bias-scale] من k وc وخطوة dt
+fun tb__softGamma(k, c, dt) {
+    let g = dt * (c + dt * k);
+    if (g > 0) { g = 1 / g; }
+    return g;
+}
+
+// قيد زاوي ناعم (لحام مرن/نابض زاوي): C زاوية الخطأ، k/c ثابتا النابض الزاوي
+fun tb__jvAngSoft(j, A, B, C, k, c, dt) {
+    let ii = A["invI"] + B["invI"];
+    if (ii <= 0) { return false; }
+    let gamma = tb__softGamma(k, c, dt);
+    let bias = C * dt * k * gamma;
+    let mass = 1 / (ii + gamma);
+    let cdot = B["angVel"] - A["angVel"];
+    let imp = 0 - mass * (cdot + bias + gamma * j["angSoftAcc"]);
+    j["angSoftAcc"] = j["angSoftAcc"] + imp;
+    A["angVel"] = A["angVel"] - A["invI"] * imp;
+    B["angVel"] = B["angVel"] + B["invI"] * imp;
+    j["tq"] = j["tq"] + imp;
+    return true;
+}
+
+// تهيئة كل المفاصل لخطوة فرعية ثم حلّ قيود السرعة (جاوس–زايدل)
+fun tb__jointsVel(world, dt) {
+    let js = world["joints"];
+    let nj = len(js);
+    let k = 0;
+    while (k < nj) {
+        let j = js[k];
+        let A = tb__jbody(world, j["a"]);
+        let B = tb__jbody(world, j["b"]);
+        j["A"] = A;
+        j["B"] = B;
+        j["dt"] = dt;
+        // بدء دافئ: إعادة تطبيق دفعات الخطوة السابقة (يُسرّع تقارب السلاسل الطويلة كثيراً)
+        let wpx = 0;
+        let wpy = 0;
+        let wacc = 0;
+        if (has(j, "lpx")) { wpx = j["lpx"]; wpy = j["lpy"]; wacc = j["lacc"]; }
+        j["px"] = 0; j["py"] = 0; j["tq"] = 0; j["acc"] = 0;
+        j["lowerImp"] = 0; j["upperImp"] = 0; j["motorImp"] = 0; j["angSoftAcc"] = 0;
+        j["accX"] = 0; j["accY"] = 0;
+        tb__jFrame(j);
+        let t = j["type"];
+        if (t == "distance" or t == "rope" or t == "spring") {
+            tb__jInitDist(j, dt);
+            if (j["on"] and j["soft"] == false and wacc != 0) {
+                let okSide = j["bilateral"] or (j["side"] > 0 and wacc < 0) or (j["side"] < 0 and wacc > 0);
+                if (okSide) { j["acc"] = wacc; tb__jApply(A, B, j["rAx"], j["rAy"], j["rBx"], j["rBy"], wacc * j["nx"], wacc * j["ny"]); }
+            }
+        }
+        if (t == "revolute" or t == "weld") {
+            j["px"] = wpx; j["py"] = wpy;
+            tb__jApply(A, B, j["rAx"], j["rAy"], j["rBx"], j["rBy"], wpx, wpy);
+        }
+        if (t == "motor") { tb__jInitMotor(j, dt); }
+        k = k + 1;
+    }
+    let it = 0;
+    while (it < world["jointIterations"]) {
+        k = 0;
+        while (k < nj) {
+            let j2 = js[k];
+            let t2 = j2["type"];
+            if (t2 == "distance" or t2 == "rope" or t2 == "spring") { tb__jvDist(j2, dt); }
+            else if (t2 == "revolute") { tb__jvRevolute(j2, dt); }
+            else if (t2 == "weld") { tb__jvWeld(j2, dt); }
+            else if (t2 == "motor") { tb__jvMotor(j2, dt); }
+            k = k + 1;
+        }
+        it = it + 1;
+    }
+    // قوى التفاعل من الدفعات المتراكمة
+    k = 0;
+    while (k < nj) {
+        let j3 = js[k];
+        let f = 0;
+        if (j3["type"] == "distance" or j3["type"] == "rope" or j3["type"] == "spring") { f = abs(j3["acc"]) / dt; }
+        else { f = sqrt(j3["px"] * j3["px"] + j3["py"] * j3["py"]) / dt; }
+        j3["force"] = f;
+        j3["torque"] = abs(j3["tq"]) / dt;
+        j3["lpx"] = j3["px"]; j3["lpy"] = j3["py"]; j3["lacc"] = j3["acc"];
+        k = k + 1;
+    }
+}
+
+// ---- مسافة / حبل / نابض ----
+fun tb__jInitDist(j, dt) {
+    let A = j["A"];
+    let B = j["B"];
+    let dx = B["x"] + j["rBx"] - A["x"] - j["rAx"];
+    let dy = B["y"] + j["rBy"] - A["y"] - j["rAy"];
+    let l = sqrt(dx * dx + dy * dy);
+    let nx = 1;
+    let ny = 0;
+    if (l > TB_EPS) { nx = dx / l; ny = dy / l; }
+    let cA = j["rAx"] * ny - j["rAy"] * nx;
+    let cB = j["rBx"] * ny - j["rBy"] * nx;
+    let kk = A["invMass"] + B["invMass"] + A["invI"] * cA * cA + B["invI"] * cB * cB;
+    j["nx"] = nx; j["ny"] = ny; j["cA"] = cA; j["cB"] = cB; j["k"] = kk; j["len"] = l;
+    let t = j["type"];
+    let soft = t == "spring" or (t == "distance" and j["frequency"] > 0);
+    j["soft"] = soft;
+    j["side"] = 0;
+    j["on"] = false;
+    if (kk <= 0) { return false; }
+    if (soft) {
+        let C = l - j["length"];
+        let kS = 0;
+        let cS = 0;
+        if (t == "spring" and j["stiffness"] != nil) {
+            kS = j["stiffness"]; cS = j["damping"];
+        } else {
+            let om = 6.28318530718 * j["frequency"];
+            kS = om * om / kk;
+            cS = 2 * j["dampingRatio"] * om / kk;
+        }
+        let g = tb__softGamma(kS, cS, dt);
+        j["gamma"] = g;
+        j["bias"] = C * dt * kS * g;
+        j["mass"] = 1 / (kk + g);
+        j["on"] = true;
+        return true;
+    }
+    let lo = 0;
+    let hi = 0;
+    let bilateral = false;
+    if (t == "rope") { lo = 0 - 1; hi = j["maxLength"]; }
+    else if (j["minLength"] != nil or j["maxLength"] != nil) {
+        lo = 0; hi = 1000000000;
+        if (j["minLength"] != nil) { lo = j["minLength"]; }
+        if (j["maxLength"] != nil) { hi = j["maxLength"]; }
+    } else { lo = j["length"]; hi = j["length"]; bilateral = true; }
+    j["bilateral"] = bilateral;
+    if (bilateral) { j["C"] = l - j["length"]; j["on"] = true; }
+    else if (l > hi) { j["C"] = l - hi; j["side"] = 1; j["on"] = true; }
+    else if (l < lo) { j["C"] = l - lo; j["side"] = 0 - 1; j["on"] = true; }
+    return true;
+}
+
+fun tb__jvDist(j, dt) {
+    if (j["on"] == false) { return false; }
+    let A = j["A"];
+    let B = j["B"];
+    let nx = j["nx"];
+    let ny = j["ny"];
+    let rAx = j["rAx"]; let rAy = j["rAy"]; let rBx = j["rBx"]; let rBy = j["rBy"];
+    let vAx = A["vx"] - A["angVel"] * rAy;
+    let vAy = A["vy"] + A["angVel"] * rAx;
+    let vBx = B["vx"] - B["angVel"] * rBy;
+    let vBy = B["vy"] + B["angVel"] * rBx;
+    let cdot = nx * (vBx - vAx) + ny * (vBy - vAy);
+    let imp = 0;
+    if (j["soft"]) {
+        imp = 0 - j["mass"] * (cdot + j["bias"] + j["gamma"] * j["acc"]);
+        j["acc"] = j["acc"] + imp;
+    } else {
+        imp = 0 - cdot / j["k"];
+        let na = j["acc"] + imp;
+        if (j["side"] > 0 and na > 0) { na = 0; }
+        if (j["side"] < 0 and na < 0) { na = 0; }
+        imp = na - j["acc"];
+        j["acc"] = na;
+    }
+    tb__jApply(A, B, rAx, rAy, rBx, rBy, imp * nx, imp * ny);
+    return true;
+}
+
+fun tb__jpDist(j, maxCorr) {
+    if (j["soft"] or j["k"] <= 0) { return 0; }
+    let t = j["type"];
+    tb__jFrame(j);
+    let A = j["A"];
+    let B = j["B"];
+    let dx = B["x"] + j["rBx"] - A["x"] - j["rAx"];
+    let dy = B["y"] + j["rBy"] - A["y"] - j["rAy"];
+    let l = sqrt(dx * dx + dy * dy);
+    if (l < TB_EPS) { return 0; }
+    let nx = dx / l;
+    let ny = dy / l;
+    let C = 0;
+    if (t == "rope") { C = max(l - j["maxLength"], 0); }
+    else if (t == "distance" and (j["minLength"] != nil or j["maxLength"] != nil)) {
+        let lo = 0;
+        let hi = 1000000000;
+        if (j["minLength"] != nil) { lo = j["minLength"]; }
+        if (j["maxLength"] != nil) { hi = j["maxLength"]; }
+        if (l > hi) { C = l - hi; } else if (l < lo) { C = l - lo; }
+    } else { C = l - j["length"]; }
+    if (C == 0) { return 0; }
+    let cA = j["rAx"] * ny - j["rAy"] * nx;
+    let cB = j["rBx"] * ny - j["rBy"] * nx;
+    let kk = A["invMass"] + B["invMass"] + A["invI"] * cA * cA + B["invI"] * cB * cB;
+    if (kk <= 0) { return 0; }
+    let err = abs(C);
+    let Cc = tb__clamp(C, 0 - maxCorr, maxCorr);
+    let imp = 0 - Cc / kk;
+    tb__jMove(A, B, j["rAx"], j["rAy"], j["rBx"], j["rBy"], imp * nx, imp * ny);
+    return err;
+}
+
+// ---- قيد النقطة (مفصلة/لحام) ----
+fun tb__jvPoint(j) {
+    let A = j["A"];
+    let B = j["B"];
+    let rAx = j["rAx"]; let rAy = j["rAy"]; let rBx = j["rBx"]; let rBy = j["rBy"];
+    let cx = (B["vx"] - B["angVel"] * rBy) - (A["vx"] - A["angVel"] * rAy);
+    let cy = (B["vy"] + B["angVel"] * rBx) - (A["vy"] + A["angVel"] * rAx);
+    let K = tb__jK2(j);
+    let det = K[0] * K[2] - K[1] * K[1];
+    if (abs(det) < TB_EPS) { return false; }
+    let px = 0 - (K[2] * cx - K[1] * cy) / det;
+    let py = 0 - (0 - K[1] * cx + K[0] * cy) / det;
+    j["px"] = j["px"] + px;
+    j["py"] = j["py"] + py;
+    tb__jApply(A, B, rAx, rAy, rBx, rBy, px, py);
+    return true;
+}
+
+fun tb__jpPoint(j, maxCorr) {
+    tb__jFrame(j);
+    let A = j["A"];
+    let B = j["B"];
+    let cx = B["x"] + j["rBx"] - A["x"] - j["rAx"];
+    let cy = B["y"] + j["rBy"] - A["y"] - j["rAy"];
+    let err = sqrt(cx * cx + cy * cy);
+    if (err < 0.0001) { return err; }
+    if (err > maxCorr) { cx = cx * maxCorr / err; cy = cy * maxCorr / err; }
+    let K = tb__jK2(j);
+    let det = K[0] * K[2] - K[1] * K[1];
+    if (abs(det) < TB_EPS) { return 0; }
+    let px = 0 - (K[2] * cx - K[1] * cy) / det;
+    let py = 0 - (0 - K[1] * cx + K[0] * cy) / det;
+    tb__jMove(A, B, j["rAx"], j["rAy"], j["rBx"], j["rBy"], px, py);
+    return err;
+}
+
+// ---- مفصلة (revolute): محرّك/احتكاك، نابض زاوي، حدود، ثم النقطة ----
+fun tb__jvRevolute(j, dt) {
+    let A = j["A"];
+    let B = j["B"];
+    let ii = A["invI"] + B["invI"];
+    if (ii > 0) {
+        let ang = B["angle"] - A["angle"] - j["refAngle"];
+        if (j["springStiffness"] > 0 or j["springDamping"] > 0) {
+            tb__jvAngSoft(j, A, B, ang - j["restAngle"], j["springStiffness"], j["springDamping"], dt);
+        }
+        if (j["motor"] or j["friction"] > 0) {
+            let sp = 0;
+            let lim = j["friction"] * dt;
+            if (j["motor"]) { sp = j["motorSpeed"]; lim = j["maxMotorTorque"] * dt; }
+            let cdot = B["angVel"] - A["angVel"] - sp;
+            let imp = 0 - cdot / ii;
+            let na = tb__clamp(j["motorImp"] + imp, 0 - lim, lim);
+            imp = na - j["motorImp"];
+            j["motorImp"] = na;
+            A["angVel"] = A["angVel"] - A["invI"] * imp;
+            B["angVel"] = B["angVel"] + B["invI"] * imp;
+            j["tq"] = j["tq"] + imp;
+        }
+        if (j["lower"] != nil) {
+            let C = ang - j["lower"];
+            let cdot2 = B["angVel"] - A["angVel"];
+            let imp2 = 0 - (cdot2 + max(C, 0) / dt) / ii;
+            let na2 = max(j["lowerImp"] + imp2, 0);
+            imp2 = na2 - j["lowerImp"];
+            j["lowerImp"] = na2;
+            A["angVel"] = A["angVel"] - A["invI"] * imp2;
+            B["angVel"] = B["angVel"] + B["invI"] * imp2;
+            j["tq"] = j["tq"] + imp2;
+        }
+        if (j["upper"] != nil) {
+            let C3 = j["upper"] - ang;
+            let cdot3 = A["angVel"] - B["angVel"];
+            let imp3 = 0 - (cdot3 + max(C3, 0) / dt) / ii;
+            let na3 = max(j["upperImp"] + imp3, 0);
+            imp3 = na3 - j["upperImp"];
+            j["upperImp"] = na3;
+            A["angVel"] = A["angVel"] + A["invI"] * imp3;
+            B["angVel"] = B["angVel"] - B["invI"] * imp3;
+            j["tq"] = j["tq"] - imp3;
+        }
+    }
+    tb__jvPoint(j);
+}
+
+fun tb__jpRevolute(j, maxCorr) {
+    let A = j["A"];
+    let B = j["B"];
+    let ii = A["invI"] + B["invI"];
+    let angErr = 0;
+    if (ii > 0 and (j["lower"] != nil or j["upper"] != nil)) {
+        let ang = B["angle"] - A["angle"] - j["refAngle"];
+        let C = 0;
+        if (j["lower"] != nil and ang < j["lower"]) { C = tb__clamp(ang - j["lower"] + 0.01, 0 - 0.2, 0); }
+        else if (j["upper"] != nil and ang > j["upper"]) { C = tb__clamp(ang - j["upper"] - 0.01, 0, 0.2); }
+        if (C != 0) {
+            let imp = 0 - C / ii;
+            A["angle"] = A["angle"] - A["invI"] * imp;
+            B["angle"] = B["angle"] + B["invI"] * imp;
+            angErr = abs(C);
+        }
+    }
+    return max(angErr, tb__jpPoint(j, maxCorr));
+}
+
+// ---- لحام ----
+fun tb__jvWeld(j, dt) {
+    let A = j["A"];
+    let B = j["B"];
+    let ii = A["invI"] + B["invI"];
+    if (ii > 0) {
+        if (j["frequency"] > 0) {
+            let om = 6.28318530718 * j["frequency"];
+            let kS = om * om / ii;
+            let cS = 2 * j["dampingRatio"] * om / ii;
+            tb__jvAngSoft(j, A, B, B["angle"] - A["angle"] - j["refAngle"], kS, cS, dt);
+        } else {
+            let imp = 0 - (B["angVel"] - A["angVel"]) / ii;
+            A["angVel"] = A["angVel"] - A["invI"] * imp;
+            B["angVel"] = B["angVel"] + B["invI"] * imp;
+            j["tq"] = j["tq"] + imp;
+        }
+    }
+    tb__jvPoint(j);
+}
+
+fun tb__jpWeld(j, maxCorr) {
+    let A = j["A"];
+    let B = j["B"];
+    let ii = A["invI"] + B["invI"];
+    let angErr = 0;
+    if (ii > 0 and j["frequency"] <= 0) {
+        let C = B["angle"] - A["angle"] - j["refAngle"];
+        let imp = 0 - C / ii;
+        A["angle"] = A["angle"] - A["invI"] * imp;
+        B["angle"] = B["angle"] + B["invI"] * imp;
+        angErr = abs(C);
+    }
+    return max(angErr, tb__jpPoint(j, maxCorr));
+}
+
+// ---- محرّك (motor joint) ----
+fun tb__jInitMotor(j, dt) {
+    let A = j["A"];
+    let B = j["B"];
+    j["linOff"] = [j["linOff"][0] + j["linVel"][0] * dt, j["linOff"][1] + j["linVel"][1] * dt];
+    j["angOff"] = j["angOff"] + j["angVelT"] * dt;
+    let c = cos(A["angle"]);
+    let s = sin(A["angle"]);
+    let tx = j["linOff"][0] * c - j["linOff"][1] * s;
+    let ty = j["linOff"][0] * s + j["linOff"][1] * c;
+    j["ex"] = (B["x"] + j["rBx"]) - (A["x"] + j["rAx"]) - tx;
+    j["ey"] = (B["y"] + j["rBy"]) - (A["y"] + j["rAy"]) - ty;
+    j["ea"] = B["angle"] - A["angle"] - j["angOff"];
+}
+
+fun tb__jvMotor(j, dt) {
+    let A = j["A"];
+    let B = j["B"];
+    let corr = j["correction"];
+    let ii = A["invI"] + B["invI"];
+    if (ii > 0) {
+        let cdot = B["angVel"] - A["angVel"] + corr * j["ea"] / dt;
+        let imp = 0 - cdot / ii;
+        let lim = j["maxTorque"] * dt;
+        let na = tb__clamp(j["motorImp"] + imp, 0 - lim, lim);
+        imp = na - j["motorImp"];
+        j["motorImp"] = na;
+        A["angVel"] = A["angVel"] - A["invI"] * imp;
+        B["angVel"] = B["angVel"] + B["invI"] * imp;
+        j["tq"] = j["tq"] + imp;
+    }
+    let rAx = j["rAx"]; let rAy = j["rAy"]; let rBx = j["rBx"]; let rBy = j["rBy"];
+    let cx = (B["vx"] - B["angVel"] * rBy) - (A["vx"] - A["angVel"] * rAy) + corr * j["ex"] / dt;
+    let cy = (B["vy"] + B["angVel"] * rBx) - (A["vy"] + A["angVel"] * rAx) + corr * j["ey"] / dt;
+    let K = tb__jK2(j);
+    let det = K[0] * K[2] - K[1] * K[1];
+    if (abs(det) < TB_EPS) { return false; }
+    let px = 0 - (K[2] * cx - K[1] * cy) / det;
+    let py = 0 - (0 - K[1] * cx + K[0] * cy) / det;
+    let nx = j["accX"] + px;
+    let ny = j["accY"] + py;
+    let m = sqrt(nx * nx + ny * ny);
+    let maxI = j["maxForce"] * dt;
+    if (m > maxI and m > 0) { nx = nx * maxI / m; ny = ny * maxI / m; }
+    px = nx - j["accX"];
+    py = ny - j["accY"];
+    j["accX"] = nx;
+    j["accY"] = ny;
+    j["px"] = j["px"] + px;
+    j["py"] = j["py"] + py;
+    tb__jApply(A, B, rAx, rAy, rBx, rBy, px, py);
+    return true;
+}
+
+// ---- تصحيح المواضع بعد التكامل والتصادم ----
+fun tb__jointsPos(world) {
+    let js = world["joints"];
+    let nj = len(js);
+    let maxCorr = world["jointMaxCorrection"];
+    let it = 0;
+    while (it < world["jointPosIterations"]) {
+        let worst = 0;
+        let k = 0;
+        while (k < nj) {
+            let j = js[k];
+            let t = j["type"];
+            let e = 0;
+            if (t == "distance" or t == "rope") { e = tb__jpDist(j, maxCorr); }
+            else if (t == "revolute") { e = tb__jpRevolute(j, maxCorr); }
+            else if (t == "weld") { e = tb__jpWeld(j, maxCorr); }
+            if (e > worst) { worst = e; }
+            k = k + 1;
+        }
+        if (worst < 0.001) { return it; }
+        it = it + 1;
+    }
+    return it;
+}
+
+// كسر المفاصل التي تجاوزت breakForce/breakTorque (حدث "break")
+fun tb__jointsBreak(world) {
+    let k = 0;
+    while (k < len(world["joints"])) {
+        let j = world["joints"][k];
+        let broke = false;
+        if (j["breakForce"] != nil and j["force"] > j["breakForce"]) { broke = true; }
+        if (j["breakTorque"] != nil and j["torque"] > j["breakTorque"]) { broke = true; }
+        if (broke) {
+            let f = j["force"];
+            tb_removeJoint(world, j["id"]);
+            tb__fire(world, { type: "break", frame: world["frame"], joint: j["id"], a: j["a"], b: j["b"], force: f });
+        } else {
+            k = k + 1;
+        }
+    }
+}
+
+// ---- مساعدات جاهزة: سلسلة وباب ----
+// سلسلة من links حلقة صندوقية بين (x1,y1) و(x2,y2) متصلة بمفصلات revolute.
+// opts: thickness (2)، mass (لكل حلقة)، color، startBody/endBody (معرّف جسم يُربط به الطرف)، startFixed/endFixed (تثبيت بالعالم)،
+// collide (false). تُرجع { ids, joints }. المعرّفات prefix1..prefixN والمفاصل prefix_j0..prefix_jN
+fun tb_chain(world, prefix, x1, y1, x2, y2, links, opts) {
+    let dx = (x2 - x1) / links;
+    let dy = (y2 - y1) / links;
+    let L = sqrt(dx * dx + dy * dy);
+    let ang = atan2(dy, dx);
+    let th = tb__opt(opts, "thickness", 2);
+    let ids = [];
+    let jids = [];
+    let i = 0;
+    while (i < links) {
+        let bo = { rotation: ang };
+        if (has(opts, "mass")) { bo["mass"] = opts["mass"]; }
+        if (has(opts, "color")) { bo["color"] = opts["color"]; }
+        if (has(opts, "friction")) { bo["friction"] = opts["friction"]; }
+        let id = prefix + str(i + 1);
+        tb_box(world, id, x1 + dx * (i + 0.5), y1 + dy * (i + 0.5), L, th, bo);
+        push(ids, id);
+        i = i + 1;
+    }
+    let jo = { collide: tb__opt(opts, "collide", false) };
+    if (has(opts, "breakForce")) { jo["breakForce"] = opts["breakForce"]; }
+    i = 1;
+    while (i < links) {
+        let o = { anchor: [x1 + dx * i, y1 + dy * i], collide: jo["collide"] };
+        if (has(jo, "breakForce")) { o["breakForce"] = jo["breakForce"]; }
+        let jid = prefix + "_j" + str(i);
+        tb_revoluteJoint(world, jid, ids[i - 1], ids[i], o);
+        push(jids, jid);
+        i = i + 1;
+    }
+    let sb = tb__opt(opts, "startBody", nil);
+    if (sb != nil or tb__opt(opts, "startFixed", false)) {
+        tb_revoluteJoint(world, prefix + "_j0", sb, ids[0], { anchor: [x1, y1] });
+        push(jids, prefix + "_j0");
+    }
+    let eb = tb__opt(opts, "endBody", nil);
+    if (eb != nil or tb__opt(opts, "endFixed", false)) {
+        tb_revoluteJoint(world, prefix + "_j" + str(links), eb, ids[links - 1], { anchor: [x2, y2] });
+        push(jids, prefix + "_j" + str(links));
+    }
+    return { ids: ids, joints: jids };
+}
+
+// باب: لوح طوله length وسُمكه thickness يدور حول مفصلة عند (hx, hy) باتجاه angle (0 = يمين).
+// opts: frame (جسم الإطار؛ الافتراضي العالم)، lower/upper (حدود الفتح بالراديان؛ ±π/2)،
+// closeStiffness/closeDamping (إغلاق تلقائي نحو الزاوية 0)، friction، mass، color.
+fun tb_door(world, id, hx, hy, length, thickness, opts) {
+    let ang = tb__opt(opts, "angle", 0);
+    let bo = { rotation: ang };
+    if (has(opts, "mass")) { bo["mass"] = opts["mass"]; }
+    if (has(opts, "color")) { bo["color"] = opts["color"]; }
+    tb_box(world, id, hx + cos(ang) * length / 2, hy + sin(ang) * length / 2, length, thickness, bo);
+    let frame = tb__opt(opts, "frame", nil);
+    let fa = 0;
+    if (frame != nil) { fa = tb_get(world, frame)["angle"]; }
+    let jo = { anchor: [hx, hy], lower: tb__opt(opts, "lower", 0 - 1.5707963), upper: tb__opt(opts, "upper", 1.5707963),
+               friction: tb__opt(opts, "friction", 0), springStiffness: tb__opt(opts, "closeStiffness", 0),
+               springDamping: tb__opt(opts, "closeDamping", 0) };
+    return tb_revoluteJoint(world, id + "_hinge", frame, id, jo);
 }
