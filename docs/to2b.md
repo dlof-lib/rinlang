@@ -222,5 +222,49 @@ tb_exportPlay(w, "out/play.html", {});                              // صفحة 
 محاكاة الصفحة نسخة JS مكافئة وليست مطابقة بتّاً لمحرّك Rin (مثلاً زاوية دائرة/مستطيل تُحسب بـ SAT).
 
 
-## الامتدادات
-أربعة امتدادات اختيارية فوق to2b: **joints** (مفاصل ونوابض)، **zones** (مناطق ومجالات قوى)، **ai** (توجيه وذكاء)، **level** (مراحل من نص). التفاصيل في `docs/to2b_ext.md`.
+---
+
+## الإصدار 1.4 — المفاصل والقيود (Joints & Constraints)
+
+لربط الأجسام ببعضها وبناء الآلات والأبواب والسلاسل. المثال الكامل: `examples/to2b_joints.rin`.
+
+### الدوران
+لكل جسم الآن `angle` (راديان) و`angVel` و`invI`. الدوران **يقوده نظام المفاصل** (أو `angVel` الصريح)، أما التصادم فيبقى خطّياً (الملامسة لا تُنتج عزماً)، لكن سرعة سطح الجسم الدوّار تدخل في حساب الاصطدام والاحتكاك (مراوح، مجاديف، أحزمة). الجسم المُدار يتصادم كمضلع. خيارات الجسم: `rotation` (زاوية ابتدائية)، `angVel`، `noRotate:true`، `rotate:true` (يُعلَّم للرسم). عالم: `angDamping`.
+
+### الأنواع الستة
+كلها بالتوقيع `tb_xxxJoint(world, id, bodyA, bodyB, opts)`؛ `bodyA/bodyB` معرّف جسم أو `nil` (نقطة ثابتة في العالم).
+
+| الدالة | الوظيفة | أهم الخيارات |
+|---|---|---|
+| `tb_distanceJoint` | قضيب بطول ثابت | `anchorA`/`anchorB`، `length`، `minLength`/`maxLength` (مدى)، `frequency`+`dampingRatio` (ناعم) |
+| `tb_revoluteJoint` | مفصلة عند نقطة | `anchor`، `lower`/`upper` (حدود)، `motorSpeed`+`maxMotorTorque`، `friction`، `springStiffness`/`springDamping`/`restAngle` |
+| `tb_weldJoint` | لحام (موضع + زاوية) | `anchor`، `frequency`+`dampingRatio` (لحام مرن) |
+| `tb_ropeJoint` | حبل: حدّ أقصى فقط | `anchorA`/`anchorB`، `maxLength` |
+| `tb_springJoint` | نابض | `length`، `stiffness`+`damping` أو `frequency`+`dampingRatio` |
+| `tb_motorJoint` | يقود B نحو إزاحة/زاوية هدف | `linearOffset`، `angularOffset`، `maxForce`، `maxTorque`، `linearVelocity`، `angularVelocity` |
+
+خيارات عامة: `collide` (افتراضي `false`: الجسمان المتصلان لا يتصادمان)، `breakForce`/`breakTorque` (ينكسر المفصل ويُطلق الحدث `"break"` بحقول `joint,a,b,force`)، `color`، `localA`/`localB`، `refAngle`.
+
+### مساعدات وإدارة
+- `tb_chain(world, prefix, x1,y1,x2,y2, links, opts)` سلسلة حلقات بمفصلات (`startFixed/endFixed/startBody/endBody`، `thickness`، `mass`، `breakForce`)؛ تُرجع `{ids, joints}`.
+- `tb_door(world, id, hx,hy, length, thickness, opts)` باب بمفصلة: `lower/upper`، `closeStiffness/closeDamping` (إغلاق تلقائي)، `friction`، `frame`، `angle`.
+- `tb_joint(world, spec)` من خريطة `{type,id,a,b,...}`؛ وفي `tb_scene` مفتاح `joints: [...]`.
+- `tb_removeJoint`، `tb_getJoint`، `tb_hasJoint`، `tb_jointCount`، `tb_joints`، `tb_jointsOf(world, bodyId)`.
+- أثناء التشغيل: `tb_setMotor(w,id,speed,maxTorque)`، `tb_stopMotor`، `tb_setLimits`، `tb_setMotorTarget(w,id,x,y,angle)`، `tb_setSpring`، `tb_setLength`، `tb_setAngle`، `tb_setAngularVelocity`.
+- استعلام: `tb_jointAnchors`، `tb_jointLength`، `tb_jointAngle`، `tb_jointReaction` → `{force, torque}`.
+- حذف جسم يحذف مفاصله. إعدادات العالم: `jointIterations` (10)، `jointPosIterations` (4)، `jointMaxCorrection` (4)؛ ارفعها أو `substeps` للسلاسل الطويلة المشدودة.
+
+### العرض والحفظ
+المفاصل تُرسَم في PNG/GIF وSVG (ثابت ومتحرك) والمشغّل الحي (زر «المفاصل») وصفحة اللعب (حلّال JavaScript مطابق). `tb_toJson`/`tb_fromJson` يحفظان الجسم المُدار والمفاصل؛ `tb_describe` يعدّ المفاصل و`tb_print` يسردها.
+
+```rin
+@import "lib/to2b.og.rin";
+let w = tb_world(200, 120);
+tb_setGravity(w, 0, 260);
+tb_chain(w, "bridge", 10, 40, 90, 40, 8, { startFixed: true, endFixed: true });
+tb_door(w, "door", 120, 60, 40, 3, { angle: 1.5707963, closeStiffness: 400, closeDamping: 15 });
+tb_run(w, 240, 1 / 60);
+tb_exportHtml(w, "joints.html", {});
+```
+
+> ملاحظة: الامتداد الاختياري `to2b_joints.og.rin` (بادئة `tj_`) يستعمل المفتاح `world["joints"]` بشكل مختلف؛ لا تستورد الاثنين معاً.
