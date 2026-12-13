@@ -19,7 +19,7 @@ if (fs.existsSync(lib)) Rin.registerLib('piano', fs.readFileSync(lib, 'utf8'));
     const js = '// مُصرَّف من ' + path.basename(file) + ' بواسطة RinWeb ' + Rin.version + '\n// يُنفَّذ:  new Function("G","$","$R", code)(rt.G, rt.$, Rin.R)  مع  rt = new Rin.CompiledRuntime()\n' + Rin.compileToJS(src, file) + '\n';
     if (outFile) fs.writeFileSync(outFile, js); else process.stdout.write(js);
   } else if (cmd === 'bundle') {
-    const ext = path.extname(file), type = ext === '.indsin' ? 'text/indsin' : (ext === '.pia' ? 'text/piano' : (/<Column|<Row|<Rin>|<Card/.test(src) ? 'text/indsin' : 'text/rin'));
+    const ext = path.extname(file), type = (ext === '.indsin' || ext === '.nasij' || ext === '.nsj') ? 'text/nasij' : (ext === '.pia' ? 'text/piano' : (/<Column|<Row|<Rin>|<Card/.test(src) ? 'text/indsin' : 'text/rin'));
     const dist = path.join(__dirname, '..', 'dist'); const rinJs = fs.readFileSync(path.join(dist, 'rin-web.js'), 'utf8'), pianoJs = fs.existsSync(path.join(dist, 'rin-piano.js')) ? fs.readFileSync(path.join(dist, 'rin-piano.js'), 'utf8') : '';
     const html = '<!doctype html>\n<html lang="ar" dir="rtl">\n<head>\n<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">\n<title>' + path.basename(file) + '</title>\n<script>' + rinJs.replace(/<\/script/g, '<\\/script') + '</script>\n<script>' + pianoJs.replace(/<\/script/g, '<\\/script') + '</script>\n</head>\n<body>\n<div id="app"></div>\n<script type="' + type + '" data-target="#app">\n' + src.replace(/<\/script/g, '<\\/script') + '\n</script>\n</body>\n</html>\n';
     fs.writeFileSync(outFile || file.replace(/\.[^.]+$/, '') + '.html', html);
