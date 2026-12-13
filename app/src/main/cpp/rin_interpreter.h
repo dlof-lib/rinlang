@@ -1081,6 +1081,7 @@ private:
     void registerNativesPrintLayout(); // rin_print_layout.cpp — سمات print: مسافات/تنسيق/تعليم/تخطيط + layoutText/fmtNumber/showSpaces (docs/print-layout.md)
     void registerNativesLock();     // rin_lock.cpp — main.lock: خزنة الأسرار المشفّرة
     void registerNativesRintwist(); // rin_rintwist.cpp — rintwist.get / fmt / stack
+    void registerNativesDom();      // rin_expr_host.cpp — document.* / element.* / ui(): «Rin هي JS لـ indsin» (indsin/rin_indsin_dom.h)
     void registerNativesCapture();  // rin_expr_host.cpp — captureOutput/capture/indsin.run: استدعاء دالة والتقاط ما تطبعه (جسر <<...>>)
     // يستدعي دالة Rin (FUNCTION أو اسم fun/native) ويلتقط كل ما طبعته إلى captured بدل أن يبقى في ناتج البرنامج.
     Value captureCall(const Value& callee, std::vector<Value>& args, int line, std::string& captured);
