@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rin = JS لـ indsin</title>
+<script src="../dist/rin-web.js"></script></head>
+<body><div id="app"></div>
+<script type="text/indsin" data-target="#app">
+<warp count={0} />
+<warp name={""} />
+
+<Rin>
+// مكوّن تعرّفه Rin: دالة تُرجع شجرة ui()
+fun Badge(props, kids) {
+  return ui("Chip", {id: props.id, text: "★ " + props.text});
+}
+component("Tag2", fun(props) { return ui("Text", {text: "tag:" + props.label}); });
+</Rin>
+
+<Column#root gap=12 padding=16>
+  <Text#title size=title>العدّاد: {count}</Text>
+  <Row#bar gap=8>
+    <Button#inc>زيادة</Button>
+    <Button#dec>إنقاص</Button>
+    <Button#add>إضافة عنصر</Button>
+  </Row>
+  <Input#nm value={name} placeholder="الاسم" />
+  <Text#hello>مرحبا {name}</Text>
+  <Column#list gap=4></Column>
+  <Badge#b1 text="مكوّن" />
+  <Tag2 label="x" />
+</Column>
+
+<Rin defer>
+let n = 0;
+document.byId("inc").on("tap", fun() { count += 1; });
+el("dec").on("tap", fun(ev) { count = count - 1; });
+document.byId("add").on("tap", fun() {
+  n += 1;
+  let row = document.byId("list").append(ui("Text", {id: "row", text: "عنصر " + n}));
+  row.addClass("added");
+});
+document.on("Text", "tap", fun(ev) { qs("#title").css("outline", "1px solid red"); });
+ready(fun() { document.byId("hello").set("color", "#0a0"); document.title = "جاهز"; });
+every(200, fun() { n = n; });
+</Rin>
+</script>
+</body></html>
