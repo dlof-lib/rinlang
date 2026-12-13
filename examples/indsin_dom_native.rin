@@ -1,0 +1,23 @@
+// «Rin هي JS لـ indsin» في المحرّك الأصلي: document.* و element.* تتحكم بشجرة الواجهة الحيّة
+<warp count={0} />
+
+<Column#root gap=12 padding=16>
+  <Text#title size=title>Count: {count}</Text>
+  <Button#inc onTap={count = count + 1}>Add</Button>
+  <Button#add>Add row</Button>
+  <Button#clr>Clear rows</Button>
+  <Column#list gap=4></Column>
+</Column>
+
+let n = 0;
+fun onAdd(ev) {
+  n += 1;
+  element.append(document.byId("list"), ui("Text", {"id": "row", "text": "row " + n}));
+}
+fun onClear() { element.clear(document.byId("list")); }
+fun setup() {
+  element.on(document.byId("add"), "tap", onAdd);
+  element.on(document.byId("clr"), "tap", onClear);
+  element.set(document.byId("title"), {"color": "#00aa00", "size": "heading"});
+}
+document.ready(setup);
