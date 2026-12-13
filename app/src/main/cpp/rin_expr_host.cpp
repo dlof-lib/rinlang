@@ -6,6 +6,7 @@
 //  `.member`، استدعاء الدوال الأصلية و`fun` المعرَّفة، Set/Array/Map ... بدلالات اللغة نفسها.
 //  يُضمَّن في نهاية rin_interpreter.cpp (مثل rin_set.cpp) فلا تغيير في ملفات البناء.
 // ============================================================================
+#include "indsin/rin_indsin_dom.h"
 #include "rin_interpreter.h"
 
 namespace rin {
@@ -116,6 +117,132 @@ Value Interpreter::captureCall(const Value& callee, std::vector<Value>& args, in
     }
     restore();
     return ret;
+}
+
+
+// ---------------------------------------------------------------------------------------------------------
+// DOM لـ Rin (indsin/rin_indsin_dom.h): Rin بالنسبة لـ indsin كما JS بالنسبة لـ HTML.
+// الدوال تعمل على جلسة indsin الجارية (indsin::dom::current())، وتُعلِّم الحالة dirty فيعيد المضيف التخطيط.
+// خارج جلسة (CLI عادي) تفشل بخطأ واضح بدل أن تتجاهل.
+// ---------------------------------------------------------------------------------------------------------
+void Interpreter::registerNativesDom() {
+    using V = Value;
+    auto argc = [](const char* fn, std::vector<Value>& a, size_t lo, size_t hi, int line) {
+        if (a.size() < lo || a.size() > hi)
+            throw RinError(std::string(fn) + "() expects " + std::to_string(lo) + (hi != lo ? ".." + std::to_string(hi) : std::string()) + " argument(s)", line);
+    };
+    auto strArg = [](const char* fn, std::vector<Value>& a, size_t i, int line) -> std::string {
+        if (a[i].type != V::Type::STRING) throw RinError(std::string(fn) + "(): argument " + std::to_string(i + 1) + " must be a string", line);
+        return a[i].str;
+    };
+    auto arr = [](const std::vector<indsin::StrandPtr>& v) {
+        auto out = std::make_shared<ArrayData>();
+        for (auto& s : v) out->push_back(indsin::dom::handleOf(s));
+        return V::makeArray(out);
+    };
+
+    natives["ui"] = [argc](std::vector<Value>& a, int line) -> Value {      // ui(kind, props?, children?) — عقدة تُمرَّر إلى element.append
+        argc("ui", a, 1, 3, line);
+        auto m = std::make_shared<MapData>();
+        m->push_back({V::string("kind"), a[0]});
+        m->push_back({V::string("props"), a.size() > 1 ? a[1] : V::makeMap(std::make_shared<MapData>())});
+        m->push_back({V::string("children"), a.size() > 2 ? a[2] : V::makeArray(std::make_shared<ArrayData>())});
+        return V::makeMap(m);
+    };
+    natives["document.ready"] = [this, argc](std::vector<Value>& a, int line) -> Value {
+        argc("document.ready", a, 1, 1, line);
+        indsin::dom::State* st = indsin::dom::current();
+        if (st && st->ready) { std::vector<Value> none; callValue(a[0], none, line); }
+        else if (st) st->readyQ.push_back(a[0]);
+        else throw RinError("document.ready(): no indsin session is running", line);
+        return V::nil();
+    };
+    natives["document.byId"] = [argc, strArg](std::vector<Value>& a, int line) -> Value {
+        argc("document.byId", a, 1, 1, line);
+        auto& st = indsin::dom::need(line); std::string id = strArg("document.byId", a, 0, line);
+        if (!id.empty() && id[0] == '#') id.erase(0, 1);
+        auto s = indsin::findById(st.root, id);
+        return s ? indsin::dom::handleOf(s) : V::nil();
+    };
+    natives["document.query"] = [argc, strArg](std::vector<Value>& a, int line) -> Value {
+        argc("document.query", a, 1, 1, line);
+        auto& st = indsin::dom::need(line);
+        auto r = indsin::dom::query(st.root, strArg("document.query", a, 0, line), true);
+        return r.empty() ? V::nil() : indsin::dom::handleOf(r[0]);
+    };
+    natives["document.queryAll"] = [argc, strArg, arr](std::vector<Value>& a, int line) -> Value {
+        argc("document.queryAll", a, 1, 1, line);
+        auto& st = indsin::dom::need(line);
+        return arr(indsin::dom::query(st.root, strArg("document.queryAll", a, 0, line), false));
+    };
+    natives["element.get"] = [argc, strArg](std::vector<Value>& a, int line) -> Value {
+        argc("element.get", a, 2, 2, line);
+        return indsin::dom::getAttr(indsin::dom::strandOf(a[0], line), strArg("element.get", a, 1, line));
+    };
+    natives["element.set"] = [argc, strArg](std::vector<Value>& a, int line) -> Value {   // element.set(el, key, value) | element.set(el, {k: v, …})
+        argc("element.set", a, 2, 3, line);
+        auto s = indsin::dom::strandOf(a[0], line); auto& st = indsin::dom::need(line);
+        if (a.size() == 2) {
+            if (a[1].type != V::Type::MAP || !a[1].map) throw RinError("element.set(el, map) expects a map of properties", line);
+            for (auto& kv : *a[1].map) if (kv.first.type == V::Type::STRING) indsin::dom::setAttr(st, s, kv.first.str, kv.second);
+        } else indsin::dom::setAttr(st, s, strArg("element.set", a, 1, line), a[2]);
+        return a[0];
+    };
+    natives["element.children"] = [argc, arr](std::vector<Value>& a, int line) -> Value {
+        argc("element.children", a, 1, 1, line);
+        return arr(indsin::dom::strandOf(a[0], line)->children);
+    };
+    natives["element.query"] = [argc, strArg, arr](std::vector<Value>& a, int line) -> Value {
+        argc("element.query", a, 2, 2, line);
+        auto r = indsin::dom::query(indsin::dom::strandOf(a[0], line), strArg("element.query", a, 1, line), true);
+        return r.empty() ? V::nil() : indsin::dom::handleOf(r[0]);
+    };
+    natives["element.queryAll"] = [argc, strArg, arr](std::vector<Value>& a, int line) -> Value {
+        argc("element.queryAll", a, 2, 2, line);
+        return arr(indsin::dom::query(indsin::dom::strandOf(a[0], line), strArg("element.queryAll", a, 1, line), false));
+    };
+    natives["element.on"] = [argc, strArg](std::vector<Value>& a, int line) -> Value {   // element.on(el, "tap"|"longpress"|"doubletap", fn)
+        argc("element.on", a, 3, 3, line);
+        auto s = indsin::dom::strandOf(a[0], line); auto& st = indsin::dom::need(line);
+        if (a[2].type != V::Type::FUNCTION) throw RinError("element.on(el, event, fn): fn must be a function", line);
+        std::string ev = strArg("element.on", a, 1, line);
+        if (ev == "click" || ev == "press") ev = "tap";
+        st.handlers.push_back({s->name, ev, a[2]});
+        return a[0];
+    };
+    natives["element.off"] = [argc, strArg](std::vector<Value>& a, int line) -> Value {
+        argc("element.off", a, 1, 2, line);
+        auto s = indsin::dom::strandOf(a[0], line); auto& st = indsin::dom::need(line);
+        std::string ev = a.size() > 1 ? strArg("element.off", a, 1, line) : std::string();
+        size_t before = st.handlers.size();
+        st.handlers.erase(std::remove_if(st.handlers.begin(), st.handlers.end(), [&](const indsin::dom::State::Handler& h) { return h.target == s->name && (ev.empty() || h.event == ev); }), st.handlers.end());
+        return V::num((double)(before - st.handlers.size()));
+    };
+    natives["element.append"] = [argc](std::vector<Value>& a, int line) -> Value {      // element.append(parent, ui(...)) → مقبض العنصر الجديد
+        argc("element.append", a, 2, 2, line);
+        auto parent = indsin::dom::strandOf(a[0], line); auto& st = indsin::dom::need(line);
+        st.pending.clear();
+        auto child = indsin::dom::buildFromSpec(st, a[1], parent->name, (int)parent->children.size(), line);
+        st.pending.clear();
+        parent->children.push_back(child); st.dirty = st.structural = true;
+        return indsin::dom::handleOf(child);
+    };
+    natives["element.remove"] = [argc](std::vector<Value>& a, int line) -> Value {
+        argc("element.remove", a, 1, 1, line);
+        auto s = indsin::dom::strandOf(a[0], line); auto& st = indsin::dom::need(line);
+        auto p = indsin::dom::parentOf(st.root, s);
+        if (!p) throw RinError("element.remove(): cannot remove the root element", line);
+        p->children.erase(std::remove(p->children.begin(), p->children.end(), s), p->children.end());
+        indsin::dom::dropHandlers(st, s); st.dirty = st.structural = true;
+        return V::nil();
+    };
+    natives["element.clear"] = [argc](std::vector<Value>& a, int line) -> Value {
+        argc("element.clear", a, 1, 1, line);
+        auto s = indsin::dom::strandOf(a[0], line); auto& st = indsin::dom::need(line);
+        for (auto& c : s->children) indsin::dom::dropHandlers(st, c);
+        s->children.clear(); st.dirty = st.structural = true;
+        return a[0];
+    };
 }
 
 void Interpreter::registerNativesCapture() {
