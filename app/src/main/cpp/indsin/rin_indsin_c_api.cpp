@@ -13,6 +13,7 @@
 #include "rin_indsin_textfx.h"     // TextAnimation/TypeWriter/TextReveal/…
 #include "rin_indsin_a11y.h"       // AriaLabel/AltText/ScreenReader/ReadingOrder/…
 #include "rin_indsin_responsive.h" // <key>_<breakpoint> attribute overrides
+#include "rin_indsin_dom.h"        // DOM لـ Rin: document.byId / element.set / element.on …
 #include <cstring>
 #include <cstdlib>
 #include <sstream>
@@ -69,6 +70,7 @@ struct IndsinSession {
     indsin::TextFxRuntime textFxRuntime;          // حركة النص (rin_indsin_textfx.h)
     indsin::a11y::LiveRegionTracker liveTracker;  // إعلانات aria_live عند تغيّر النص
     bool animating = false; // set by relayout() below; read back into every JSON envelope
+    indsin::dom::State dom;  // «Rin هي JS لـ indsin»: معالجات element.on وطابور ready وعلامات dirty (rin_indsin_dom.h)
 };
 
 // يثبّت مضيف تقييم Rin لهذه الجلسة طوال نداء واحد: كل خاصية تُعاد قراءتها (نقرة/تحديث/تحميل ساخن)
@@ -76,8 +78,9 @@ struct IndsinSession {
 struct SessionRinHost {
     indsin::InterpreterExprHost host;
     indsin::ScopedRinHost scope;
+    indsin::dom::Scope domScope;   // document.* / element.* تخاطب هذه الجلسة طوال النداء
     explicit SessionRinHost(IndsinSession* s)
-        : host([s] { return s->interp.get(); }, s->containerName), scope(&host) {}
+        : host([s] { return s->interp.get(); }, s->containerName), scope(&host), domScope(&s->dom) { s->dom.root = s->state.fabric; }
 };
 
 double nowMsFor(IndsinSession* sess) {
@@ -155,6 +158,37 @@ void rebuildIndex(IndsinSession* sess) {
     sess->index.clear();
     if (sess->state.ok && sess->state.fabric) indsin::buildIndex(sess->state.fabric, sess->index);
 }
+// ---- DOM لـ Rin: بعد أي معالج يغيّر الشجرة ⇒ فهرس (إن تغيّرت البنية) + تجزئة + تخطيط
+void domFinish(IndsinSession* sess) {
+    auto& d = sess->dom;
+    if (!d.dirty || !sess->state.ok) return;
+    if (d.structural) rebuildIndex(sess);
+    indsin::recomputeHashes(sess->state.fabric);
+    relayout(sess);
+    d.dirty = d.structural = false;
+}
+// يشغّل معالجات element.on(el, ev, fn) على مسار الإيماءة (فقاعة من الورقة إلى الجذر) ثم يطبّق تغييرات DOM
+void domGesture(IndsinSession* sess, const char* ev, double x, double y, indsin::TapResult& r) {
+    if (!sess->dom.handlers.empty() && ev) {
+        std::vector<indsin::StrandPtr> path;
+        if (indsin::hitTestPath(sess->state.fabric, x, y, path)) {
+            std::string err;
+            int ran = indsin::dom::fire(sess->dom, *sess->interp, ev, path, x, y, err);
+            if (ran > 0) r.handled = true;
+            if (!err.empty() && r.error.empty()) r.error = err;
+        }
+    }
+    domFinish(sess);
+}
+// بعد بناء الواجهة أول مرة: يشغّل document.ready(fn) المسجَّلة أثناء تنفيذ البرنامج
+void domReady(IndsinSession* sess) {
+    SessionRinHost host(sess);
+    std::string err;
+    indsin::dom::runReady(sess->dom, *sess->interp, err);
+    if (!err.empty()) std::fprintf(stderr, "[indsin] document.ready: %s\n", err.c_str());
+    domFinish(sess);
+}
+
 // Overlay Engine (rin_indsin_overlay.h): serializes the current overlay layer so a renderer can
 // draw scrim + correct z-order without having to re-derive "which Strand ids are overlays" by
 // re-walking attrs itself -- the JSON already has the corrected on-screen x/y for each overlay
@@ -325,12 +359,13 @@ RIN_API void* rin_indsin_session_create(const char* source, int rootWidth) {
     // not a throwaway one -- so the exact same Interpreter instance (with its containers/chat
     // state/etc. already populated by this real run) is reused by every subsequent onTap via
     // Needle, instead of a brand-new empty Interpreter being created per tap or per session.
-    sess->state = indsin::runColdPipelineWithRuntime(source ? source : "", *sess->interp);
+    { indsin::dom::Scope domScope(&sess->dom);   // document.ready(fn) المسجَّلة أثناء تشغيل البرنامج تنتظر بناء الواجهة
+    sess->state = indsin::runColdPipelineWithRuntime(source ? source : "", *sess->interp); }
     // Mark seeded immediately: the run() above already executed the whole program (container
     // bodies, top-level funs hoisted, etc.), so Needle's own lazy "seed once on first tap" path
     // in dispatchTap (rin_indsin_needle.h) must NOT run() this same Interpreter a second time --
     // that would double every side effect (chat messages appended twice, docs inserted twice, ...).
-    if (sess->state.ok) { sess->interpSeeded = true; relayout(sess); rebuildIndex(sess); }
+    if (sess->state.ok) { sess->interpSeeded = true; relayout(sess); rebuildIndex(sess); domReady(sess); }
     return sess;
 }
 
@@ -339,8 +374,9 @@ RIN_API void* rin_indsin_session_create_for_container(const char* source, const 
     if (!sess) return nullptr;
     sess->rootWidth = rootWidth > 0 ? rootWidth : 390;
     sess->containerName = containerName ? containerName : "";
-    sess->state = indsin::runColdPipelineForContainerWithRuntime(source ? source : "", containerName ? containerName : "", *sess->interp);
-    if (sess->state.ok) { sess->interpSeeded = true; relayout(sess); rebuildIndex(sess); } // see rin_indsin_session_create's comment
+    { indsin::dom::Scope domScope(&sess->dom);
+    sess->state = indsin::runColdPipelineForContainerWithRuntime(source ? source : "", containerName ? containerName : "", *sess->interp); }
+    if (sess->state.ok) { sess->interpSeeded = true; relayout(sess); rebuildIndex(sess); domReady(sess); } // see rin_indsin_session_create's comment
     return sess;
 }
 
@@ -413,6 +449,7 @@ RIN_API char* rin_indsin_session_tap(void* sessionPtr, double x, double y) {
                                                         sess->state.program, sess->overlayLayer, x, y,
                                                         nullptr, nullptr,
                                                         sess->interp.get(), &sess->interpSeeded);
+    domGesture(sess, "tap", x, y, tap);                 // element.on(el, "tap", fn)
     const bool fxFired = fireGestureEffects(sess, "effect_tap", x, y);
     refreshExternalReads(sess, tap.changedWarpNames);   // حقول الحاويات التي غيّرها المعالج (مثل callApi) تُحدِّث الواجهة
 
@@ -516,6 +553,7 @@ RIN_API char* rin_indsin_session_long_press(void* sessionPtr, double x, double y
                                                             sess->state.program, sess->overlayLayer, x, y,
                                                             nullptr, nullptr,
                                                             sess->interp.get(), &sess->interpSeeded);
+    domGesture(sess, "longpress", x, y, g);
     return respondToGesture(sess, g, "effect_longpress", x, y);
 }
 
@@ -527,6 +565,7 @@ RIN_API char* rin_indsin_session_double_tap(void* sessionPtr, double x, double y
                                                             sess->state.program, sess->overlayLayer, x, y,
                                                             nullptr, nullptr,
                                                             sess->interp.get(), &sess->interpSeeded);
+    domGesture(sess, "doubletap", x, y, g);
     return respondToGesture(sess, g, "effect_doubletap", x, y);
 }
 
@@ -538,6 +577,7 @@ RIN_API char* rin_indsin_session_hover(void* sessionPtr, double x, double y, int
                                                         sess->state.program, sess->overlayLayer, x, y,
                                                         entering != 0, nullptr, nullptr,
                                                         sess->interp.get(), &sess->interpSeeded);
+    domGesture(sess, entering ? "hover" : "leave", x, y, g);
     return respondToGesture(sess, g, entering ? "effect_hover" : nullptr, x, y);
 }
 
