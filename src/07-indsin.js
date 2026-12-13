@@ -20,9 +20,12 @@ const KINDS = {
   sheet:['div','sheet'],fab:['button','fab'],meter:['meter','meter'],rating:['div','rating'],steps:['ol','steps'],breadcrumb:['nav','breadcrumb'],pagination:['nav','pagination'],
   alert:['div','banner'],tabpanel:['div','box'],stat:['div','stat'],progressring:['div','progressring'],sparkline:['div','sparkline'],barchart:['div','barchart'],
   donut:['div','donut'],piano:['img','image',1],datatable:['div','datatable'],dropdown:['details','dropdown'],marquee:['div','marquee'],loop:['div','box'],view:['div','box'],
+  // ---- Nasij (نسيج): عناصر إضافية (assets/nasij-widgets.js) ----
+  stepper:['div','stepper'],segmented:['div','segmented'],otp:['div','otp'],calendar:['div','calendar'],countdown:['span','countdown'],clock:['span','clock'],gauge:['div','gauge'],
+  copy:['button','copy'],markdown:['div','markdown'],typewriter:['p','typewriter'],toast:['div','toast'],bubble:['div','bubble'],dot:['span','dot'],if:['div','if'],
 };
 const EVENTS = { onTap:'click', onClick:'click', onPress:'click', onChange:'change', onInput:'input', onSubmit:'submit', onFocus:'focus', onBlur:'blur', onHover:'mouseenter',
-  onLongPress:'contextmenu', onVisible:'in-visible', onClose:'in-close', onSwipeLeft:'in-swipel', onSwipeRight:'in-swiper', onKey:'keydown' };
+  onLongPress:'contextmenu', onVisible:'in-visible', onClose:'in-close', onSwipeLeft:'in-swipel', onSwipeRight:'in-swiper', onKey:'keydown', onDone:'in-done', onCopy:'in-copy', onComplete:'in-complete' };
 const ROOT_ONLY = new Set(['screen','canvas_width','canvas_height','canvas_bg','dark','theme']);
 const SCREENS = { watch:[184,224], phone_small:[360,640], phone:[390,844], phone_large:[430,932], foldable:[673,841], square:[600,600], tablet:[768,1024] };
 const ACTIONS = new Set(['increment','decrement','toggle','set','seek','scrollTo','show','hide','enable','disable','select','unselect','focus','blur','reset','submit','multiply','negate','swap','copy']);
@@ -92,6 +95,11 @@ function exprAst(code, line) {
 const isConst = e => (e.t === 'lit' && !!e.const) || e.t === 'num' || e.t === 'str' || e.t === 'bool' || e.t === 'nil' || (e.t === 'un' && isConst(e.e)) || (e.t === 'arr' && e.items.every(isConst));
 function litStr(e) { if (!e) return null; if (e.t === 'lit') { if (!e.const) return null; const v = e.v; return typeof v === 'string' ? v : (typeof v === 'number' ? numStr(v) : (typeof v === 'boolean' ? (v ? 'true' : 'false') : null)); } if (e.t === 'str') return e.v; if (e.t === 'num') return numStr(e.v); if (e.t === 'bool') return e.v ? 'true' : 'false'; return null; }
 
+function parseRinAttrs(str) {
+  const o = {}; const re = /([A-Za-z_][\w\-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g; let m;
+  while ((m = re.exec(str))) o[m[1]] = m[2] !== undefined ? m[2] : (m[3] !== undefined ? m[3] : (m[4] !== undefined ? m[4] : true));
+  return o;
+}
 // ---------------------------------------------------------------- لون الشاشة والثيم
 class LinkedMap extends Map {                 // عموميات المفسّر: متغيرات warp تعيش في حالة indsin S
   constructor(S, names) { super(); this.S = S; this.names = names; }
@@ -102,12 +110,18 @@ class LinkedMap extends Map {                 // عموميات المفسّر: 
 
 /** يصرِّف مصدر indsin إلى {html, css, bindings, handlers, rinCode, warps, containers} */
 function compileIndsin(source, interp, pre) {
-  let rin = '', src = '', roots; const containers = [];
+  let rin = '', src = '', roots; const containers = []; const rinBlocks = [];
   const warps = new Set((pre && pre.warps) || []);
   if (pre) roots = pre.roots;                      // شجرة جاهزة (واجهة ui() من Rin)
   else {
     src = stripComments(U.enc(source));
-    src = src.replace(/<Rin>([\s\S]*?)<\/Rin>/g, (_, c) => { rin += c + '\n'; return '\n'.repeat((c.match(/\n/g) || []).length); });
+    // <Rin>…</Rin> شيفرة إعداد (تُشغَّل قبل بناء الواجهة) · <Rin defer> أو <Rin ready> بعد بنائها · <Rin src="f.rin" /> ملف خارجي (كـ <script src defer>)
+    src = src.replace(/<Rin((?:\s+[^>]*?)?)\/>|<Rin((?:\s+[^>]*?)?)>([\s\S]*?)<\/Rin\s*>/g, (all, a1, a2, c) => {
+      const at = parseRinAttrs(a1 !== undefined ? a1 : (a2 || '')); c = c || '';
+      if (at.src || at.defer || at.ready) rinBlocks.push({ code: c, src: at.src || null, defer: !!(at.defer || at.ready) });
+      else rin += c + '\n';
+      return '\n'.repeat((all.match(/\n/g) || []).length);
+    });
     rin = rin.replace(/@container\.(storage|api)=([A-Za-z_][A-Za-z0-9_]*)([\s\S]*?)\.end\/container\.\1/g, (_, kind, name, body) => {
       containers.push({ kind, name, body }); return '\n'.repeat((body.match(/\n/g) || []).length);
     });
@@ -117,12 +131,22 @@ function compileIndsin(source, interp, pre) {
   }
   const warpTags = roots.filter(r => r.kind.toLowerCase() === 'warp');
   for (const w of warpTags) for (const a of w.attrs) warps.add(a.key);
+  // <Define name="Price" props="label,amount=0"> … <Slot/> … </Define> ثم <Price label="x" amount={n}>…</Price> — مكوّنات بالوسوم بلا شيفرة Rin
+  const defs = new Map();
+  roots = roots.filter(r => {
+    if (r.kind.toLowerCase() !== 'define') return true;
+    const strip = c => (c || '').replace(/^"|"$/g, '');
+    const nm = strip((r.attrs.find(a => a.key === 'name') || {}).code), pr = strip((r.attrs.find(a => a.key === 'props') || {}).code);
+    if (!nm) throw new RinError('E0012', '<Define> needs name="…"', r.line);
+    const props = pr.split(',').map(x => x.trim()).filter(Boolean).map(x => { const i = x.indexOf('='); return i < 0 ? { name: x } : { name: x.slice(0, i).trim(), def: x.slice(i + 1).trim() }; });
+    defs.set(nm.toLowerCase(), { name: nm, props, tpl: r.children, text: r.text, line: r.line }); return false;
+  });
   const view = roots.filter(r => r.kind !== 'Theme' && r.kind.toLowerCase() !== 'warp');
   if (!view.length) throw new RinError('E0012', 'no UI root element found (expected a tag such as <Column>)', 1);
-  const st = { used: new Set(), bindings: [], handlers: [], theme: {}, screen: '', cw: 0, ch: 0, locals: [], warps, containers: new Set(containers.map(c => c.name)), diags: [] };
+  const st = { used: new Set(), bindings: [], handlers: [], theme: {}, screen: '', cw: 0, ch: 0, locals: [], warps, containers: new Set([].concat((pre && pre.containers) ? Array.from(pre.containers) : [], containers.map(c => c.name))), diags: [] };
   const uid = (node) => {
     const base = node.name || 'n' + node.anon; let id = 'i-' + base, c = id, k = 2;
-    while (st.used.has(c)) c = id + '-' + k++; st.used.add(c); return c;
+    while (st.used.has(c) || (pre && pre.exists && pre.exists(c))) c = id + '-' + k++; st.used.add(c); return c;
   };
   for (const t of roots.filter(r => r.kind === 'Theme')) for (const a of t.attrs) { const e = exprAst(a.code, a.line); const s = litStr(e); if (s !== null && a.key !== 'active' && a.key !== 'dark' && a.key !== 'mode') st.theme[a.key] = s; }
   const isLocal = n => st.locals.some(l => l.has(n));
@@ -139,9 +163,70 @@ function compileIndsin(source, interp, pre) {
     return interp.expr(ast);
   };
 
+
+  // ---------------------------------------------------------------- مكوّنات Rin: دالة تُرجع شجرة ui() تحلّ محل وسم مخصّص
+  const compCounter = { n: 5000 }; let compDepth = 0;
+  function findComponent(kind) {
+    if (interp.components.has(kind)) return interp.components.get(kind);
+    const nm = U.enc(kind); if (interp.has(nm)) { const f = interp.get(nm); if (typeof f === 'function' && !f.builtin) return f; }
+    return null;
+  }
+  function attrValue(a) {                                  // قيمة سمة لمكوّن: ثابتة وقت الترجمة، والمعالجات كسولة
+    const ast = a.ast || exprAst(a.code, a.line); const f = evalCode(ast);
+    if (EVENTS[a.key] && !(ast.t === 'fn' || ast.t === 'var' || ast.t === 'lit')) { const g = function () { return f(new Env(interp.globals)); }; g.arity = 0; g.rinName = 'handler'; return g; }
+    return f(new Env(interp.globals));
+  }
+  function markupToUi(node) {
+    const m = new RMap(); m.set('kind', U.enc(node.kind)); if (node.name) m.set('id', U.enc(node.name));
+    const props = new RMap(); for (const a of node.attrs) props.set(U.enc(a.key), attrValue(a)); m.set('props', props);
+    const kids = node.text.map(t => t).concat(node.children.map(markupToUi)); m.set('children', kids); return m;
+  }
+  function expandComponent(v, fn) {
+    if (++compDepth > 40) { compDepth = 0; throw new RinError('E0012', 'component `' + v.kind + '` expands recursively without end', v.line); }
+    try {
+      const props = new RMap(); for (const a of v.attrs) props.set(U.enc(a.key), attrValue(a));
+      if (v.text.length && !props.has('text')) props.set('text', v.text.join(' '));
+      if (v.name && !props.has('id')) props.set('id', U.enc(v.name));
+      const kids = v.text.map(t => t).concat(v.children.map(markupToUi));
+      let out = domCall(fn, [props, kids]);
+      if (out === null || out === undefined) return null;
+      if (Array.isArray(out)) { const w = new RMap(); w.set('kind', 'Container'); w.set('props', new RMap()); w.set('children', out); out = w; }
+      return uiNodeFromRin(out, compCounter);
+    } finally { compDepth--; }
+  }
+
+  // ---------------------------------------------------------------- <Define>/<Slot>: استبدال نصي للخصائص ثم إدراج أبناء موضع الاستدعاء
+  let defDepth = 0;
+  const substCode = (code, map) => String(code).split(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/).map((p, i) => i % 2 ? p : p.replace(/(?<![.\w])[A-Za-z_]\w*/g, id => Object.prototype.hasOwnProperty.call(map, id) ? map[id] : id)).join('');
+  const substText = (t, map) => { let out = '', i = 0; while (i < t.length) { const j = t.indexOf('{', i); if (j < 0) { out += t.slice(i); break; } const e = matchBrace(t, j); if (e < 0) { out += t.slice(i); break; } out += t.slice(i, j + 1) + substCode(t.slice(j + 1, e), map) + '}'; i = e + 1; } return out; };
+  function cloneSub(n, map, call) {
+    const o = { kind: n.kind, name: n.name, attrs: n.attrs.map(a => ({ key: a.key, line: a.line, code: substCode(a.code, map) })), children: [], text: n.text.map(t => substText(t, map)), line: n.line };
+    if (!o.name) o.anon = ++compCounter.n;
+    for (const c of n.children) { if (c.kind.toLowerCase() === 'slot') { o.children.push(...call.children); o.text.push(...call.text); } else o.children.push(cloneSub(c, map, call)); }
+    return o;
+  }
+  function expandDefine(v, def) {
+    if (++defDepth > 40) { defDepth = 0; throw new RinError('E0012', '<' + def.name + '> expands recursively without end', v.line); }
+    try {
+      const map = {}; for (const p of def.props) { const a = v.attrs.find(x => x.key === p.name); map[p.name] = '(' + (a ? a.code : (p.def !== undefined ? p.def : 'nil')) + ')'; }
+      const kids = def.tpl.map(c => cloneSub(c, map, v));
+      const root = kids.length === 1 ? kids[0] : { kind: 'Container', name: '', attrs: [], children: kids, text: [], line: v.line, anon: ++compCounter.n };
+      for (const a of v.attrs) if (!def.props.some(p => p.name === a.key)) { const k = root.attrs.findIndex(x => x.key === a.key); const na = { key: a.key, line: a.line, code: a.code }; if (k >= 0) root.attrs[k] = na; else root.attrs.push(na); }
+      if (v.name) root.name = v.name;
+      return root;
+    } finally { defDepth--; }
+  }
+
   function emit(v, depth, isRoot) {
     if (v.kind === 'Each') return emitEach(v, depth);
-    const lk = v.kind.toLowerCase(); const info = KINDS[lk] || ['div', 'custom']; const known = !!KINDS[lk];
+    const lk = v.kind.toLowerCase();
+    if (!KINDS[lk] && defs.has(lk)) return emit(expandDefine(v, defs.get(lk)), depth, isRoot);
+    if (lk === 'if') v = Object.assign({}, v, { attrs: v.attrs.map(a => (a.key === 'when' || a.key === 'cond') ? Object.assign({}, a, { key: 'visible', ast: undefined }) : a) });   // <If when={x}> ⇒ visible
+    if (!KINDS[lk] && interp.components) {                // مكوّن عرّفته Rin: component("Name", fun(props, kids) {…}) أو fun Name(props) {…}
+      const cf = findComponent(v.kind);
+      if (cf) { const out = expandComponent(v, cf); return out ? emit(out, depth, isRoot) : ''; }
+    }
+    const info = KINDS[lk] || ['div', 'custom']; const known = !!KINDS[lk];
     if (!known) st.diags.push('unknown component `' + v.kind + '` → generic <div data-indsin-kind>');
     const id = uid(v); let tag = info[0]; const cls = info[1], isVoid = !!info[2];
     const tc = (cls === 'button' || cls === 'menuitem' || cls === 'tabitem') ? 'label' : 'text';
@@ -151,7 +236,15 @@ function compileIndsin(source, interp, pre) {
     }
     let staticText = null, staticSrc = null;
     for (const a of attrs) { if (a.key === tc) { const s = litStr(a.ast); if (s !== null) staticText = s; } if (a.key === 'src' || a.key === 'url') { const s = litStr(a.ast); if (s !== null) staticSrc = s; } }
-    if (v.text.length && !attrs.some(a => a.key === tc)) { const t = v.text.join(' '); attrs.push({ key: tc, line: v.line, ast: { t: 'str', v: t, line: v.line } }); staticText = t; }
+    if (v.text.length && !attrs.some(a => a.key === tc)) {
+      const t = v.text.join(' ');
+      if (t.indexOf('{') >= 0 && !pre) {               // <Text>Count: {n}</Text> ⇒ "Count: " + (n) تفاعلي
+        const parts = []; let i = 0, ok = true;
+        while (i < t.length) { const j = t.indexOf('{', i); if (j < 0) { parts.push(JSON.stringify(t.slice(i))); break; } if (j > i) parts.push(JSON.stringify(t.slice(i, j))); const e = matchBrace(t, j); if (e < 0) { ok = false; break; } parts.push('(' + t.slice(j + 1, e) + ')'); i = e + 1; }
+        if (ok) { attrs.push({ key: tc, line: v.line, ast: exprAst(parts.length === 1 ? parts[0] : '"" + ' + parts.join(' + '), v.line) }); staticText = null; }
+        else { attrs.push({ key: tc, line: v.line, ast: { t: 'str', v: t, line: v.line } }); staticText = t; }
+      } else { attrs.push({ key: tc, line: v.line, ast: { t: 'str', v: t, line: v.line } }); staticText = t; }
+    }
     let at = ' id="' + id + '" class="in-' + cls + '" data-indsin-kind="' + htmlEsc(v.kind) + '"';
     const extra = { checkbox: ' type="checkbox"', switch: ' type="checkbox" role="switch"', radio: ' type="radio"', slider: ' type="range"', button: ' type="button"', menuitem: ' type="button"', fab: ' type="button"',
       dialog: ' role="dialog" aria-modal="true"', sheet: ' role="dialog" aria-modal="true"', table: ' role="table"', tablerow: ' role="row"', banner: ' role="status"', tabs: ' role="tablist"', tabitem: ' type="button" role="tab"',
@@ -182,7 +275,7 @@ function compileIndsin(source, interp, pre) {
       if (k === 'mask' || k === 'extends' || k === 'style') continue;
       const dyn = !isConst(a.ast);
       st.bindings.push({ id, key: k, ast: a.ast, dyn, f: evalCode(a.ast), locals: st.locals.length ? st.locals.slice() : null });
-      const field = ['rating', 'pagination', 'input', 'checkbox', 'switch', 'slider', 'radio'].includes(cls);
+      const field = ['rating', 'pagination', 'input', 'checkbox', 'switch', 'slider', 'radio', 'stepper', 'segmented', 'otp', 'calendar'].includes(cls);
       if (field && (k === 'value' || k === 'checked' || k === 'page' || (k === 'current' && cls === 'pagination')) && a.ast.t === 'var' && st.warps.has(a.ast.name) && !isLocal(a.ast.name))
         st.handlers.push({ id, ev: '__bind__', bind: [U.dec(a.ast.name), k] });
       if (field && (k === 'value' || k === 'checked') && a.ast.t === 'mem' && a.ast.o.t === 'var' && st.containers.has(a.ast.o.name) && !isLocal(a.ast.o.name))
@@ -206,10 +299,10 @@ function compileIndsin(source, interp, pre) {
     return '  '.repeat(depth) + '<div id="' + id + '" class="in-each" style="display:contents"></div>\n';
   }
 
-  let html = ''; for (const r of view) html += emit(r, 2, true);
+  let html = ''; for (const r of view) html += emit(r, 2, !(pre && pre.fragment));
   const themeCss = ':root{' + Object.keys(st.theme).map(k => '--in-' + k + ':' + st.theme[k] + ';').join('') + '}';
   let w = st.cw, h = st.ch; if (st.screen && SCREENS[st.screen]) { w = SCREENS[st.screen][0]; h = SCREENS[st.screen][1]; }
   const screenCss = (w ? '.in-screen{max-width:' + w + 'px;margin-inline:auto}' : '') + (h ? '.in-screen{min-height:' + h + 'px}' : '');
   const warpInits = []; for (const w of warpTags) for (const a of w.attrs) warpInits.push({ name: a.key, f: evalCode(exprAst(a.code, a.line)) });
-  return { html, css: themeCss + screenCss, st, rin, containers, warps, warpInits, diags: st.diags };
+  return { html, css: themeCss + screenCss, st, rin, rinBlocks, containers, warps, warpInits, diags: st.diags };
 }
