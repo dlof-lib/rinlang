@@ -173,3 +173,10 @@ rin_indsin_preview file.rin --width 390 --png out.png --html out.html --tap 60,1
 تحميل بفرق مفتاحي `add/remove/move/update` (`ilRegion/ilUpdate/ilLoad/ilOptimistic`)، وحركة (`ilAnim/ilPreset/ilSequence`) تكتب في خلايا `warp`.
 راجع [docs/indsin_live.md](docs/indsin_live.md) والمثال `examples/samples/indsin_live.rin`. (غير `indsin live` أداة المعاينة الحيّة.)
 
+---
+## Rin هي JS لـ indsin (جديد)
+`document` وعناصر قابلة للتحكم (`el.text`, `el.on("tap", …)`, `append`, `remove`)، `<Rin defer>`/`<Rin src>`، `ready()`، تفويض أحداث، ومكوّنات تعرّفها دوال Rin، واستيفاء `{expr}` في نص الوسوم — راجع [docs/indsin_dom.md](docs/indsin_dom.md) والمثال `demo/rin-dom.html`.
+
+---
+## Nasij · نسيج — الاسم الجديد (جديد)
+indsin صار يُسمّى أيضاً **Nasij (نسيج)** (الاسمان يعملان)، مع 13 عنصراً جديداً و`<Define>`/`<Slot>`/`<If>`/`<Include>` — راجع [docs/nasij.md](docs/nasij.md).
