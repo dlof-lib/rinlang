@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nasij · نسيج</title><script src="../dist/rin-web.js"></script></head>
+<body><div id="app"></div>
+<script type="text/nasij" data-target="#app">
+<warp qty={2} /> <warp plan={"Pro"} /> <warp code={""} /> <warp date={"2026-12-25"} /> <warp flag={false} /> <warp vip={false} />
+
+<Rin>
+let doc = "# مرحباً Nasij\nنص **غامق** و*مائل* و`كود` و[رابط](https://example.com)\n- بند أول\n- بند ثانٍ\n<scr" + "ipt>alert(1)</scr" + "ipt>";
+</Rin>
+
+<!-- مكوّن بالوسوم: خصائص + Slot -->
+<Define name="PriceRow" props="label,amount=0">
+  <Row#pr gap=8><Text#pl>{label}</Text><Text#pa>{amount * 2} ر.س</Text><Slot /></Row>
+</Define>
+
+<Column#root gap=12 padding=16>
+  <Text#head size=title>Nasij · نسيج</Text>
+  <Stepper#st value={qty} min=0 max=10 />
+  <Text#qtyTxt>الكمية: {qty}</Text>
+  <Gauge#g value={qty * 10} max=100 unit="%" label="التحميل" />
+  <Segmented#sg items="Free,Pro,Team" value={plan} />
+  <Text#planTxt>الخطة: {plan}</Text>
+  <Otp#otp digits=4 value={code} />
+  <Text#codeTxt>الرمز: {code}</Text>
+  <Calendar#cal value={date} min="2026-12-01" />
+  <Text#dateTxt>التاريخ: {date}</Text>
+  <Countdown#cd seconds=90 />
+  <Clock#clk format="HH:mm" tz="UTC" />
+  <Markdown#md text={doc} />
+  <Typewriter#tw text="مرحباً بك" speed=10 />
+  <Bubble#b1 from="me" time="12:30">أهلاً</Bubble>
+  <Dot#dot pulse=true tone="success" />
+  <Copy#cp text="hello-nasij">نسخ</Copy>
+  <PriceRow#p1 label="قهوة" amount={qty}><Dot#d2 /></PriceRow>
+  <Button#vipBtn onTap={vip = !vip}>VIP</Button>
+  <If#vipBox when={vip}><Text#vipTxt>عرض VIP</Text></If>
+  <Button#tbtn onTap={flag = true}>Toast</Button>
+  <Toast#ts text="تم الحفظ" tone="success" duration=800 show={flag} onClose={flag = false} />
+  <Button#t2>toast من Rin</Button>
+</Column>
+
+<Rin defer>
+el("t2").on("tap", fun() { document.toast("من Rin", {"tone": "info", "duration": 500}); });
+</Rin>
+</script></body></html>
