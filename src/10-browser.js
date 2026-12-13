@@ -1,6 +1,7 @@
 // ============================================================================
 //  RinWeb — 10 المحرك داخل المتصفح: يجعل الصفحة تفهم rin / indsin / piano مباشرة
 //    <script type="text/rin">…</script>        ينفّذ Rin       (data-out="#id" لعرض المخرجات، data-compile لاستخدام المصرِّف)
+//    <script type="text/nasij">…</script>   (= text/indsin؛ Nasij/نسيج هو الاسم الجديد لـ indsin)
 //    <script type="text/indsin">…</script>     يبني واجهة indsin تفاعلية (data-target="#id")
 //    <script type="text/piano">…</script>      يرسم مشهد piano كـ SVG   (data-scene="Poster" data-target="#id")
 //    <indsin-app src="app.indsin">             <piano-view src="art.pia" scene="Poster">
@@ -103,7 +104,7 @@ async function _handleScript(el) {
       const { text, file } = await _text(el); const sel = el.getAttribute('data-out'); const o = sel ? document.querySelector(sel) : null;
       const host = { target: () => _target(el) };
       await runRin(text, { file, host, compile: el.hasAttribute('data-compile'), out: (s) => { if (o) o.textContent += U.dec(s); else console.log(U.dec(s).replace(/\n$/, '')); } });
-    } else if (type === 'text/indsin') {
+    } else if (type === 'text/indsin' || type === 'text/nasij') {
       const { text, file } = await _text(el); const t = _target(el);
       try { await mountIndsin(text, t, { file }); } catch (e) { _showError(t, e, 'indsin'); }
     } else if (type === 'text/piano') {
@@ -113,7 +114,7 @@ async function _handleScript(el) {
   } catch (e) { _showError(el.parentNode, e, 'rin-web'); }
 }
 async function autoload() {
-  const list = Array.from(document.querySelectorAll('script[type="text/rin"],script[type="text/indsin"],script[type="text/piano"]'));
+  const list = Array.from(document.querySelectorAll('script[type="text/rin"],script[type="text/indsin"],script[type="text/nasij"],script[type="text/piano"]'));
   for (const el of list) await _handleScript(el);          // بالترتيب (تعتمد النصوص على بعضها)
 }
 if (_hasDOM && typeof customElements !== 'undefined') {
@@ -130,6 +131,8 @@ if (_hasDOM && typeof customElements !== 'undefined') {
     }
   }
   if (!customElements.get('indsin-app')) customElements.define('indsin-app', IndsinApp);
+  class NasijApp extends IndsinApp {}                                  // <nasij-app src="app.nasij"> — الاسم الجديد لـ indsin-app
+  customElements.define('nasij-app', NasijApp);
   if (!customElements.get('piano-view')) customElements.define('piano-view', PianoView);
 }
 if (_hasDOM && window.RIN_AUTOLOAD !== false) {
