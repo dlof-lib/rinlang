@@ -738,7 +738,8 @@ StmtPtr Parser::declaration() {
     if (check(TokenType::IDENT) && peek().lexeme == "row") { advance(); return rowStatement(); }
     if (check(TokenType::IDENT) && peek().lexeme == "style") { advance(); return styleStatement(); }
     // 'document' كلمة سياقية غير محجوزة أيضاً (مفهوم قاعدة البيانات اللاعلاقية: container.doc / doc)
-    if (check(TokenType::IDENT) && peek().lexeme == "document") { advance(); return documentStatement(); }
+    // `document.byId(...)` (DOM لـ Rin) ليس بيان `document id=...`: النقطة بعد الكلمة تعني استدعاء عادياً
+    if (check(TokenType::IDENT) && peek().lexeme == "document" && !(current + 1 < tokens.size() && tokens[current + 1].type == TokenType::DOT)) { advance(); return documentStatement(); }
     // 'warp' كلمة سياقية غير محجوزة أيضاً (Indsintime: خلية حالة تفاعلية يستخدمها محرّك العرض)
     if (check(TokenType::IDENT) && peek().lexeme == "warp") { advance(); return warpDeclaration(); }
     // 'reckon name(collection) [where cond] |> fn() ...;' -> انظر docs/RECKON.md و ReckonStmt في
