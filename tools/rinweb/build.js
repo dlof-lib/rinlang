@@ -5,7 +5,9 @@ const dir = path.join(__dirname, 'src');
 const assets = path.join(__dirname, 'assets');
 fs.writeFileSync(path.join(dir, '00-assets.js'),
   'const INDSIN_RUNTIME_JS = ' + JSON.stringify(fs.readFileSync(path.join(assets, 'indsin-runtime.js'), 'utf8')) + ';\n' +
-  'const INDSIN_BASE_CSS = ' + JSON.stringify(fs.readFileSync(path.join(assets, 'indsin-base.css'), 'utf8')) + ';\n');
+  'const INDSIN_BASE_CSS = ' + JSON.stringify(fs.readFileSync(path.join(assets, 'indsin-base.css'), 'utf8')) + ';\n' +
+  'const NASIJ_WIDGETS_JS = ' + JSON.stringify(fs.readFileSync(path.join(assets, 'nasij-widgets.js'), 'utf8')) + ';\n' +
+  'const NASIJ_WIDGETS_CSS = ' + JSON.stringify(fs.readFileSync(path.join(assets, 'nasij-widgets.css'), 'utf8')) + ';\n');
 const files = fs.readdirSync(dir).filter(f => /^\d+.*\.js$/.test(f)).sort();
 let body = files.map(f => '/* ===== ' + f + ' ===== */\n' + fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
 const version = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version;
