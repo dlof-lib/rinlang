@@ -8203,6 +8203,7 @@ for(auto& kv:maskParents) if(maskResolve4(kv.second)==parent && !maskResolve4(kv
     registerNativesLock(); // main.lock: خزنة الأسرار المشفّرة (rin_lock.cpp، docs/main-lock.md)
     registerNativesRintwist(); // RINTWIST: rintwist.get/fmt/stack (rin_rintwist.cpp، docs/rintwist.md)
     registerNativesLibDir(); // مكتبات Rin المقسَّمة: rinlib.* (rin_libdir.cpp، docs/split-libraries.md)
+    registerNativesDom();     // document.byId/query/ready · element.get/set/on/append/remove · ui — DOM لـ Rin (indsin/rin_indsin_dom.h)
     registerNativesCapture(); // captureOutput/capture/indsin.run — التقاط ناتج الطباعة لجسر <<...>> (rin_expr_host.cpp، docs/indsin_bridge.md)
     registerNativesExtra9(); // مفهوم number: دوال الأرقام العملية (rin_extra_natives9.cpp، docs/NUMBER.md)
     registerNativesNumberPlus(); // مفهوم number+ (rin_extra_natives16.cpp، docs/NUMBER_PLUS.md)
