@@ -187,6 +187,11 @@ if(NOT ANDROID)
             clc/clc_zip_import.cpp
             clc/sha256.cpp
     )
+
+    # Nasij (نسيج) = الاسم الجديد لـ indsin: nasijc اسم بديل لنفس الأداة (رابط رمزي بعد البناء؛ لا يُترجَم مرتين)
+    add_custom_command(TARGET indsinc POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E create_symlink indsinc $<TARGET_FILE_DIR:indsinc>/nasijc
+            COMMENT "nasijc -> indsinc (Nasij alias)")
 endif()
 
 target_compile_definitions(rinengine PRIVATE RIN_TERMINAL_EMBED=1)
