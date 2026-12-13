@@ -26,10 +26,14 @@
         "id": "indsin",
         "aliases": [
           "indsin",
-          "Indsin"
+          "Indsin",
+          "Nasij",
+          "نسيج"
         ],
         "extensions": [
-          ".indsin"
+          ".indsin",
+          ".nasij",
+          ".nsj"
         ],
         "configuration": "./language-configuration.json",
         "icon": {
