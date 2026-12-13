@@ -46,6 +46,7 @@ function installUiHost(rt, host) {
   host = host || {};
   const interp = rt.interp || new Interpreter({ out: () => {} });      // للتقييم الصغير لعقد lit فقط
   const state = { app: null, timers: [] };
+  const dom = new DomCtx(interp); installDomHost((k, v) => rt.set(k, v), interp, dom); state.dom = dom;   // document / ready / el / listen … فوق ui()
   const def = (name, arity, fn) => { fn.rinName = name; fn.arity = arity; fn.builtin = true; rt.set(U.enc(name), fn); };
   const el = () => { let t = typeof host.target === 'function' ? host.target() : host.target; if (!t) throw rerr('E0035', 'ui_mount: no target element'); return t; };
   def('ui', -1, (kind, props, children) => {
@@ -56,7 +57,7 @@ function installUiHost(rt, host) {
     let t = el();
     if (typeof selector === 'string') { const q = document.querySelector(U.dec(selector)); if (!q) throw rerr('E0035', 'ui_mount: selector not found: ' + selector); t = q; }
     if (state.app) state.app.destroy();
-    state.app = mountUiTree(root, t, interp); return true;
+    state.app = mountUiTree(root, t, interp); dom.attach(state.app); dom.flushReady(); return true;
   });
   def('ui_refresh', 0, () => { if (state.app) state.app.kick(); return null; });
   def('ui_every', 2, (ms, fn) => {
