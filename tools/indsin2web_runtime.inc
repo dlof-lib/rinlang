@@ -837,7 +837,7 @@ const IN = (() => {
   function attachBind(el, h) {
     if (h[1] === "__bind__") {
       const S = SS, name = h[2], key = h[3];
-      if (el.classList.contains("in-rating") || el.classList.contains("in-pagination")) { el.addEventListener("in-change", e => { S[name] = e.detail; }); return; }
+      if (el.classList.contains("in-rating") || el.classList.contains("in-pagination") || el.classList.contains("in-w")) { el.addEventListener("in-change", e => { S[name] = e.detail; }); return; }
       if (key === "checked") el.addEventListener("change", () => { S[name] = el.checked; });
       else el.addEventListener("input", () => { const cur = S[name]; S[name] = (typeof cur === "number" || el.type === "range" || el.type === "number") && el.value !== "" ? Number(el.value) : el.value; });
       return;
@@ -875,15 +875,29 @@ const IN = (() => {
     window.addEventListener("resize", redo); try { window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redo); } catch (e) {}
     // الخلفية أولاً كي يعرف color الزر أنه نص لا تعبئة
     B.forEach(b => { if (/^(bg|background|gradient)(_|$)/.test(b[1])) { const e = $(b[0]); if (e) e.dataset.hasBg = "1"; } });
-    handlers.forEach(h => {
-      const el = $(h[0]); if (!el) return;
-      if (h[1] === "__bind__" || h[1] === "__bindc__") { attachBind(el, h); return; }
-      if (h[1] === "in-visible") observe(el); else if (h[1] === "in-swipel" || h[1] === "in-swiper") watchSwipe(el);
-      el.addEventListener(h[1], ev => { if (h[1] === "submit") ev.preventDefault(); try { h[2](ev); } catch (e) { console.error("[indsin] handler:", e); } });
-    });
+    handlers.forEach(attachHandler);
     run();
   }
-  return {state, actions, natives, boot, P, indsin, theme, storage, api, callApi, cget, cset, containers: CT};
+  function attachHandler(h) {
+    const el = $(h[0]); if (!el) return;
+    if (h[1] === "__bind__" || h[1] === "__bindc__") { attachBind(el, h); return; }
+    if (h[1] === "in-visible") observe(el); else if (h[1] === "in-swipel" || h[1] === "in-swiper") watchSwipe(el);
+    el.addEventListener(h[1], ev => { if (h[1] === "submit") ev.preventDefault(); try { h[2](ev); } catch (e) { console.error("[indsin] handler:", e); } });
+  }
+  // ===== واجهة التوسعة (DOM لـ Rin): إضافة/حذف عناصر بعد boot دون إعادة بناء الصفحة =====
+  // extend(bindings, handlers, root): يضيف ربطاً ومعالجات لعناصر أُدرجت للتوّ داخل root ويطبّقها فوراً.
+  // retract(ids): يزيل ربط العناصر المحذوفة. refresh(): يعيد تطبيق كل الخصائص.
+  function extend(bindings, handlers, root) {
+    const nb = sortB(bindings);
+    nb.forEach(b => { if (/^(bg|background)(_|$)/.test(b[1])) { const e = $(b[0]); if (e) e.dataset.hasBg = "1"; } });
+    B = B.concat(nb);
+    if (root && root.querySelectorAll) { root.querySelectorAll(".in-marquee").forEach(initMarquee); root.querySelectorAll("details.in-dropdown").forEach(initDropdown); }
+    handlers.forEach(attachHandler);
+    runList(nb);
+  }
+  function retract(ids) { const s = new Set(ids); B = B.filter(b => !s.has(b[0])); }
+  function refresh() { epoch++; run(); }
+  return {state, actions, natives, boot, extend, retract, refresh, P, indsin, theme, storage, api, callApi, cget, cset, containers: CT};
 })();
 )JS";
 
