@@ -54,6 +54,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "rin_indsin_fx.h" // Fx: s="p16 r20 bg:primary-10" — انظر docs/indsin_fx.md
 
 namespace indsin {
 namespace tags {
@@ -634,6 +635,21 @@ private:
             }
         }
         return std::string::npos;
+    }
+
+    // Fx: يفكّ s="…" إلى سمات عادية (انظر rin_indsin_fx.h). الأنماط المسمّاة تُستعمل كرموز. الأخطاء بسطر الوسم.
+    void fxExpand(const std::string& specRaw, std::vector<Attr>& outAttrs, int ln) {
+        if (specRaw.empty() || (specRaw.front() != '"' && specRaw.front() != '\''))
+            fail("s= must be a literal string, e.g. s=\"p16 r8 bg:primary\" (it is expanded at compile time; use explicit attributes for live {values})", ln);
+        fx::Pairs tmp, st; std::string err;
+        auto look = [&](const std::string& nm) -> const fx::Pairs* {
+            auto it = ctx.styles.find(nm);
+            if (it == ctx.styles.end()) return nullptr;
+            st.clear(); for (auto& a : it->second) st.emplace_back(a.key, a.value);
+            return &st;
+        };
+        if (!fx::expand(specRaw, look, tmp, err)) fail("s=: " + err, ln);
+        for (auto& pr : tmp) outAttrs.push_back(Attr{pr.first, pr.second});
     }
 
     // يلتقط الجسم الخام حتى </name>، ويتخطى وسم الإغلاق. يعيد الجسم.
@@ -1907,7 +1923,11 @@ private:
                     if (base == ctx.styles.end()) fail("<Style#" + id + "> extends unknown style '" + nm + "' (declare it first)", startLine);
                     for (auto& a : base->second) put1(a);
                 }
-                for (auto& a : attrs) if (a.key != "extends" && a.key != "for") put1(a);
+                for (auto& a : attrs) {
+                    if (a.key == "extends" || a.key == "for") continue;
+                    if (a.key == "s") { std::vector<Attr> ex; fxExpand(a.value, ex, startLine); for (auto& f : ex) put1(f); continue; } // Fx
+                    put1(a);
+                }
                 for (size_t p = 0; p < forTypes.size();) {
                     size_t e = forTypes.find_first_of(" ,", p); if (e == std::string::npos) e = forTypes.size();
                     std::string nm = forTypes.substr(p, e - p); p = e + 1;
@@ -1923,8 +1943,67 @@ private:
                 finish("");
                 return;
             }
+            // <Styles> سطر لكل نمط:  «اسم : رموز»  — الاسم بحرف كبير = افتراضي لكل عناصر النوع، بحرف صغير = نمط مسمّى يُستعمل برمز/class.
+            //   <Styles>
+            //     card : p16 r16 bg:surface sh:md
+            //     Button Chip : r24 b            // أكثر من نوع في سطر
+            //   </Styles>
+            if (tl == "styles") {
+                if (selfClose) fail("<Styles> needs a body and </Styles>: one 'name : tokens' per line", startLine);
+                int ln = line;
+                std::string body = captureBody(tagName, false, startLine);
+                size_t pp = 0;
+                while (pp <= body.size()) {
+                    size_t e = body.find('\n', pp); if (e == std::string::npos) e = body.size();
+                    std::string raw = body.substr(pp, e - pp);
+                    pp = e + 1;
+                    size_t cm = raw.find("//"); if (cm != std::string::npos) raw = raw.substr(0, cm);
+                    raw = trimWs(raw);
+                    if (!raw.empty()) {
+                        size_t colon = raw.find(':');
+                        if (colon == std::string::npos) fail("<Styles>: each line is 'name : tokens' (e.g. card : p16 r16 bg:surface)", ln);
+                        std::vector<std::string> names; std::string cur;
+                        for (char ch : raw.substr(0, colon)) { if (ch == ' ' || ch == '\t' || ch == ',') { if (!cur.empty()) { names.push_back(cur); cur.clear(); } } else cur += ch; }
+                        if (!cur.empty()) names.push_back(cur);
+                        if (names.empty()) fail("<Styles>: missing style name before ':'", ln);
+                        for (auto& nm : names) {
+                            if (!isIdStart(nm[0])) fail("<Styles>: bad style name '" + nm + "'", ln);
+                            for (char ch : nm) if (!isIdChar(ch) && ch != '-') fail("<Styles>: bad style name '" + nm + "'", ln);
+                        }
+                        std::vector<Attr> ex;
+                        fxExpand("\"" + raw.substr(colon + 1) + "\"", ex, ln);
+                        for (auto& nm : names) {
+                            if (std::isupper((unsigned char)nm[0])) {
+                                std::string key = lower(nm);
+                                for (auto& a : ex) {
+                                    bool replaced = false;
+                                    for (auto& t2 : ctx.typeStyles[key]) if (t2.key == a.key) { t2.value = a.value; replaced = true; }
+                                    if (!replaced) ctx.typeStyles[key].push_back(a);
+                                }
+                            } else ctx.styles[nm] = ex;
+                        }
+                    }
+                    if (e == body.size()) break;
+                    ++ln;
+                }
+                finish("");
+                return;
+            }
             // class="card pill": يدمج سمات الأنماط (اللاحق يغلب السابق) تحت سمات العنصر الصريحة، ثم تُحذف class.
             if (tl != "define" && tl != "repeat" && tl != "if" && tl != "else" && tl != "unless" && tl != "fun" && tl != "rin" && !ctx.macros.count(tagName)) {
+                // Fx: s="p16 r20 …" — يُفكّ أولاً فيغلب class وافتراضيات النوع، وتغلبه السمات الصريحة.
+                for (size_t ai = 0; ai < attrs.size(); ai++) {
+                    if (attrs[ai].key != "s") continue;
+                    std::string spec = attrs[ai].value;
+                    attrs.erase(attrs.begin() + ai);
+                    std::vector<Attr> ex; fxExpand(spec, ex, startLine);
+                    for (auto& f : ex) {
+                        bool set = false;
+                        for (auto& a : attrs) if (a.key == f.key) set = true;
+                        if (!set) attrs.push_back(f);
+                    }
+                    break;
+                }
                 for (size_t ai = 0; ai < attrs.size(); ai++) {
                     if (attrs[ai].key != "class") continue;
                     std::string cv = attrs[ai].value;
@@ -1958,6 +2037,11 @@ private:
                         for (auto& a : attrs) if (a.key == f.key) set = true;
                         if (!set) attrs.push_back(f);
                     }
+                { // Fx: حسم العلامات المؤجَّلة (fs → size/labelSize · bg:a>b → gradient/bg · fg:auto) بعد اكتمال الدمج
+                    fx::Pairs fp; for (auto& a : attrs) fp.emplace_back(a.key, a.value);
+                    fx::finalize(tl, fp);
+                    attrs.clear(); for (auto& pr : fp) attrs.push_back(Attr{pr.first, pr.second});
+                }
             }
             if (tl == "define") {
                 if (selfClose) fail("<Define#Name> needs a body and </Define>", startLine);
