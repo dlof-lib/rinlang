@@ -49,8 +49,8 @@ int main(int argc, char** argv) {
     eq("passthrough", "warp a = 1 < 2;\n@view.Text=t text=\"<b>\"; .end/view\n", "warp a = 1 < 2;\n@view.Text=t text=\"<b>\"; .end/view\n");
     eq("selfclose+id", "<Divider#d />", "@view.Divider=d .end/view");
     eq("open/close", "<Column#r gap=16>\n</Column>", "@view.Column=r gap=16;\n.end/view");
-    eq("value kinds", "<Box#b w=12 x=120px c=#1E1E2E s=spacious t=true q='it\"s' e={a < b} />",
-       "@view.Box=b w=12; x=120px; c=\"#1E1E2E\"; s=\"spacious\"; t=true; q=\"it\\\"s\"; e=a < b; .end/view");
+    eq("value kinds", "<Box#b w=12 x=120px c=#1E1E2E k=spacious t=true q='it\"s' e={a < b} />",
+       "@view.Box=b w=12; x=120px; c=\"#1E1E2E\"; k=\"spacious\"; t=true; q=\"it\\\"s\"; e=a < b; .end/view");
     eq("bool shorthand", "<Banner dismissible />", "@view.Banner=banner_1 dismissible=true; .end/view");
     eq("text child", "<Text#t>Hi {name}!</Text>", "@view.Text=t text=\"Hi \" + (name) + \"!\"; .end/view");
     eq("text lone expr", "<Text#t>{n}</Text>", "@view.Text=t text=\"\" + (n); .end/view");
@@ -99,8 +99,8 @@ int main(int argc, char** argv) {
     eq("screen", "<Screen#app size=phone bg=#0B1020 width=300 height=500>\n</Screen>",
        "@view.Column=app screen=\"phone\"; canvas=\"#0B1020\"; canvas_width=300; canvas_height=500;\n.end/view");
     eq("screen background alias", "<Screen#a background=#fff />", "@view.Column=a canvas=\"#fff\"; .end/view");
-    eq("relative values", "<Card#c width=50% w2=60vw h=10vh s=390x844 />",
-       "@view.Card=c width=\"50%\"; w2=\"60vw\"; h=\"10vh\"; s=\"390x844\"; .end/view");
+    eq("relative values", "<Card#c width=50% w2=60vw h=10vh k=390x844 />",
+       "@view.Card=c width=\"50%\"; w2=\"60vw\"; h=\"10vh\"; k=\"390x844\"; .end/view");
     eq("theme", "<Theme#Brand primary=#6C5CE7 active />", "@theme=Brand primary=\"#6C5CE7\"; active=true; .end/theme");
     eq("palette", "<Palette seed=#6C5CE7 dark />", "@theme=palette_1 seed=\"#6C5CE7\"; dark=true; active=true; .end/theme");
     eq("palette light", "<Palette#p seed=#6C5CE7 light />", "@theme=p seed=\"#6C5CE7\"; mode=\"light\"; active=true; .end/theme");
