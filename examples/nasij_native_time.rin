@@ -1,0 +1,12 @@
+// Nasij native: Clock / Countdown / Markdown / Toast (خلية clock تُحقَن تلقائياً وتتحدّث كل ثانية)
+<warp deadline={time.ms() + 90000} />
+<warp shown={true} />
+let doc = "# Title\nSome **bold** text\n- item one\n- item two\n> quote\n## Sub";
+
+<Column#root gap=8 padding=12>
+  <Clock format="HH:mm" />
+  <Countdown to={deadline} format="ms" />
+  <Markdown text={doc} />
+  <Toast show={shown} text="Saved" tint=success />
+  <Text#st>shown={shown}</Text>
+</Column>
