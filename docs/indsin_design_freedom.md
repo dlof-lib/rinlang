@@ -383,3 +383,28 @@ rin_indsin_preview examples/samples/indsin_design_freedom.rin --bg "#223344" --c
 - **ثابتة**: `poster="…"` أو `thumbnail="…"`، وإلا تُستعمل مصغّرة YouTube/Dailymotion تلقائياً. تظهر مع زر تشغيل وشارة المزوّد وعنوان، واللمس يبدأ المشغّل (بصوت). `facade=false` أو `autoplay=true` يحمّل المشغّل فوراً.
 - **متحركة**: `animated=true` تتناوب لقطات (YouTube: الرئيسية + 1/2/3.jpg؛ الملف المباشر: 4 لقطات تُستخرج من الفيديو نفسه)، أو `preview="…"` صورة متحركة `gif/webp` أو مقطع قصير صامت `mp4/webm` يُعاد تشغيله.
 - دوال Rin: `indsin.videoThumb(url)` · `indsin.videoThumbs(url)` (مصفوفة اللقطات). المعاينة في المحرك تضع شارة «Preview» عند التحريك.
+
+## 12) تخصيص حر: حشو لكل جهة · دوال اللون · أنماط افتراضية لكل نوع
+
+**الحشو لكل جهة** (يحلّ محلّ ملاحظة «لا يوجد padding لكل جهة» في §11):
+`padding_left` · `padding_top` · `padding_right` · `padding_bottom` · `padding_x` · `padding_y`.
+الأولوية: الجهة ثم المحور ثم `padding=` ثم افتراضي النوع. يعمل على `Card · Object · Column · Row · Stack · Grid · Wrap · Box`.
+
+**دوال اللون** (اقتبس القيمة): `lighten(c,20)` · `darken(c,20%)` · `alpha(c,0.5)` · `mix(a,b,30)`.
+`c` دور ثيم أو لون حرفي أو دالة متداخلة؛ في `mix` النسبة هي حصة اللون الثاني.
+
+**أنماط افتراضية لكل نوع:** `<Style for="Button Card" radius=16 />` يطبَّق على كل العناصر التالية من هذا النوع.
+الأولوية: سمة العنصر ثم `class` ثم `for`. يمكن جمعه مع الاسم: `<Style#pill for="Button" radius=99 />`.
+
+مثال: `examples/samples/indsin_free_style.rin`. الاختبار: `bash tests/indsin_design_freedom/free_style.sh`.
+تعمل أيضاً في مترجم الويب `indsin2web` (دوال اللون تُحوَّل إلى `color-mix()`؛ و`saturate/desaturate/contrast` تحتاج متصفحاً حديثاً يدعم relative colors).
+اختبار الويب: `python3 tests/indsin_design_freedom/free_style_web.py`.
+
+### 12.1 إضافات
+
+* دوال لون أخرى: `saturate(c,30)` · `desaturate(c,50)` · `contrast(c)` (أبيض أو داكن، أيهما أوضح فوق `c`).
+* `gradient=` و`bg="…,…,135"` للشاشة تقبل الآن أدوار الثيم والدوال: `gradient="primary,mix(primary,#FF5FA2,70),135"`
+  (تحلّ محلّ قيد محطات التدرّج المذكور أعلاه).
+* `margin_x` و`margin_y`؛ والسمة المحددة لجهة (`margin_left`…) تغلبهما.
+
+مثال: `examples/samples/indsin_free_style_showcase.rin`.
