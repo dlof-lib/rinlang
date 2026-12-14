@@ -16,6 +16,7 @@
 // الحالة (State) تعيش في الجلسة، و«current()» يحدّد الجلسة التي تخاطبها الدوال أثناء نداء مضيف واحد (Scope).
 #pragma once
 #include "rin_indsin_strand.h"
+#include "rin_indsin_eval.h"
 #include "rin_indsin_rinbridge.h"
 #include "../rin_interpreter.h"
 #include <algorithm>
@@ -36,6 +37,9 @@ struct State {
     std::vector<Handler> handlers;  // element.on(el, ev, fn)
     std::vector<rin::Value> readyQ; // document.ready(fn) قبل جهوزية الواجهة
     std::unordered_set<std::string> pending; // أسماء عناصر قيد الإنشاء داخل append واحد
+    WarpScope* warp = nullptr;      // خلايا warp للجلسة: warp.get/set من Rin (جسر Rin ⇄ warp)
+    std::vector<std::string> warpChanged; // خلايا كتبتها Rin ولم تُطبَّق على الواجهة بعد
+    std::string lastError;          // آخر خطأ من document.ready/مؤقّت/معالج — يصل إلى الغلاف كحقل domError
 };
 inline State*& current() { thread_local State* p = nullptr; return p; }
 struct Scope {
@@ -206,7 +210,7 @@ inline size_t arityOf(const rin::Value& fn) {
 }
 /** يشغّل معالجات `event` المسجَّلة على عناصر path (من الورقة إلى الجذر، مع الفقاعة). يعيد عدد ما شُغِّل؛ error يحمل أول خطأ */
 inline int fire(State& st, rin::Interpreter& interp, const std::string& event, const std::vector<StrandPtr>& path,
-                double x, double y, std::string& error) {
+                double x, double y, std::string& error, const std::string* value = nullptr) {
     int ran = 0;
     for (auto& s : path) {
         // نسخة لأن المعالج قد يضيف/يحذف معالجات
@@ -219,6 +223,7 @@ inline int fire(State& st, rin::Interpreter& interp, const std::string& event, c
             m->push_back({strv("current"), handleOf(s)});
             m->push_back({strv("x"), rin::Value::num(x)});
             m->push_back({strv("y"), rin::Value::num(y)});
+            if (value) m->push_back({strv("value"), strv(*value)});
             std::vector<rin::Value> args; if (arityOf(fn) >= 1) args.push_back(rin::Value::makeMap(m));
             try { interp.callValue(fn, args, 0); ran++; }
             catch (const rin::RinError& e) { if (error.empty()) error = e.message; }
