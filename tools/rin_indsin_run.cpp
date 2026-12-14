@@ -211,6 +211,10 @@ int cmdSession(const std::string& path, int width, bool brief) {
             std::string name; double x = 0, y = 0; iss >> name >> x >> y;
             int done = rin_indsin_scroll_to(session, name.c_str(), x, y);
             printf("session:scrollto: %s\n", done ? "done" : "not-found"); fflush(stdout);
+        } else if (cmd == "components") {
+            char* j = rin_indsin_components_json();
+            printJson(j, "session:components");
+            rin_free_string(j);
         } else if (cmd == "vmstats") {
             char* j = rin_indsin_session_vm_stats_json(session);
             printJson(j, "session:vmstats");
