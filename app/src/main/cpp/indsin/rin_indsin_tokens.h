@@ -23,6 +23,8 @@
                            // here for literal color values and by rin_interpreter.cpp's color
                            // natives for the language side. See that header's own doc comment.
 #include <string>
+#include <vector>
+#include <cstdlib>
 #include <unordered_map>
 #include <cmath>
 #include <cstring>
@@ -292,11 +294,62 @@ inline ThemeRegistry& themeRegistry() { static ThemeRegistry reg; return reg; }
 // Resolves a semantic color name ("primary", "danger", ...) against the active Theme.
 // Returns false (leaving `out` untouched) if `name` isn't a known role, so callers can fall
 // through to a hex parse or a per-kind default.
+// دوال اللون: lighten(c,20) · darken(c,20%) · alpha(c,0.5) · mix(a,b,30) — c دور ثيم أو لون حرفي أو دالة متداخلة.
+inline bool resolveColorExpr(const std::string& textIn, Color& out, int depth) {
+    size_t a = textIn.find_first_not_of(" \t"), b = textIn.find_last_not_of(" \t");
+    if (a == std::string::npos || depth > 8) return false;
+    const std::string text = textIn.substr(a, b - a + 1);
+    if (const Color* slot = themeRegistry().active().slot(text)) { out = *slot; return true; }
+    if (looksLikeHexColor(text)) {
+        out = parseHexColor(text, out);
+        return true;
+    }
+    size_t lp = text.find('(');
+    if (lp == std::string::npos || text.back() != ')') return false;
+    const std::string fn = text.substr(0, lp), in = text.substr(lp + 1, text.size() - lp - 2);
+    std::vector<std::string> args(1);
+    int level = 0;
+    for (char ch : in) {
+        if (ch == '(') level++;
+        else if (ch == ')') level--;
+        if (ch == ',' && level == 0) args.emplace_back(); else args.back() += ch;
+    }
+    auto ratio = [](const std::string& s, double& v) { // "0.3" أو "30" أو "30%"
+        char* end = nullptr; v = std::strtod(s.c_str(), &end);
+        if (end == s.c_str()) return false;
+        while (*end == ' ') end++;
+        if (*end == '%') { v /= 100.0; end++; } else if (v > 1.0) v /= 100.0;
+        while (*end == ' ') end++;
+        v = std::min(1.0, std::max(0.0, v));
+        return *end == '\0';
+    };
+    Color c, d; double p = 0;
+    // contrast(c): أبيض أو أسود، أيهما أوضح فوق c.
+    if (fn == "contrast" && args.size() == 1 && resolveColorExpr(args[0], c, depth + 1)) {
+        const Color white{255, 255, 255, 255}, black{17, 17, 17, 255};
+        out = rincolor::contrastRatio(c, white) >= rincolor::contrastRatio(c, black) ? white : black;
+        return true;
+    }
+    if ((fn == "saturate" || fn == "desaturate") && args.size() == 2 && resolveColorExpr(args[0], c, depth + 1) && ratio(args[1], p)) {
+        const auto h = rincolor::rgbToHsl(c);
+        out = rincolor::hslToRgb(h.h, std::min(1.0, std::max(0.0, h.s + (fn == "saturate" ? p : -p))), h.l, c.a);
+        return true;
+    }
+    if ((fn == "lighten" || fn == "darken" || fn == "alpha") && args.size() == 2 && resolveColorExpr(args[0], c, depth + 1) && ratio(args[1], p)) {
+        if (fn == "alpha") { c.a = rincolor::alphaFromUnit(p); out = c; }
+        else out = fn == "lighten" ? rincolor::lighten(c, p) : rincolor::darken(c, p);
+        return true;
+    }
+    if (fn == "mix" && args.size() == 3 && resolveColorExpr(args[0], c, depth + 1) && resolveColorExpr(args[1], d, depth + 1) && ratio(args[2], p)) {
+        // p = حصة اللون الثاني
+        auto m = [p](int x, int y) { return static_cast<uint8_t>(std::lround(x + (y - x) * p)); };
+        out = Color{m(c.r, d.r), m(c.g, d.g), m(c.b, d.b), static_cast<uint8_t>(std::lround(c.a + (d.a - c.a) * p))};
+        return true;
+    }
+    return false;
+}
 inline bool resolveSemanticColor(const std::string& name, Color& out) {
-    const Color* slot = themeRegistry().active().slot(name);
-    if (!slot) return false;
-    out = *slot;
-    return true;
+    return resolveColorExpr(name, out, 0);
 }
 
 // ---- Spacing tokens (§10/§11) ------------------------------------------------------------------
@@ -414,6 +467,8 @@ inline void resolveMargin(const Strand& s, double parentWidth,
                            double& left, double& top, double& right, double& bottom) {
     double all = resolveSpacing(s, "margin", 0.0, parentWidth);
     left = top = right = bottom = all;
+    if (s.attr("margin_x")) left = right = resolveSpacing(s, "margin_x", all, parentWidth);
+    if (s.attr("margin_y")) top = bottom = resolveSpacing(s, "margin_y", all, parentWidth);
     if (s.attr("margin_left"))   left   = resolveSpacing(s, "margin_left",   left,   parentWidth);
     if (s.attr("margin_top"))    top    = resolveSpacing(s, "margin_top",    top,    parentWidth);
     if (s.attr("margin_right"))  right  = resolveSpacing(s, "margin_right",  right,  parentWidth);
