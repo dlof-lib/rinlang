@@ -207,6 +207,7 @@ RIN_API char* rin_indsin_session_stats_json(void* session);   // nodes / depth /
 RIN_API char* rin_indsin_session_outline(void* session);      // indented plain-text tree
 RIN_API char* rin_indsin_tokens_json(void);                   // every token scale + active theme
 RIN_API char* rin_indsin_catalog_json(void);                  // component taxonomy
+RIN_API char* rin_indsin_components_json(void);               // built-in composed components (<Define> library): name/group/slot/props
 RIN_API char* rin_indsin_palette_json(const char* seedColor); // tonal palette 50..900
 RIN_API char* rin_indsin_theme_from_seed_json(const char* seedColor, int dark); // theme + WCAG report
 // ---- Web Layout Concepts (docs/indsin_web_layout.md) ----
