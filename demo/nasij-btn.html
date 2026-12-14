@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nasij · Buttons</title><script src="../dist/rin-web.js"></script></head>
+<body><div id="app"></div>
+<script type="text/nasij" data-target="#app">
+<warp n={0} />
+<Column#root gap=10 padding=12>
+  <h6>btn1 … btn6 · ممتلئة</h6>
+  <Row gap=8 wrap>
+    <btn1#b1>btn1</btn1>
+    <btn2#b2>btn2</btn2>
+    <btn3#b3>btn3</btn3>
+    <btn4#b4>btn4</btn4>
+    <btn5#b5>btn5</btn5>
+    <btn6#b6>btn6</btn6>
+  </Row>
+  <h6>btn7 … btn12 · محدَّدة</h6>
+  <Row gap=8 wrap>
+    <btn7#b7>btn7</btn7>
+    <btn8#b8>btn8</btn8>
+    <btn9#b9>btn9</btn9>
+    <btn10#b10>btn10</btn10>
+    <btn11#b11>btn11</btn11>
+    <btn12#b12>btn12</btn12>
+  </Row>
+  <h6>btn13 … btn18 · شبحية</h6>
+  <Row gap=8 wrap>
+    <btn13#b13>btn13</btn13>
+    <btn14#b14>btn14</btn14>
+    <btn15#b15>btn15</btn15>
+    <btn16#b16>btn16</btn16>
+    <btn17#b17>btn17</btn17>
+    <btn18#b18>btn18</btn18>
+  </Row>
+  <h6>btn19 … btn23 · رابط · تدرّج · زجاج · حبّة · مربّع</h6>
+  <Row gap=8 wrap>
+    <btn19#b19>btn19</btn19>
+    <btn20#b20>btn20</btn20>
+    <btn21#b21>btn21</btn21>
+    <btn22#b22>btn22</btn22>
+    <btn23#b23>btn23</btn23>
+  </Row>
+  <h6>btn24 … btn27 · أحجام xs · small · large · xl</h6>
+  <Row gap=8 wrap>
+    <btn24#b24>btn24</btn24>
+    <btn25#b25>btn25</btn25>
+    <btn26#b26>btn26</btn26>
+    <btn27#b27>btn27</btn27>
+  </Row>
+  <h6>btn28 … btn33 · ناعمة (soft)</h6>
+  <Row gap=8 wrap>
+    <btn28#b28>btn28</btn28>
+    <btn29#b29>btn29</btn29>
+    <btn30#b30>btn30</btn30>
+    <btn31#b31>btn31</btn31>
+    <btn32#b32>btn32</btn32>
+    <btn33#b33>btn33</btn33>
+  </Row>
+  <h6>btn34 … btn39 · مرتفعة (ظل ملوّن)</h6>
+  <Row gap=8 wrap>
+    <btn34#b34>btn34</btn34>
+    <btn35#b35>btn35</btn35>
+    <btn36#b36>btn36</btn36>
+    <btn37#b37>btn37</btn37>
+    <btn38#b38>btn38</btn38>
+    <btn39#b39>btn39</btn39>
+  </Row>
+  <h6>btn40 … btn47 · ألوان إضافية ممتلئة (neutral dark slate pink purple teal orange indigo)</h6>
+  <Row gap=8 wrap>
+    <btn40#b40>btn40</btn40>
+    <btn41#b41>btn41</btn41>
+    <btn42#b42>btn42</btn42>
+    <btn43#b43>btn43</btn43>
+    <btn44#b44>btn44</btn44>
+    <btn45#b45>btn45</btn45>
+    <btn46#b46>btn46</btn46>
+    <btn47#b47>btn47</btn47>
+  </Row>
+  <h6>btn48 … btn55 · الألوان الإضافية محدَّدة</h6>
+  <Row gap=8 wrap>
+    <btn48#b48>btn48</btn48>
+    <btn49#b49>btn49</btn49>
+    <btn50#b50>btn50</btn50>
+    <btn51#b51>btn51</btn51>
+    <btn52#b52>btn52</btn52>
+    <btn53#b53>btn53</btn53>
+    <btn54#b54>btn54</btn54>
+    <btn55#b55>btn55</btn55>
+  </Row>
+  <h6>btn57 … btn59 · دائرة · زوايا 16 · زوايا 24</h6>
+  <Row gap=8 wrap>
+    <btn57#b57>57</btn57>
+    <btn58#b58>btn58</btn58>
+    <btn59#b59>btn59</btn59>
+  </Row>
+  <h6>btn56 · بعرض كامل</h6>
+  <btn56#b56>btn56</btn56>
+  <h6>تخصيص: accent= · shape= · size=</h6>
+  <Row gap=8 wrap>
+    <btn1#c1 accent=#ff5722>accent #ff5722</btn1>
+    <btn7#c2 accent=#00bcd4>outline #00bcd4</btn7>
+    <btn28#c3 accent=#e91e63>soft</btn28>
+    <Button#c4 accent=#ffd600>فاتح تلقائي</Button>
+    <btn1#c5 accent=#4caf50 size=large shape=pill>large pill</btn1>
+    <Button#c6 shape=pill size=small accent=#673ab7>Button+shape</Button>
+  </Row>
+  <h6>تركيب وسمات</h6>
+  <Row gap=8 wrap>
+    <Button#mixA btn7 btn25>btn7 btn25</Button>
+    <Button#mixB t="btn2 btn22">t="btn2 btn22"</Button>
+    <btn1#win size=xl>صريح يغلب: xl</btn1>
+  </Row>
+  <h6>تفاعل</h6>
+  <Text#cnt>Count: {n}</Text>
+  <btn3#inc onTap={n = n + 1}>+1</btn3>
+  <btn5#dis>معطّل (يُعطَّل من الكود)</btn5>
+</Column>
+</script></body></html>
