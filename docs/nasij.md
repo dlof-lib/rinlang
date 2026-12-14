@@ -44,6 +44,8 @@
 - **استيفاء النص** `<Text>العدّاد: {n}</Text>` وبقية «Rin هي JS لـ indsin» (`document`, `<Rin defer>`, مكوّنات Rin) في [indsin_dom.md](indsin_dom.md).
 - من Rin: `document.toast("تم", {"tone": "success", "duration": 2000})` أو `toast(...)`.
 
+- **اختصارات النص** `h1…h7 · g1…g5 · A1…A8 · i1…i3 · b r sb l … · s u o · up cap sc mono` — راجع [nasij_text.md](nasij_text.md).
+
 ## الحدود
 العناصر الجديدة في نسخة الويب (RinWeb) فقط؛ المحرّك الأصلي C++ يحمل الاسم الجديد (`nasijc`) وطبقة DOM لكن ليس هذه العناصر بعد. `<Markdown>` لا يدعم الجداول/الصور؛ نص Markdown متعدّد الأسطر يُمرَّر من متغيّر Rin (`text={doc}`).
 المثال: `demo/nasij-showcase.html` — الاختبار: `python3 test/nasij_showcase.py`.
