@@ -1,0 +1,18 @@
+// Rin ⇄ warp: دوال Rin تكتب خلايا warp (warp.set) وتتحكم بالشجرة، مع مؤقّتات document.every وحدث input
+<warp n={0} />
+<warp typed={""} />
+<warp log={"ready"} />
+
+<Column#root gap=8 padding=12>
+  <Text#t size=title>n = {n}</Text>
+  <Text#lg>{log}</Text>
+  <Input#inp value={typed} placeholder="type" />
+  <Button#b>+1 (Rin)</Button>
+</Column>
+
+fun setup() {
+  element.on(document.byId("b"), "tap", fun(ev) { warp.set("n", warp.get("n") + 1); warp.set("log", "tap at " + str(ev.x)); });
+  element.on(document.byId("inp"), "input", fun(ev) { warp.set("log", "typed " + str(len(ev.value))); });
+  document.every(300ms, fun() { warp.set("n", warp.get("n") + 10); });
+}
+document.ready(setup);
