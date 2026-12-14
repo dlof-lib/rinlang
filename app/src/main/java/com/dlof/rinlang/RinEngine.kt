@@ -428,6 +428,9 @@ object RinEngine {
     /** Component taxonomy (kind / category / role / interactive / overlay), as a JSON array. */
     fun componentCatalogJson(): String = indsinCatalogJsonNative()
 
+    /** Built-in composed components (the `<Define>` library incl. Nasij pack): name / group / slot / props, as a JSON array. */
+    fun builtinComponentsJson(): String = indsinComponentsJsonNative()
+
     /** Tonal palette 50..900 around [seed] (`#RRGGBB`); `{"error":...}` for an invalid color. */
     fun tonalPaletteJson(seed: String): String = indsinPaletteJsonNative(seed)
 
@@ -442,6 +445,7 @@ object RinEngine {
     private external fun indsinSessionOutlineNative(handle: Long): String
     private external fun indsinTokensJsonNative(): String
     private external fun indsinCatalogJsonNative(): String
+    private external fun indsinComponentsJsonNative(): String
     private external fun indsinPaletteJsonNative(seed: String): String
     private external fun indsinThemeFromSeedJsonNative(seed: String, dark: Boolean): String
     private external fun indsinValidateThemeJsonNative(themeName: String): String
