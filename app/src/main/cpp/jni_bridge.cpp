@@ -836,6 +836,11 @@ Java_com_dlof_rinlang_RinEngine_indsinCatalogJsonNative(JNIEnv* env, jobject /* 
 }
 
 extern "C" JNIEXPORT jstring JNICALL
+Java_com_dlof_rinlang_RinEngine_indsinComponentsJsonNative(JNIEnv* env, jobject /* this */) {
+    return indsinTakeResult(env, rin_indsin_components_json(), "[]");
+}
+
+extern "C" JNIEXPORT jstring JNICALL
 Java_com_dlof_rinlang_RinEngine_indsinPaletteJsonNative(JNIEnv* env, jobject /* this */, jstring seedJStr) {
     std::string seed = indsinJStringToStd(env, seedJStr);
     return indsinTakeResult(env, rin_indsin_palette_json(seed.c_str()), kIndsinNullJson);
