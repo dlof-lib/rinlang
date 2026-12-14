@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nasij · Text shorthand</title><script src="../dist/rin-web.js"></script></head>
+<body><div id="app"></div>
+<script type="text/nasij" data-target="#app">
+<warp style={"h4 A3"} /> <warp on={false} />
+<Column#root gap=6 padding=16>
+  <h1#a1>h1</h1><h2#a2>h2</h2><h3#a3>h3</h3><h4#a4>h4</h4><h5#a5>h5</h5><h6#a6>h6</h6><h7#a7>h7 label</h7>
+  <Row#r1 gap=8><g1#g1>g1</g1><g2#g2>g2</g2><g3#g3>g3</g3><g4#g4>g4</g4><g5#g5>g5</g5></Row>
+  <Row#r2 gap=8><A1#c1>A1</A1><A3#c3>A3</A3><A5#c5>A5</A5><A8#c8>A8</A8></Row>
+  <Row#r3 gap=8><i1#n1>i1</i1><i2#n2>i2</i2><i3#n3>i3</i3></Row>
+  <Row#r4 gap=8><b#wb>bold</b><r#wr>regular</r><s#ws>strike</s><u#wu>under</u><sb#wsb>semi</sb></Row>
+  <Text#mix h2 A1 i1 u>مزيج h2 A1 i1 u</Text>
+  <Text#str t="h5 b g1">t="h5 b g1"</Text>
+  <Text#dyn t={style}>ديناميكي</Text>
+  <Button#flip onTap={style = "h1 A5 b"}>غيّر</Button>
+</Column>
+</script></body></html>
