@@ -1,0 +1,10 @@
+// Nasij Text Shorthand في المحرّك الأصلي: h1…h7 · g1…g5 · A1…A8 · i1…i3 · أوزان b r sb l … · up cap sc mono
+<Column#root gap=4 padding=12>
+  <h1#t1>h1</h1><h2#t2>h2</h2><h3#t3>h3</h3><h4#t4>h4</h4><h5#t5>h5</h5><h6#t6>h6</h6><h7#t7>h7 label</h7>
+  <Row#r1 gap=8><g1>g1</g1><g2>g2</g2><g3>g3</g3><g4>g4</g4><g5>g5</g5></Row>
+  <Row#r2 gap=8><A1>A1</A1><A2>A2</A2><A3>A3</A3><A4>A4</A4><A5>A5</A5><A6>A6</A6><A7>A7</A7></Row>
+  <Row#r3 gap=8><i1>i1</i1><i2>i2</i2><i3>i3</i3><b>bold</b><r>regular</r><l>light</l></Row>
+  <Text#mix h3 A1 i1>h3 A1 i1</Text>
+  <Text#str t="h5 b g1 up">t=h5 b g1 up</Text>
+  <Text#win h4 size=14>explicit size wins</Text>
+</Column>
