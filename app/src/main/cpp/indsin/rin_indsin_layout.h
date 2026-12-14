@@ -773,8 +773,12 @@ struct Indsin {
         std::string text = s->attrStr("text", "");
         double fontSize = resolveFontSize(*s, "size", 16);
         double lineHeight = fontSize * 1.4;
+        // text_box="inline"|"block" (اختصارات tip/hl/bx/gr/A8): النص يرسم صندوقه فيُحجَز له padding+border
+        const std::string boxMode = s->attrStr("text_box", "");
+        const double inset = boxMode.empty() ? 0.0 : resolveSpacing(*s, "padding", 0) + s->attrNum("border", 0);
+        const double innerW = std::max(0.0, c.maxW - inset * 2);
 
-        std::vector<std::string> lines = wrapText(text, fontSize, c.maxW);
+        std::vector<std::string> lines = wrapText(text, fontSize, innerW);
 
         double maxLinesAttr = s->attrNum("maxLines", 0);
         if (maxLinesAttr > 0 && lines.size() > (size_t)maxLinesAttr)
@@ -787,8 +791,9 @@ struct Indsin {
 
         double w = 0;
         for (auto& l : lines) w = std::max(w, measureTextWidth(l, fontSize));
-        w = std::min(w, c.maxW);
-        double h = std::min(lineHeight * (double)std::max((size_t)1, lines.size()), c.maxH);
+        w = std::min(w + inset * 2, c.maxW);
+        if (boxMode == "block" && c.maxW < 1e8) w = c.maxW;
+        double h = std::min(lineHeight * (double)std::max((size_t)1, lines.size()) + inset * 2, c.maxH);
         return {0,0, std::max(w, c.minW), std::max(h, c.minH)};
     }
     Rect measureImage(StrandPtr s, Constraints c) {
