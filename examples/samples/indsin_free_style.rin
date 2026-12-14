@@ -1,0 +1,13 @@
+<Style for="Button" radius=20 bg="darken(primary,10)" />
+<Style for="Card" radius=16 padding_x=20 padding_y=14 />
+<Column#root padding=16 gap=12>
+  <Card#hero bg="mix(primary,surface,60)">
+    <Text#title>تخصيص حر</Text>
+    <Text#sub>حشو لكل جهة، ألوان مشتقّة، وأنماط افتراضية</Text>
+  </Card>
+  <Card#soft bg="alpha(info,0.25)" padding_left=40>
+    <Text#t2>padding_left=40</Text>
+  </Card>
+  <Button#main>الافتراضي من النوع</Button>
+  <Button#own radius=4 bg="lighten(danger,10)">السمة الصريحة تغلب</Button>
+</Column>
