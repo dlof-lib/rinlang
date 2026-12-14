@@ -110,10 +110,10 @@ function parseRinAttrs(str) {
 const TEXT_TOKENS = (() => {
   const m = {}; const add = (t) => { m[t.toLowerCase()] = t; };
   for (let i = 1; i <= 7; i++) add('h' + i); for (let i = 1; i <= 5; i++) add('g' + i); for (let i = 1; i <= 8; i++) add('A' + i); for (let i = 1; i <= 3; i++) add('i' + i);
-  ['t', 'l', 'r', 'm', 'sb', 'b', 'x', 'k', 's', 'u', 'o', 'up', 'cap', 'sc', 'mono'].forEach(add); return m;
+  ['t', 'l', 'r', 'm', 'sb', 'b', 'x', 'k', 's', 'u', 'o', 'up', 'cap', 'sc', 'mono'].forEach(add); /* gen */ ["tip1", "tip2", "tip3", "tip4", "tip5", "tip6", "tip7", "tip8", "tip9", "dp1", "dp2", "dp3", "dp4", "dp5", "dp6", "dp7", "hl1", "hl2", "hl3", "hl4", "hl5", "hl6", "hl7", "bx1", "bx2", "bx3", "bx4", "bx5", "gr1", "gr2", "gr3", "gr4", "gr5", "gr6", "an1", "an2", "an3", "an4", "an5", "an6", "an7", "an8", "an9", "fs1", "fs2", "fs3", "fs4", "fs5", "fs6", "fs7", "fs8", "fs9", "al1", "al2", "al3", "btn1", "btn7", "btn13", "btn28", "btn34", "btn2", "btn8", "btn14", "btn29", "btn35", "btn3", "btn9", "btn15", "btn30", "btn36", "btn4", "btn10", "btn16", "btn31", "btn37", "btn5", "btn11", "btn17", "btn32", "btn38", "btn6", "btn12", "btn18", "btn33", "btn39", "btn40", "btn48", "btn41", "btn49", "btn42", "btn50", "btn43", "btn51", "btn44", "btn52", "btn45", "btn53", "btn46", "btn54", "btn47", "btn55", "btn19", "btn20", "btn21", "btn22", "btn23", "btn24", "btn25", "btn26", "btn27", "btn56", "btn57", "btn58", "btn59"].forEach(add); /* end */ return m;
 })();
 const TEXT_CLASSES = new Set(['text', 'button', 'link', 'badge', 'tag', 'chip', 'label', 'menuitem', 'tabitem', 'bubble', 'typewriter', 'tx']);
-for (const t of Object.keys(TEXT_TOKENS)) { const c = TEXT_TOKENS[t]; if (!KINDS[t]) KINDS[t] = [/^h[1-6]$/.test(t) ? t : 'span', 'tx']; }   // <h1>…<h7> · <b> · <i2> · <A1> … كوسوم قائمة بذاتها
+for (const t of Object.keys(TEXT_TOKENS)) { const c = TEXT_TOKENS[t]; if (!KINDS[t]) KINDS[t] = /^btn\d+$/.test(t) ? ['button', 'button'] : [/^h[1-6]$/.test(t) ? t : 'span', 'tx']; }   // <h1>…<h7> · <b> · <i2> · <A1> … كوسوم قائمة بذاتها
 
 // ---------------------------------------------------------------- لون الشاشة والثيم
 class LinkedMap extends Map {                 // عموميات المفسّر: متغيرات warp تعيش في حالة indsin S
@@ -247,7 +247,7 @@ function compileIndsin(source, interp, pre) {
     const tc = (cls === 'button' || cls === 'menuitem' || cls === 'tabitem') ? 'label' : 'text';
     let attrs = v.attrs.map(a => ({ key: a.key, line: a.line, ast: a.ast || exprAst(a.code, a.line) }));
     // اختصارات النص: وسم رمزي (<h2>, <b>) أو سمة بلا قيمة (<Text h2 b>) أو t="h2 b" ⇒ أصناف in-t-*
-    const tokSet = []; { const kt = TEXT_TOKENS[lk]; if (kt && info[1] === 'tx') tokSet.push(kt); }
+    const tokSet = []; { const kt = TEXT_TOKENS[lk]; if (kt && (info[1] === 'tx' || (info[1] === 'button' && /^btn\d+$/.test(lk)))) tokSet.push(kt); }   // <btn1> ⇒ <button class="in-button in-t-btn1">
     if (TEXT_CLASSES.has(cls)) attrs = attrs.filter(a => {
       const c = TEXT_TOKENS[a.key.toLowerCase()];
       if (c && litStr(a.ast) === 'true') { tokSet.push(c); return false; }
