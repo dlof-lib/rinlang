@@ -146,7 +146,12 @@ inline void checkTypedValues(AuditReport& r, const StrandPtr& root, const Strand
             // تدرّجات (bg="#a,#b,135" · linear-gradient(...)) وروابط تُعالَج في مكان آخر: لا تُفحَص كلون مفرد.
             bool composite = t.find("gradient") != std::string::npos || t.find("url(") != std::string::npos ||
                              vx::splitList(t).size() > 1;
-            if (!composite && !t.empty() && (t[0] == '#' || t.find('(') != std::string::npos)) {
+            Color derived;
+            const bool colorFn = t.rfind("contrast(", 0) == 0 || t.rfind("saturate(", 0) == 0 || t.rfind("desaturate(", 0) == 0 || t.rfind("lighten(", 0) == 0 || t.rfind("darken(", 0) == 0 || t.rfind("alpha(", 0) == 0 || t.rfind("mix(", 0) == 0;
+            if (colorFn) {
+                if (!resolveColorExpr(t, derived, 0)) add(r, root, s, "VALUE-001", "warning", k + "=\"" + t + "\": invalid color function",
+                                                         "use lighten(c,20), darken(c,20), alpha(c,0.5) or mix(a,b,30)");
+            } else if (!composite && !t.empty() && (t[0] == '#' || t.find('(') != std::string::npos)) {
                 auto c = vx::parseColor(t);
                 if (!c.ok) add(r, root, s, "VALUE-001", "warning", k + "=\"" + t + "\": " + c.error,
                                "use #rgb, #rrggbb, rgb(r,g,b), hsl(h,s%,l%) or a theme color name");
