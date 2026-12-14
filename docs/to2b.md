@@ -268,3 +268,66 @@ tb_exportHtml(w, "joints.html", {});
 ```
 
 > ملاحظة: الامتداد الاختياري `to2b_joints.og.rin` (بادئة `tj_`) يستعمل المفتاح `world["joints"]` بشكل مختلف؛ لا تستورد الاثنين معاً.
+
+---
+
+## الإصدار 1.5 — طبقات، مستشعرات، كاميرا، صوت، إدخال، مشاهد، إصدارات، أداء، اختبارات
+
+### الطبقات والأقنعة (Collision Layers / Masks)
+```rin
+tb_layers(w, ["player", "enemy", "ground"]);
+tb_circle(w, "p", 40, 20, 4, { layer: "player", collidesWith: ["ground"] });   // أو mask: رقم
+tb_circle(w, "e", 40, 5, 4, { layer: "enemy", collidesWith: ["ground"] });     // لا يتصادم مع p
+```
+`layer` (اسم أو رقم) · `mask` (رقم) · `collidesWith` (قائمة أسماء/أرقام) · `group` (نفس المجموعة الموجبة تتصادم دائماً، السالبة لا تتصادم أبداً). `tb_setLayer(w,id,layer,mask)`. لا توجد عمليات بت في Rin، فالأقنعة تُفحص حسابياً (حتى 31 طبقة).
+
+### المستشعرات والمنصّات أحادية الاتجاه
+- `sensor: true` أو `tb_setSensor`: يكشف التداخل بلا استجابة ويطلق `sensor_enter` / `sensor_exit` (`{sensor, other}`)؛ `tb_sensorContacts(w, id)` و`tb_inSensor(w, sensorId, bodyId)`.
+- `oneWay: true` (+ `oneWayDir` افتراضي `[0,-1]` = تُلامَس من الأعلى فقط) أو `tb_setOneWay`؛ `tb_dropThrough(w, id, frames)` لإسقاط جسم عبر المنصّة (هبوط من الأعلى بالضغط للأسفل).
+
+### الكاميرا (Zoom / Follow / Shake)
+```rin
+tb_cameraFollow(w, "hero", { lerp: 6, zoom: 2, snap: true, deadzone: [4, 2], bounds: [0, 0, 400, 100], lookAhead: 0.1 });
+tb_cameraShake(w, 3, 0.4, nil);                 // اهتزاز amp, مدة
+tb_cameraShakeOnHit(w, 3, 0.3, 80);             // تلقائي عند الاصطدامات القوية
+tb_cameraZoom(w, 3, { smooth: true });
+```
+`tb_camera(w, opts)` · `tb_cameraMove` · `tb_cameraUnfollow` · `tb_cameraReset` · `tb_cameraView(w)` · `tb_cameraToScreen/ToWorld`. الكاميرا تُسجَّل في اللقطات وتُطبَّق في PNG/GIF وSVG والمشغّل الحي (`camera: false` لتعطيلها) وفي صفحة اللعب مباشرةً (متابعة/تكبير/اهتزاز بـJS مطابق).
+
+### Debug Draw
+`debug: true` في `tb_render` / `tb_svgFrame` / `tb_renderFrame`: صناديق AABB، مراكز، متجهات سرعة، نقاط وأعمدة التماس، المستشعرات (متقطّع)، سهم المنصّات؛ وفي SVG أيضاً تسميات المعرّفات وعدّاد الأجسام/التماسّات.
+
+### الصوت (Sound Events / Spatial Audio)
+```rin
+tb_soundPreset(w, "hit");                                    // hit, bounce, pop, coin, break, whoosh
+tb_sound(w, "boom", { wave: "noise", freq: 120, dur: 0.4, decay: 3 });
+tb_audioListener(w, { follow: "hero", range: 120 });          // الحجم يقل بالبعد، والبان حسب الإزاحة الأفقية
+tb_soundOn(w, "collide", "hit", { minSpeed: 40, refSpeed: 200 });   // أيضاً sensor_enter / wall / break
+tb_exportWav(w, "out.wav", { rate: 8000 });                   // مزج الإشارات المسجَّلة إلى WAV ستيريو
+```
+`tb_playSound(w, name, x, y, vol)` يدوي · `tb_audioCues(w)` · `tb_spatial(w, x, y)` → `{vol, pan}` · `tb_audioMaster/Mute`. صفحة اللعب تشغّلها حيّاً عبر WebAudio.
+
+### يد التحكم واللمس المتعدد
+- `tb_gamepad(w, joy, opts)` + `tb_gamepadFeed(w, pad, [lx, ly], [أزرار])` + `tb_gamepadPlay` (سيناريو). في صفحة اللعب تُقرأ اليد تلقائياً عبر Gamepad API (العصا اليسرى/D-pad → العصا، الأزرار الأربعة الأولى).
+- `tb_touchDown/Move/Up(w, id, x, y)` و`tb_touchCount`: كل إصبع يتحكم بعصا أو زر مستقل في آن واحد (صفحة اللعب تدعمه عبر pointer events).
+
+### مدير المشاهد
+```rin
+let m = tb_scenes({});
+tb_sceneAdd(m, "menu", { build: fun(w, p, mgr) { ... } });
+tb_sceneAdd(m, "game", { gravity: [0, 300], build: ..., update: fun(w, mgr) { ... }, enter: ..., exit: ... });
+tb_sceneSwitch(m, "game", { level: 2 }, 20);   // تلاشٍ 20 إطاراً (m["fade"] من 0 إلى 1 ثم يعود)
+tb_scenePush(m, "pause", nil); tb_scenePop(m);
+tb_sceneStep(m, 1); let w = tb_sceneWorld(m);
+```
+قيمة التلاشي تُعرض في `m["fade"]` و`world["fade"]` (لا تُرسَم تلقائياً؛ استعملها في واجهتك).
+
+### الإصدارات والتحقق (Versioning / Validation)
+`tb_toJson` يكتب `format: "to2b-world"` و`version` (رقم المخطط، الآن 2) و`to2b` (إصدار المكتبة)، ويحفظ الآن الطبقات والمستشعرات والمنصّات والكاميرا. `tb_migrate(spec)` يرقّي الملفات القديمة (بلا version = 1) ويرفض الأحدث من المدعوم؛ `tb_validate(spec)` → `{ok, errors, warnings}`؛ `tb_fromJson(src)` يرقّي ثم يتحقق ويرمي خطأً عند الفشل، و`tb_fromJsonOpts(src, {validate:false})` للتجاوز.
+
+### الأداء (Benchmark / Profiler)
+`tb_profile(w, true)` ثم `tb_profileReport(w)` / `tb_profileText(w)`: متوسط/أسوأ/p95 لكل خطوة وتوزيع المراحل (forces, jointsVel, collisions, jointsPos, walls, events+other). `tb_benchmark(build, steps, opts)` يبني عالماً ويقيس `stepsPerSec`. الأزمنة تعتمد على الجهاز.
+
+### الاختبارات (Stress / Regression)
+`tb_stressTest({bodies, steps, scenarios})` (كومة/برج/سلسلة/مطر) يفحص NaN والهروب والسرعات المتفجّرة عبر `tb_check`. `tb_stateHash(w)` بصمة حتمية و`tb_regression(name, build, steps, expectedHash)` لاختبارات الانحدار؛ للحصول على القيمة الذهبية شغّل مرة بـ`expected = nil` ثم ثبّت `hash`. الاختبارات: 78 (22 جديداً في 1.5).
+
