@@ -88,6 +88,7 @@ add_library(
         # (cli/linux/src/terminal/rin_terminal.cpp) مبنيّة بالعلم RIN_TERMINAL_EMBED (بدون :pkg) + جسر JNI.
         ${RIN_LINUX_TERMINAL_DIR}/rin_terminal.cpp
         terminal/rin_terminal_jni.cpp
+        bbr/rin_bbr_jni.cpp   # RinBBR.kt (ضغط البايتكود في الخلفية)
 )
 
 # ملاحظة: أدوات سطر الأوامر (rinc/rincheck/indsinc/pitokc) لا تُحزَم داخل APK، وبناؤها لكل ABI على الأندرويد
