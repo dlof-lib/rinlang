@@ -100,6 +100,21 @@ function parseRinAttrs(str) {
   while ((m = re.exec(str))) o[m[1]] = m[2] !== undefined ? m[2] : (m[3] !== undefined ? m[3] : (m[4] !== undefined ? m[4] : true));
   return o;
 }
+
+// ---------------------------------------------------------------- اختصارات النص (Nasij Text Shorthand) — جدول واحد
+//   h1…h7   مقاييس العناوين (h1 الأكبر) · g1…g5 درجات الرمادي (g1 أخفّها) · A1…A8 ألوان التمييز (primary, secondary, success, warning, error, info, neutral, highlight)
+//   i1…i3   مَيل مائل (i1 italic، i2 ‏12°، i3 ‏20°) · أوزان: t(100) l(300) r(400) m(500) sb(600) b(700) x(800) k(900)
+//   زخرفة: s (يتوسّطه خط) u (تسطير) o (خط علوي) · تحويل: up (حروف كبيرة) cap (أوّل الحروف) sc (small-caps) · mono (خط ثابت العرض)
+// تُستعمل وسماً <h2 A1>عنوان</h2> أو <b>غامق</b>، أو سمة بلا قيمة <Text h3 b g1>، أو t="h3 b g1" (أو t={expr} حيّة).
+// التنفيذ: كل رمز ⇒ صنف in-t-<رمز> (assets/nasij-widgets.css). التركيب حرّ: <Text h2 A3 i1 u>.
+const TEXT_TOKENS = (() => {
+  const m = {}; const add = (t) => { m[t.toLowerCase()] = t; };
+  for (let i = 1; i <= 7; i++) add('h' + i); for (let i = 1; i <= 5; i++) add('g' + i); for (let i = 1; i <= 8; i++) add('A' + i); for (let i = 1; i <= 3; i++) add('i' + i);
+  ['t', 'l', 'r', 'm', 'sb', 'b', 'x', 'k', 's', 'u', 'o', 'up', 'cap', 'sc', 'mono'].forEach(add); return m;
+})();
+const TEXT_CLASSES = new Set(['text', 'button', 'link', 'badge', 'tag', 'chip', 'label', 'menuitem', 'tabitem', 'bubble', 'typewriter', 'tx']);
+for (const t of Object.keys(TEXT_TOKENS)) { const c = TEXT_TOKENS[t]; if (!KINDS[t]) KINDS[t] = [/^h[1-6]$/.test(t) ? t : 'span', 'tx']; }   // <h1>…<h7> · <b> · <i2> · <A1> … كوسوم قائمة بذاتها
+
 // ---------------------------------------------------------------- لون الشاشة والثيم
 class LinkedMap extends Map {                 // عموميات المفسّر: متغيرات warp تعيش في حالة indsin S
   constructor(S, names) { super(); this.S = S; this.names = names; }
@@ -231,6 +246,14 @@ function compileIndsin(source, interp, pre) {
     const id = uid(v); let tag = info[0]; const cls = info[1], isVoid = !!info[2];
     const tc = (cls === 'button' || cls === 'menuitem' || cls === 'tabitem') ? 'label' : 'text';
     let attrs = v.attrs.map(a => ({ key: a.key, line: a.line, ast: a.ast || exprAst(a.code, a.line) }));
+    // اختصارات النص: وسم رمزي (<h2>, <b>) أو سمة بلا قيمة (<Text h2 b>) أو t="h2 b" ⇒ أصناف in-t-*
+    const tokSet = []; { const kt = TEXT_TOKENS[lk]; if (kt && info[1] === 'tx') tokSet.push(kt); }
+    if (TEXT_CLASSES.has(cls)) attrs = attrs.filter(a => {
+      const c = TEXT_TOKENS[a.key.toLowerCase()];
+      if (c && litStr(a.ast) === 'true') { tokSet.push(c); return false; }
+      if (a.key === 't') { const sv = litStr(a.ast); if (sv !== null) { sv.split(/\s+/).forEach(w => { const cc = TEXT_TOKENS[w.toLowerCase()]; if (cc) tokSet.push(cc); }); return false; } }
+      return true;
+    });
     if (lk === 'piano') {                                   // <Piano scene={Poster} width=… /> ⇒ <Image src={pn_uri(Poster)}>
       attrs = attrs.map(a => a.key === 'scene' ? { key: 'src', line: a.line, ast: { t: 'call', f: { t: 'var', name: 'pn_uri', line: a.line }, args: [a.ast], line: a.line } } : a);
     }
@@ -245,7 +268,7 @@ function compileIndsin(source, interp, pre) {
         else { attrs.push({ key: tc, line: v.line, ast: { t: 'str', v: t, line: v.line } }); staticText = t; }
       } else { attrs.push({ key: tc, line: v.line, ast: { t: 'str', v: t, line: v.line } }); staticText = t; }
     }
-    let at = ' id="' + id + '" class="in-' + cls + '" data-indsin-kind="' + htmlEsc(v.kind) + '"';
+    let at = ' id="' + id + '" class="in-' + cls + tokSet.map(t => ' in-t-' + t).join('') + '" data-indsin-kind="' + htmlEsc(v.kind) + '"';
     const extra = { checkbox: ' type="checkbox"', switch: ' type="checkbox" role="switch"', radio: ' type="radio"', slider: ' type="range"', button: ' type="button"', menuitem: ' type="button"', fab: ' type="button"',
       dialog: ' role="dialog" aria-modal="true"', sheet: ' role="dialog" aria-modal="true"', table: ' role="table"', tablerow: ' role="row"', banner: ' role="status"', tabs: ' role="tablist"', tabitem: ' type="button" role="tab"',
       carousel: ' role="region" aria-roledescription="carousel"' };
