@@ -408,3 +408,9 @@ rin_indsin_preview examples/samples/indsin_design_freedom.rin --bg "#223344" --c
 * `margin_x` و`margin_y`؛ والسمة المحددة لجهة (`margin_left`…) تغلبهما.
 
 مثال: `examples/samples/indsin_free_style_showcase.rin`.
+
+## 13) Fx — صيغة مختصرة للتخصيص الحر
+
+`s="p16 r20 bg:primary-10/50 fg:auto glow:primary"` بدل عشر سمات، و`<Styles>` جدول أنماط بسطر لكل نمط، وحساب الألوان داخل الرمز
+(`primary~surface~60` · `primary+20` · `!primary` · `bg:a>b@135`). كلها تُفكّ وقت الترجمة إلى السمات المذكورة أعلاه.
+التفاصيل: `docs/indsin_fx.md` · مثال: `examples/samples/indsin_fx.rin` · اختبار: `bash tests/indsin_fx/fx.sh`.
