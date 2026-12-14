@@ -159,7 +159,18 @@ const IN = (() => {
   const px = v => (typeof v === "number" || /^-?\d+(\.\d+)?$/.test(String(v))) ? v + "px" : String(v);
   const sp = v => SP[v] !== undefined ? SP[v] + "px" : px(v);
   const len = v => v === "half" ? "50%" : v === "full" || v === "fill" ? "100%" : px(v);
-  const col = v => ROLES.has(v) ? "var(--in-" + v + ")" : String(v);
+  // دوال اللون (مطابقة للمحرّك الأصلي) تُحوَّل إلى CSS حيّ فتتبع تبديل الثيم.
+  const splitTop = v => { const a = []; let d = 0, cur = ""; for (const ch of v) { if (ch === "(") d++; if (ch === ")") d--; if (ch === "," && d === 0) { a.push(cur.trim()); cur = ""; } else cur += ch; } a.push(cur.trim()); return a; };
+  const pct = x => { let n = parseFloat(x); if (!/%\s*$/.test(x) && n <= 1) n *= 100; return Math.min(100, Math.max(0, n)); };
+  const col = v => { v = String(v).trim(); if (ROLES.has(v)) return "var(--in-" + v + ")";
+    const m = /^(lighten|darken|alpha|mix|saturate|desaturate|contrast)\((.*)\)$/.exec(v); if (!m) return v;
+    const f = m[1], a = splitTop(m[2]), c = col(a[0]);
+    if (f === "contrast") return "oklch(from " + c + " clamp(0, (0.57 - l) * 1000, 1) 0 0)";
+    if (f === "mix") return "color-mix(in srgb, " + col(a[1]) + " " + pct(a[2]) + "%, " + c + ")";
+    const p = pct(a[1]);
+    if (f === "alpha") return "color-mix(in srgb, " + c + " " + p + "%, transparent)";
+    if (f === "saturate" || f === "desaturate") return "hsl(from " + c + " h calc(s " + (f === "saturate" ? "+ " : "- ") + p + ") l)";
+    return "color-mix(in srgb, " + (f === "lighten" ? "white " : "black ") + p + "%, " + c + ")"; };
   // مواصفة تدرّج المحرّك: "c1,c2[,angle]" (الفواصل داخل rgb()/hsl() محترمة) وإلا لون عادي
   const bgCss = v => { v = String(v); if (!v.includes(",") && !/gradient\(/.test(v)) return col(v); if (/gradient\(/.test(v)) return v;
     const parts = []; let d = 0, cur = ""; for (const ch of v) { if (ch === "(") d++; if (ch === ")") d--; if (ch === "," && d === 0) { parts.push(cur.trim()); cur = ""; } else cur += ch; } parts.push(cur.trim());
@@ -171,8 +182,12 @@ const IN = (() => {
   const setS = (el, p, v) => { el.style.setProperty(p, v); };
   const box = (el, a, b) => { const k = kind(el); return (k === "col" || k === "row" || k === "box" || k === "card" || k === "stack" || k === "scaffold"); };
   // ثلاثية (الجانب) لخصائص padding/margin
-  const side = (name, s) => (el, v) => setS(el, name + "-" + s, sp(v));
-  const sides = (name, ss) => (el, v) => ss.forEach(s => setS(el, name + "-" + s, sp(v)));
+  // حشو/هامش: الجهة تغلب المحور والمحور يغلب القيمة العامة، مهما كان ترتيب الربط (كالمحرّك الأصلي).
+  const spacing = (name, key) => (el, v) => {
+    const m = ((el._sp || (el._sp = {}))[name] || (el._sp[name] = {})); m[key] = v;
+    for (const [s, axis] of [["left", "x"], ["right", "x"], ["top", "y"], ["bottom", "y"]]) {
+      const val = m[s] ?? m[axis] ?? m.all; if (val !== undefined) setS(el, name + "-" + s, sp(val)); }
+  };
 
   // ---- مكوّنات مركّبة تُبنى بالـ DOM الآمن (بلا innerHTML) ----
   const mk = (tag, cls, txt) => { const n = document.createElement(tag); if (cls) n.className = cls; if (txt != null) n.textContent = txt; return n; };
@@ -263,12 +278,8 @@ const IN = (() => {
     min_height: (el, v) => setS(el, "min-height", len(v)), max_height: (el, v) => setS(el, "max-height", len(v)),
     weight: (el, v) => { if (kind(el) === "text") setS(el, "font-weight", v); else setS(el, "flex", num(v) + " 1 0"); },
     flex: (el, v) => setS(el, "flex", v),
-    padding: (el, v) => setS(el, "padding", sp(v)), padding_left: side("padding", "left"), padding_right: side("padding", "right"),
-    padding_top: side("padding", "top"), padding_bottom: side("padding", "bottom"),
-    padding_x: sides("padding", ["left", "right"]), padding_y: sides("padding", ["top", "bottom"]),
-    margin: (el, v) => setS(el, "margin", sp(v)), margin_left: side("margin", "left"), margin_right: side("margin", "right"),
-    margin_top: side("margin", "top"), margin_bottom: side("margin", "bottom"),
-    margin_x: sides("margin", ["left", "right"]), margin_y: sides("margin", ["top", "bottom"]),
+    padding: spacing("padding", "all"), padding_left: spacing("padding", "left"), padding_right: spacing("padding", "right"), padding_top: spacing("padding", "top"), padding_bottom: spacing("padding", "bottom"), padding_x: spacing("padding", "x"), padding_y: spacing("padding", "y"),
+    margin: spacing("margin", "all"), margin_left: spacing("margin", "left"), margin_right: spacing("margin", "right"), margin_top: spacing("margin", "top"), margin_bottom: spacing("margin", "bottom"), margin_x: spacing("margin", "x"), margin_y: spacing("margin", "y"),
     gap: (el, v) => setS(el, "gap", sp(v)), row_gap: (el, v) => setS(el, "row-gap", sp(v)), column_gap: (el, v) => setS(el, "column-gap", sp(v)),
     align: (el, v) => { const k = kind(el);
       if (k === "text" || k === "button" || k === "link") { setS(el, "text-align", v === "center" ? "center" : (v === "right" || v === "end") ? "end" : "start"); return; }
@@ -813,7 +824,7 @@ const IN = (() => {
       if (b._e === epoch && b._v === sv) continue;
       b._e = epoch; b._v = sv;
       const el = $(b[0]); if (!el) continue;
-      if (/^(bg|background)(_|$)/.test(b[1])) el.dataset.hasBg = "1";
+      if (/^(bg|background|gradient)(_|$)/.test(b[1])) el.dataset.hasBg = "1";
       (P[key] || ((e, v2) => FALLBACK(e, key, v2)))(el, v);
     }
   }
@@ -825,7 +836,7 @@ const IN = (() => {
   function attachBind(el, h) {
     if (h[1] === "__bind__") {
       const S = SS, name = h[2], key = h[3];
-      if (el.classList.contains("in-rating") || el.classList.contains("in-pagination") || el.classList.contains("in-w")) { el.addEventListener("in-change", e => { S[name] = e.detail; }); return; }
+      if (el.classList.contains("in-rating") || el.classList.contains("in-pagination")) { el.addEventListener("in-change", e => { S[name] = e.detail; }); return; }
       if (key === "checked") el.addEventListener("change", () => { S[name] = el.checked; });
       else el.addEventListener("input", () => { const cur = S[name]; S[name] = (typeof cur === "number" || el.type === "range" || el.type === "number") && el.value !== "" ? Number(el.value) : el.value; });
       return;
@@ -862,30 +873,16 @@ const IN = (() => {
     let rq = 0; const redo = () => { if (rq) return; rq = requestAnimationFrame(() => { rq = 0; epoch++; run(); }); };
     window.addEventListener("resize", redo); try { window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redo); } catch (e) {}
     // الخلفية أولاً كي يعرف color الزر أنه نص لا تعبئة
-    B.forEach(b => { if (/^(bg|background)(_|$)/.test(b[1])) { const e = $(b[0]); if (e) e.dataset.hasBg = "1"; } });
-    handlers.forEach(attachHandler);
+    B.forEach(b => { if (/^(bg|background|gradient)(_|$)/.test(b[1])) { const e = $(b[0]); if (e) e.dataset.hasBg = "1"; } });
+    handlers.forEach(h => {
+      const el = $(h[0]); if (!el) return;
+      if (h[1] === "__bind__" || h[1] === "__bindc__") { attachBind(el, h); return; }
+      if (h[1] === "in-visible") observe(el); else if (h[1] === "in-swipel" || h[1] === "in-swiper") watchSwipe(el);
+      el.addEventListener(h[1], ev => { if (h[1] === "submit") ev.preventDefault(); try { h[2](ev); } catch (e) { console.error("[indsin] handler:", e); } });
+    });
     run();
   }
-  function attachHandler(h) {
-    const el = $(h[0]); if (!el) return;
-    if (h[1] === "__bind__" || h[1] === "__bindc__") { attachBind(el, h); return; }
-    if (h[1] === "in-visible") observe(el); else if (h[1] === "in-swipel" || h[1] === "in-swiper") watchSwipe(el);
-    el.addEventListener(h[1], ev => { if (h[1] === "submit") ev.preventDefault(); try { h[2](ev); } catch (e) { console.error("[indsin] handler:", e); } });
-  }
-  // ===== واجهة التوسعة (DOM لـ Rin): إضافة/حذف عناصر بعد boot دون إعادة بناء الصفحة =====
-  // extend(bindings, handlers, root): يضيف ربطاً ومعالجات لعناصر أُدرجت للتوّ داخل root ويطبّقها فوراً.
-  // retract(ids): يزيل ربط العناصر المحذوفة. refresh(): يعيد تطبيق كل الخصائص.
-  function extend(bindings, handlers, root) {
-    const nb = sortB(bindings);
-    nb.forEach(b => { if (/^(bg|background)(_|$)/.test(b[1])) { const e = $(b[0]); if (e) e.dataset.hasBg = "1"; } });
-    B = B.concat(nb);
-    if (root && root.querySelectorAll) { root.querySelectorAll(".in-marquee").forEach(initMarquee); root.querySelectorAll("details.in-dropdown").forEach(initDropdown); }
-    handlers.forEach(attachHandler);
-    runList(nb);
-  }
-  function retract(ids) { const s = new Set(ids); B = B.filter(b => !s.has(b[0])); }
-  function refresh() { epoch++; run(); }
-  return {state, actions, natives, boot, extend, retract, refresh, P, indsin, theme, storage, api, callApi, cget, cset, containers: CT};
+  return {state, actions, natives, boot, P, indsin, theme, storage, api, callApi, cget, cset, containers: CT};
 })();
 )JS";
 
