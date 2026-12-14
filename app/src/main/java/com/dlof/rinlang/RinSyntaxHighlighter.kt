@@ -136,6 +136,8 @@ object RinSyntaxHighlighter {
         "len", "upper", "lower", "trim", "substr", "split", "join",
         "indexOf", "replace", "contains", "charAt", "toString", "toNumber", "toBool", "isBool",
         "push", "pop", "sort", "keys", "values", "has", "remove",
+        // DOM لـ Rin (indsin/rin_indsin_dom.h): Rin تتحكم بشجرة واجهة indsin الحيّة كما تفعل JS مع HTML
+        "ui", "document", "element",
         // Stats/pipeline functions usable as `|>` steps, incl. inside a reckon body -- see
         // docs/RECKON.md. sum/mean/.../shift already existed as natives but were missing from
         // this list; product..clamp are the new Reckon-arithmetic expansion.
@@ -238,7 +240,12 @@ object RinSyntaxHighlighter {
         "Custom", "breadcrumbs", "chip", "container", "datepicker", "donut", "dropdown", "element",
         "filepicker", "frame", "key", "loader", "modal", "pager", "panel", "piechart",
         "popup", "range", "searchbar", "sidebar", "step", "stepper", "textfield", "timelineevent",
-        "timepicker"
+        "timepicker",
+        // Nasij (نسيج): مكوّنات مركّبة جاهزة في المحرّك (docs/nasij.md) — تُلوَّن كأنواع معروفة
+        "NumberStepper", "Segmented", "Gauge", "Dot", "Bubble", "Calendar", "Clock", "Countdown", "Markdown", "Toast",
+        // Nasij Text Shorthand (docs/nasij_text.md): h1…h7 · g1…g5 · A1…A8 · i1…i3
+        "h1", "h2", "h3", "h4", "h5", "h6", "h7", "g1", "g2", "g3", "g4", "g5",
+        "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "i1", "i2", "i3"
     )
     // Attributes understood by the indsin interpreter (a trailing _sm/_md/_lg/_xl responsive suffix is matched separately).
     private val indsinAttributes = listOf(
