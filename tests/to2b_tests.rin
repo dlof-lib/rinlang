@@ -557,4 +557,277 @@ rt_describe("to2b 1.4: المفاصل والقيود (Joints & Constraints)", fu
     });
 });
 
+// ---------------------------------------------------------------------------
+// 1.5: طبقات/مستشعرات/منصّات، كاميرا، تصحيح، صوت، إدخال، مشاهد، إصدارات، أداء، ضغط/انحدار
+// ---------------------------------------------------------------------------
+fun t15_world() {
+    let w = tb_world(160, 100);
+    tb_setGravity(w, 0, 300);
+    w["restitution"] = 0;
+    return w;
+}
+
+rt_describe("to2b 1.5: الطبقات والمستشعرات والمنصّات", fun() {
+    rt_test("طبقتان بلا تصادم تتخطّى إحداهما الأخرى", fun() {
+        let w = t15_world();
+        tb_layers(w, ["player", "enemy", "ground"]);
+        tb_box(w, "floor", 80, 96, 160, 6, { fixed: true, layer: "ground" });
+        tb_circle(w, "p", 40, 60, 4, { layer: "player", collidesWith: ["ground"] });
+        tb_circle(w, "e", 40, 20, 4, { layer: "enemy", collidesWith: ["ground"] });
+        tb_run(w, 120, 1 / 60);
+        rt_expect(abs(tb_get(w, "p")["y"] - tb_get(w, "e")["y"])).toBeLessThan(1);
+        rt_expect(tb_get(w, "p")["y"]).toBeGreaterThan(85);
+        rt_expect(tb_get(w, "e")["y"]).toBeGreaterThan(80);
+    });
+    rt_test("منصّة أحادية الاتجاه: تُعبَر من الأسفل وتُلامَس من الأعلى", fun() {
+        let w = t15_world();
+        tb_box(w, "plat", 80, 60, 40, 3, { fixed: true, oneWay: true });
+        tb_circle(w, "up", 70, 90, 3, { vy: -230 });
+        tb_circle(w, "down", 90, 40, 3, {});
+        tb_run(w, 90, 1 / 60);
+        rt_expect(tb_get(w, "down")["y"]).toBeLessThan(58);
+        rt_expect(tb_get(w, "up")["y"]).toBeLessThan(58);
+        rt_expect(tb_get(w, "down")["y"]).toBeGreaterThan(52);
+    });
+    rt_test("المستشعر يطلق enter/exit بلا استجابة تصادم", fun() {
+        let w = t15_world();
+        tb_box(w, "zone", 80, 60, 20, 30, { fixed: true, sensor: true });
+        tb_circle(w, "ball", 80, 10, 3, {});
+        let log = [];
+        tb_on(w, "sensor_enter", fun(ev) { push(log, "in"); });
+        tb_on(w, "sensor_exit", fun(ev) { push(log, "out"); });
+        tb_run(w, 90, 1 / 60);
+        rt_expect(log[0]).toBe("in");
+        rt_expect(contains(log, "out")).toBeTrue();
+        rt_expect(tb_get(w, "ball")["y"]).toBeGreaterThan(95);
+    });
+    rt_test("tb_dropThrough يُسقط جسماً عبر منصّة", fun() {
+        let w = t15_world();
+        tb_box(w, "plat", 80, 60, 40, 3, { fixed: true, oneWay: true });
+        tb_box(w, "floor", 80, 96, 160, 6, { fixed: true });
+        tb_circle(w, "p", 80, 40, 3, {});
+        tb_run(w, 60, 1 / 60);
+        tb_dropThrough(w, "p", 30);
+        tb_run(w, 60, 1 / 60);
+        rt_expect(tb_get(w, "p")["y"]).toBeGreaterThan(80);
+    });
+});
+
+rt_describe("to2b 1.5: الكاميرا وDebug Draw", fun() {
+    rt_test("المتابعة تقرّب الكاميرا من الهدف", fun() {
+        let w = t15_world();
+        w["walls"] = false;
+        tb_circle(w, "h", 20, 50, 3, { vx: 40 });
+        tb_cameraFollow(w, "h", { lerp: 8 });
+        tb_run(w, 60, 1 / 60);
+        let v = tb_cameraView(w);
+        rt_expect(abs(v["x"] - tb_get(w, "h")["x"])).toBeLessThan(10);
+        rt_expect(v["x"]).toBeGreaterThan(40);
+    });
+    rt_test("التكبير والحدود", fun() {
+        let w = t15_world();
+        tb_camera(w, { x: 5, y: 5, zoom: 2, bounds: [0, 0, 160, 100] });
+        tb_step(w, 1 / 60);
+        let v = tb_cameraView(w);
+        rt_expect(v["w"]).toBe(80);
+        rt_expect(v["x"]).toBe(40);
+        rt_expect(v["y"]).toBe(25);
+    });
+    rt_test("الاهتزاز يتلاشى بعد المدة", fun() {
+        let w = t15_world();
+        tb_camera(w, {});
+        tb_cameraShake(w, 4, 0.2, nil);
+        let mx = 0;
+        let i = 0;
+        while (i < 8) { tb_step(w, 1 / 60); mx = max(mx, abs(w["camera"]["sx"]) + abs(w["camera"]["sy"])); i = i + 1; }
+        rt_expect(mx).toBeGreaterThan(0.01);
+        tb_run(w, 30, 1 / 60);
+        rt_expect(w["camera"]["sx"]).toBe(0);
+    });
+    rt_test("tb_cameraApply يحوّل إحداثيات اللقطة", fun() {
+        let w = t15_world();
+        tb_circle(w, "c", 80, 50, 5, { fixed: true });
+        tb_camera(w, { x: 80, y: 50, zoom: 2 });
+        tb_run(w, 2, 1 / 60);
+        let sn = tb_cameraApply(w, tb_snapshot(w));
+        rt_expect(sn["bodies"][0]["x"]).toBe(80);
+        rt_expect(sn["bodies"][0]["r"]).toBe(10);
+        let sv = tb_svgFrame(w, -1, {});
+        rt_expect(contains(sv, "r=\"10\"")).toBeTrue();
+        let off = tb_svgFrame(w, -1, { camera: false });
+        rt_expect(contains(off, "r=\"5\"")).toBeTrue();
+    });
+    rt_test("debug:true يضيف تسميات ومربّعات", fun() {
+        let w = t15_world();
+        tb_circle(w, "hero", 50, 50, 4, {});
+        tb_run(w, 3, 1 / 60);
+        let sv = tb_svgFrame(w, -1, { debug: true });
+        rt_expect(contains(sv, ">hero</text>")).toBeTrue();
+        rt_expect(contains(sv, "bodies 1")).toBeTrue();
+        rt_expect(tb_svgFrame(w, -1, {}) != sv).toBeTrue();
+        let cv = tb_render(w, tb_snapshot(w), { scale: 2, debug: true });
+        rt_expect(cv != nil).toBeTrue();
+    });
+});
+
+rt_describe("to2b 1.5: الصوت والإدخال والمشاهد", fun() {
+    rt_test("إشارات صوتية من التصادم مع تموضع مكاني", fun() {
+        let w = t15_world();
+        tb_box(w, "floor", 80, 96, 160, 6, { fixed: true });
+        tb_circle(w, "near", 30, 10, 4, {});
+        tb_circle(w, "far", 140, 10, 4, {});
+        tb_soundPreset(w, "hit");
+        tb_audioListener(w, { x: 20, y: 50, range: 150 });
+        tb_soundOn(w, "collide", "hit", { minSpeed: 10 });
+        tb_run(w, 60, 1 / 60);
+        let cues = tb_audioCues(w);
+        rt_expect(len(cues)).toBeGreaterThan(1);
+        let nearV = 0;
+        let farV = 0;
+        for (let c in cues) {
+            if (c["x"] < 80) { nearV = c["vol"]; } else { farV = c["vol"]; }
+        }
+        rt_expect(nearV).toBeGreaterThan(farV);
+    });
+    rt_test("البان يميل لجهة المصدر", fun() {
+        let w = t15_world();
+        tb_audioListener(w, { x: 80, y: 50, range: 200, panWidth: 80 });
+        rt_expect(tb_spatial(w, 140, 50)["pan"]).toBeGreaterThan(0.5);
+        rt_expect(tb_spatial(w, 20, 50)["pan"]).toBeLessThan(0 - 0.5);
+        rt_expect(tb_spatial(w, 400, 50)["vol"]).toBe(0);
+    });
+    rt_test("تصدير WAV ستيريو صالح", fun() {
+        let w = t15_world();
+        tb_soundPreset(w, "coin");
+        tb_playSound(w, "coin", nil, nil, 1);
+        let info = tb_exportWav(w, "to2b_test_tmp.wav", { rate: 4000 });
+        let data = readFile("to2b_test_tmp.wav");
+        rt_expect(substr(data, 0, 4)).toBe("RIFF");
+        rt_expect(substr(data, 8, 4)).toBe("WAVE");
+        rt_expect(info["cues"]).toBe(1);
+        rt_expect(len(data)).toBe(44 + info["samples"] * 4);
+    });
+    rt_test("يد التحكم واللمس المتعدد", fun() {
+        let w = t15_world();
+        let j = tb_joystick(w, { buttons: ["A", "B"] });
+        let pad = tb_gamepad(w, j, {});
+        tb_gamepadFeed(w, pad, [1, 0.05], [true, false]);
+        rt_expect(j["dir"]).toBe("right");
+        rt_expect(tb_joyDown(j, "A")).toBeTrue();
+        tb_gamepadFeed(w, pad, [0, 0], [false, false]);
+        rt_expect(tb_joyDown(j, "A")).toBeFalse();
+        let t1 = tb_touchDown(w, 1, j["x"] + 8, j["y"]);
+        let t2 = tb_touchDown(w, 2, j["buttons"][1]["x"], j["buttons"][1]["y"]);
+        rt_expect(t1["kind"]).toBe("stick");
+        rt_expect(t2["kind"]).toBe("button");
+        rt_expect(tb_touchCount(w)).toBe(2);
+        rt_expect(tb_joyDown(j, "B")).toBeTrue();
+        tb_touchUp(w, 2);
+        rt_expect(tb_joyDown(j, "B")).toBeFalse();
+        tb_touchUp(w, 1);
+        rt_expect(tb_touchCount(w)).toBe(0);
+    });
+    rt_test("مدير المشاهد: تبديل بتلاشٍ، push/pop", fun() {
+        let m = tb_scenes({});
+        tb_sceneAdd(m, "menu", { build: fun(w, p, mm) { tb_circle(w, "a", 50, 50, 3, {}); } });
+        tb_sceneAdd(m, "game", { gravity: [0, 200], build: fun(w, p, mm) { tb_circle(w, "hero", 50, 10, 3, {}); } });
+        tb_sceneSwitch(m, "menu", nil, 0);
+        rt_expect(tb_sceneCurrent(m)).toBe("menu");
+        tb_sceneSwitch(m, "game", nil, 4);
+        tb_sceneStep(m, 2);
+        rt_expect(tb_sceneCurrent(m)).toBe("menu");
+        rt_expect(m["fade"]).toBeGreaterThan(0);
+        tb_sceneStep(m, 10);
+        rt_expect(tb_sceneCurrent(m)).toBe("game");
+        rt_expect(m["fade"]).toBe(0);
+        tb_scenePush(m, "menu", nil);
+        rt_expect(tb_sceneCurrent(m)).toBe("menu");
+        rt_expect(tb_scenePop(m)).toBeTrue();
+        rt_expect(tb_sceneCurrent(m)).toBe("game");
+        rt_expect(tb_has(tb_sceneWorld(m), "hero")).toBeTrue();
+    });
+});
+
+rt_describe("to2b 1.5: الإصدارات والتحقق والأداء والضغط", fun() {
+    rt_test("JSON يحفظ الطبقات والمستشعر والمنصّة والكاميرا ويعيدها", fun() {
+        let w = t15_world();
+        tb_layers(w, ["player", "enemy"]);
+        tb_box(w, "f", 80, 96, 160, 6, { fixed: true, oneWay: true });
+        tb_circle(w, "p", 30, 10, 4, { layer: "player", collidesWith: ["enemy"] });
+        tb_circle(w, "z", 60, 50, 4, { sensor: true, group: 2 });
+        tb_cameraFollow(w, "p", { zoom: 2 });
+        let js = tb_toJson(w);
+        let spec = json.parse(js);
+        rt_expect(spec["format"]).toBe("to2b-world");
+        rt_expect(spec["version"]).toBe(tb_schemaVersion());
+        let w2 = tb_fromJson(js);
+        rt_expect(tb_get(w2, "z")["sensor"]).toBeTrue();
+        rt_expect(tb_get(w2, "f")["oneWay"]).toBeTrue();
+        rt_expect(tb_get(w2, "p")["mask"]).toBe(2);
+        rt_expect(w2["camera"]["follow"]).toBe("p");
+        rt_expect(w2["layerNames"]["enemy"]).toBe(1);
+    });
+    rt_test("tb_migrate يرقّي الملفات القديمة بلا version", fun() {
+        let m = tb_migrate({ w: 100, h: 50 });
+        rt_expect(m["version"]).toBe(tb_schemaVersion());
+        rt_expect(m["format"]).toBe("to2b-world");
+        rt_expect(len(m["migrated"])).toBe(1);
+        let old = tb_fromJson("{\"w\":100,\"h\":50,\"bodies\":[{\"kind\":\"circle\",\"id\":\"a\",\"x\":10,\"y\":10,\"r\":3}]}");
+        rt_expect(tb_has(old, "a")).toBeTrue();
+    });
+    rt_test("tb_validate يكشف الأخطاء ويرفض الإصدار الأحدث", fun() {
+        let r = tb_validate({ version: 99, bodies: [{ kind: "blob" }, { id: "a", kind: "circle", r: -1 }, { id: "a" }], joints: [{ type: "weld", a: "zzz" }] });
+        rt_expect(r["ok"]).toBeFalse();
+        rt_expect(len(r["errors"])).toBeGreaterThan(4);
+        let threw = false;
+        try { tb_fromJson("{\"bodies\":[{\"kind\":\"box\",\"w\":-1}]}"); } catch (e) { threw = true; }
+        rt_expect(threw).toBeTrue();
+        let threw2 = false;
+        try { tb_migrate({ version: 99 }); } catch (e2) { threw2 = true; }
+        rt_expect(threw2).toBeTrue();
+        rt_expect(tb_validate("{not json")["ok"]).toBeFalse();
+        rt_expect(tb_fromJsonOpts("{\"bodies\":[{\"kind\":\"box\",\"w\":-1}]}", { validate: false }) != nil).toBeTrue();
+    });
+    rt_test("المحلّل يقيس المراحل والخطوات", fun() {
+        let r = tb_benchmark(fun(w) {
+            tb_box(w, "floor", 80, 96, 160, 6, { fixed: true });
+            tb_circle(w, "a", 50, 10, 4, {});
+            tb_circle(w, "b", 52, 30, 4, {});
+        }, 20, {});
+        rt_expect(r["steps"]).toBe(20);
+        rt_expect(r["avgMs"]).toBeGreaterThan(0);
+        rt_expect(has(r["sections"], "collisions")).toBeTrue();
+        rt_expect(contains(tb_profileText(r["world"]), "collisions")).toBeTrue();
+    });
+    rt_test("tb_check يلتقط NaN وسرعات متفجّرة", fun() {
+        let w = t15_world();
+        tb_circle(w, "a", 50, 50, 4, {});
+        rt_expect(tb_check(w, {})["ok"]).toBeTrue();
+        tb_get(w, "a")["vx"] = 99999;
+        rt_expect(tb_check(w, {})["ok"]).toBeFalse();
+    });
+    rt_test("اختبار الضغط: كل السيناريوهات سليمة", fun() {
+        let r = tb_stressTest({ bodies: 24, steps: 90 });
+        rt_expect(r["ok"]).toBeTrue();
+        rt_expect(len(r["results"])).toBe(4);
+    });
+    rt_test("انحدار: الحتمية (نفس البصمة مرّتين)", fun() {
+        let b = fun(w) {
+            tb_box(w, "f", 80, 96, 160, 6, { fixed: true });
+            tb_circle(w, "a", 50, 10, 4, {});
+            tb_box(w, "b", 52, 30, 8, 8, {});
+        };
+        let r1 = tb_regression("det", b, 120, nil);
+        let r2 = tb_regression("det", b, 120, r1["hash"]);
+        rt_expect(r2["ok"]).toBeTrue();
+        rt_expect(r1["check"]["ok"]).toBeTrue();
+        let r3 = tb_regression("det", b, 121, r1["hash"]);
+        rt_expect(r3["ok"]).toBeFalse();
+    });
+    rt_test("انحدار ذهبي: كومة الدوائر الثابتة", fun() {
+        let r = tb_stressTest({ bodies: 30, steps: 120, scenarios: ["pile"] });
+        rt_expect(r["results"][0]["hash"]).toBe(1540162100);
+    });
+});
+
 rt_done();
