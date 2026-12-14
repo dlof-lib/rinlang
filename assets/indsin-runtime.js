@@ -2,6 +2,7 @@ const IN = (() => {
   const $ = id => document.getElementById(id);
   const ROLES = new Set(["primary","secondary","success","danger","warning","info","neutral","surface","background","text","text_muted","border"]);
   const SP = {compact:8, normal:12, comfortable:16, spacious:24}, RAD = {sharp:0, soft:6, round:12, pill:9999};
+  const BTN_SZ = {xs:[28,10,12], small:[34,12,13], medium:[44,16,16], large:[52,20,18], xl:[60,26,20]};
   const FS = {caption:[12,400], body:[14,400], label:[13,500], subtitle:[16,500], title:[20,600], heading:[28,700], code:[13,400]};
   const ELEV = [[0,0,0,0],[2,1,0,.12],[4,2,0,.14],[8,4,0,.16],[16,8,1,.18],[24,12,2,.22]];
   const ELEVN = {none:0, xs:1, sm:2, md:3, lg:4, xl:5};
@@ -139,6 +140,13 @@ const IN = (() => {
     color: (el, v) => { const k = kind(el);
       if ((k === "button" || k === "badge" || k === "tag") && !el.dataset.hasBg) setS(el, "background", col(v)); else setS(el, "color", col(v)); },
     textColor: (el, v) => setS(el, "color", col(v)),
+    // تخصيص الأزرار (Nasij btn): accent= يغيّر لون النغمة --bt (ومعه لون النص --bt-on تلقائياً) فتتبعه كل الحالات؛ shape= pill|circle|square
+    accent: (el, v) => { const c = col(v); setS(el, "--bt", c); const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(v).trim());
+      let on = (String(v) === "warning" || String(v) === "light") ? "#1a1a1a" : "#fff";
+      if (m) { let h = m[1]; if (h.length === 3) h = h.replace(/./g, "$&$&"); const L = (0.2126 * parseInt(h.slice(0, 2), 16) + 0.7152 * parseInt(h.slice(2, 4), 16) + 0.0722 * parseInt(h.slice(4, 6), 16)) / 255; on = L > 0.6 ? "#1a1a1a" : "#fff"; }
+      setS(el, "--bt-on", on); if (!el.className.match(/in-t-btn\d/)) { setS(el, "background", "var(--bt)"); setS(el, "color", "var(--bt-on)"); } },
+    shape: (el, v) => { if (v === "pill") setS(el, "border-radius", "9999px"); else if (v === "square" || v === "sharp") setS(el, "border-radius", "0px");
+      else if (v === "circle") { setS(el, "border-radius", "50%"); setS(el, "aspect-ratio", "1"); setS(el, "padding", "0px"); setS(el, "min-width", "44px"); } },
     radius: (el, v) => setS(el, "border-radius", RAD[v] !== undefined ? RAD[v] + "px" : px(v)),
     border: (el, v) => { setS(el, "border", px(v) + " solid var(--in-border)"); }, border_color: (el, v) => setS(el, "border-color", col(v)),
     opacity: (el, v) => setS(el, "opacity", v),
@@ -147,7 +155,8 @@ const IN = (() => {
     shadow: (el, v) => { const n = num(v); if (n > 0) setS(el, "box-shadow", "0 " + n / 2.5 + "px " + n + "px rgba(0,0,0,.47)"); },
     shadowColor: (el, v) => setS(el, "--in-shadow-color", col(v)), shadowY: () => {},
     z: (el, v) => { setS(el, "z-index", v); if (!el.style.position) setS(el, "position", "relative"); },
-    size: (el, v) => { const t = FS[v]; if (t) { setS(el, "font-size", t[0] + "px"); setS(el, "font-weight", t[1]); } else setS(el, "font-size", px(v)); },
+    size: (el, v) => { const bz = kind(el) === "button" && BTN_SZ[v]; if (bz) { setS(el, "min-height", bz[0] + "px"); setS(el, "padding", "0 " + bz[1] + "px"); setS(el, "font-size", bz[2] + "px"); return; }
+      const t = FS[v]; if (t) { setS(el, "font-size", t[0] + "px"); setS(el, "font-weight", t[1]); } else setS(el, "font-size", px(v)); },
     bold: (el, v) => setS(el, "font-weight", truthy(v) ? 700 : 400), italic: (el, v) => setS(el, "font-style", truthy(v) ? "italic" : "normal"),
     underline: (el, v) => setS(el, "text-decoration", truthy(v) ? "underline" : "none"),
     font: (el, v) => setS(el, "font-family", v), family: (el, v) => setS(el, "font-family", v),
