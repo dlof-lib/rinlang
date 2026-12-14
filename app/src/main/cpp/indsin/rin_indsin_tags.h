@@ -47,7 +47,9 @@
 #pragma once
 
 #include <algorithm>
+#include "rin_indsin_text_tokens_ext.h"   // tip · dp · hl · bx · gr · an · fs · al · btn
 #include <cctype>
+#include <cstdlib>
 #include <map>
 #include <cstring>
 #include <set>
@@ -107,10 +109,13 @@ inline const std::map<std::string, std::string>& textTokenTable() {
         for (int k = 1; k <= 8; ++k) add("A" + std::to_string(k));
         for (int k = 1; k <= 3; ++k) add("i" + std::to_string(k));
         for (const char* w : {"t", "l", "r", "m", "sb", "b", "x", "k", "s", "u", "o", "up", "cap", "sc", "mono"}) add(w);
+        for (auto& e : extTextTokens()) add(e.first);
         return m;
     }();
     return t;
 }
+// رموز الأزرار btn1…btn59 (مولَّدة في rin_indsin_text_tokens_ext.h): الوسم الرمزي منها يصير Button لا Text.
+inline bool isButtonToken(const std::string& canon) { return canon.size() > 3 && canon.compare(0, 3, "btn") == 0; }
 inline const std::string* textTokenCanon(const std::string& name) {
     std::string l = name; for (auto& ch : l) ch = (char)std::tolower((unsigned char)ch);
     auto it = textTokenTable().find(l);
@@ -119,6 +124,7 @@ inline const std::string* textTokenCanon(const std::string& name) {
 // يضيف سمات الرمز إلى out (الأحدث يغلب الأقدم على المفتاح نفسه)
 inline void expandTextToken(const std::string& t, std::vector<Attr>& out) {
     auto set = [&](const char* k, const std::string& v) { for (auto& a : out) if (a.key == k) { a.value = v; return; } out.push_back(Attr{k, v}); };
+    if (auto x = extTextTokens().find(t); x != extTextTokens().end()) { for (auto& a : x->second) set(a.first, a.second); return; }
     if (t[0] == 'h') {
         static const char* sz[] = {"40", "32", "26", "22", "18", "16", "12"}; static const char* wt[] = {"800", "700", "700", "600", "600", "600", "600"};
         int k = t[1] - '1'; set("size", sz[k]); set("weight", wt[k]); if (k == 6) set("text_transform", "\"uppercase\"");
@@ -126,7 +132,7 @@ inline void expandTextToken(const std::string& t, std::vector<Attr>& out) {
     else if (t[0] == 'A') {
         static const char* col[] = {"primary", "secondary", "success", "warning", "danger", "info", "text_muted"};
         int k = t[1] - '1';
-        if (k < 7) set("color", col[k]); else { set("bg", "primary"); set("color", "#ffffff"); set("radius", "6"); set("padding", "2"); }
+        if (k < 7) set("color", col[k]); else { set("bg", "primary"); set("color", "#ffffff"); set("radius", "6"); set("padding", "2"); set("text_box", "\"inline\""); }
     } else if (t == "i1") set("italic", "true");
     else if (t == "i2") { set("italic", "true"); set("slant", "12"); }
     else if (t == "i3") { set("italic", "true"); set("slant", "20"); }
@@ -1913,9 +1919,10 @@ private:
         const std::string writtenName = tagName;
         {
             std::vector<Attr> add; bool changed = false;
-            if (!ctx.macros.count(tagName)) if (const std::string* tk = textTokenCanon(tagName)) { expandTextToken(*tk, add); tagName = "Text"; changed = true; }
+            // btn1…btn59 وسماً (<btn1 onTap=go>حفظ</btn1>) ⇒ Button بسمات tone/variant/size/shape؛ بقيّة الرموز ⇒ Text
+            if (!ctx.macros.count(tagName)) if (const std::string* tk = textTokenCanon(tagName)) { expandTextToken(*tk, add); tagName = isButtonToken(*tk) ? "Button" : "Text"; changed = true; }
             const std::string tl0 = lower(tagName);
-            if (tl0 == "text" || tl0 == "link" || tl0 == "label") {
+            if (tl0 == "text" || tl0 == "link" || tl0 == "label" || tl0 == "button" || tl0 == "iconbutton") {   // <Button btn1 btn25> · t="btn2 btn24" تعمل على الأزرار أيضاً
                 for (size_t q = 0; q < attrs.size();) {
                     const std::string* tk = (attrs[q].value == "true") ? textTokenCanon(attrs[q].key) : nullptr;
                     if (tk) { expandTextToken(*tk, add); attrs.erase(attrs.begin() + q); changed = true; continue; }
@@ -1931,7 +1938,32 @@ private:
                     ++q;
                 }
             }
+            bool userTextColor = false; for (auto& e : attrs) if (e.key == "textColor") userTextColor = true;
             if (changed) for (auto& a : add) { bool explicitSet = false; for (auto& e : attrs) if (e.key == a.key) explicitSet = true; if (!explicitSet) attrs.push_back(a); }
+            // تخصيص الأزرار: accent=#hex|دور ⇒ لون النغمة. hex ⇒ bg=hex (+ textColor بتباين مناسب على التعبئة)، دور ⇒ tone=دور؛ يغلب tone/bg القادمين من الاختصارات.
+            if (tl0 == "button" || tl0 == "iconbutton") {
+                for (size_t q = 0; q < attrs.size(); ++q) {
+                    if (attrs[q].key != "accent") continue;
+                    std::string v = attrs[q].value;
+                    if (v.size() >= 2 && (v.front() == '"' || v.front() == '\'')) v = v.substr(1, v.size() - 2);
+                    attrs.erase(attrs.begin() + q);
+                    auto drop = [&](const char* k) { for (size_t r = 0; r < attrs.size();) { if (attrs[r].key == k) attrs.erase(attrs.begin() + r); else ++r; } };
+                    drop("tone"); drop("bg");
+                    std::string variant = "fill"; for (auto& a : attrs) if (a.key == "variant") { variant.clear(); for (char ch : a.value) if (ch != '"' && ch != '\'') variant += ch; }
+                    const bool onFill = (variant == "fill" || variant == "gradient");
+                    if (!userTextColor) drop("textColor");
+                    if (!v.empty() && v[0] == '#') {
+                        attrs.push_back(Attr{"bg", "\"" + v + "\""});
+                        std::string h = v.substr(1); if (h.size() == 3) { std::string e; for (char ch : h) { e += ch; e += ch; } h = e; }
+                        if (onFill && !userTextColor && h.size() >= 6) {
+                            auto hx = [&](size_t o) { return (double)std::strtol(h.substr(o, 2).c_str(), nullptr, 16); };
+                            const double lum = (0.2126 * hx(0) + 0.7152 * hx(2) + 0.0722 * hx(4)) / 255.0;
+                            attrs.push_back(Attr{"textColor", lum > 0.6 ? "\"#1a1a1a\"" : "\"#ffffff\""});
+                        }
+                    } else if (!v.empty()) attrs.push_back(Attr{"tone", "\"" + v + "\""});
+                    break;
+                }
+            }
         }
 
         // ── مفاهيم متقدمة: Define / Repeat / If / Else / Fun / Rin / استعمال القوالب ──
