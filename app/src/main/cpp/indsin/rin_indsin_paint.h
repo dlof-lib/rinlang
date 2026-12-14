@@ -274,7 +274,7 @@ inline bool parseGradientSpec(const std::string& spec, std::vector<Color>& stops
     for (auto& p : parts) { size_t f = p.find_first_not_of(" \t"), l = p.find_last_not_of(" \t"); p = f == std::string::npos ? "" : p.substr(f, l - f + 1); }
     stops.clear(); angle = 180;
     size_t i = 0;
-    for (; i < parts.size() && looksLikeHexColor(parts[i]); i++) stops.push_back(parseHexColor(parts[i], Color{0, 0, 0}));
+    for (Color sc; i < parts.size() && resolveColorExpr(parts[i], sc, 0); i++) stops.push_back(sc); // لون حرفي أو دور ثيم أو دالة
     if (stops.size() < 2 || stops.size() > 16) return false;
     if (i < parts.size()) { // one trailing number = the CSS angle; anything else is not a gradient spec
         if (i + 1 != parts.size()) return false;
