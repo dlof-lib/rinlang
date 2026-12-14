@@ -290,6 +290,10 @@ struct Indsin {
         // Both accept a percentage ("50%"), resolved against the parent's own available extent on
         // that axis, in addition to the original plain-number form.
         Constraints c2 = c;
+
+        // حشو لكل جهة: padding_x/_y/_top/_right/_bottom/_left (للحاويات). الجهة غير المحددة تأخذ padding= أو افتراضي النوع.
+        double padL = 0, padT = 0, padR = 0, padB = 0;
+        const bool sidePadding = resolveSidePadding(*s, padL, padT, padR, padB);
         // Web Layout Concepts: width/height="min-content|max-content|fit-content" (IntrinsicSize) تُقاس من المحتوى
         // لا من الأب؛ box_sizing="content-box" يجعل width/height للمحتوى فقط (يُضاف إليه padding+border).
         int kwW = webIntrinsicKeyword(s->attr("width")), kwH = webIntrinsicKeyword(s->attr("height"));
@@ -377,6 +381,16 @@ struct Indsin {
                 else if (lm == "wrap" || lm == "flow") size = layoutWrap(s, c2, originX, originY);
                 else modeHandled = false;
             }
+        }
+        const Constraints cBox = c2;
+        const double boxX = originX, boxY = originY;
+        if (sidePadding) {
+            // نخطّط المحتوى بحشو صفري داخل المساحة المتبقية ثم نضيف الجهات إلى الصندوق.
+            s->attrs.insert(s->attrs.begin(), {"padding", nullptr, Value::num(0)});
+            const double hx = padL + padR, vy = padT + padB;
+            c2.maxW = std::max(0.0, c2.maxW - hx); c2.maxH = std::max(0.0, c2.maxH - vy);
+            c2.minW = std::max(0.0, c2.minW - hx); c2.minH = std::max(0.0, c2.minH - vy);
+            originX += padL; originY += padT;
         }
         if (!modeHandled) switch (s->kind) {
             case StrandKind::TEXT:    size = measureText(s, c2); break;
@@ -678,6 +692,11 @@ struct Indsin {
 
             default:                  size = layoutLinear(s, c2, Axis::Y, originX, originY); break; // Bolt fallback
         }
+        if (sidePadding) {
+            s->attrs.erase(s->attrs.begin());
+            size.w += padL + padR; size.h += padT + padB;
+            c2 = cBox; originX = boxX; originY = boxY;
+        }
         // fill/expand sizing (§5) is a floor, not just a ceiling: several measure functions above
         // (layoutSingleChildBox, layoutLinear) return content-sized results even when c2's min
         // was widened to c.maxW, since they compute min(content, max) without consulting min. This
@@ -792,6 +811,26 @@ struct Indsin {
         double w = std::min(measureTextWidth(measureLabel, fontSize) + sz.hPadding * 2, c.maxW);
         double h = std::min(sz.height, c.maxH);
         return {0,0, std::max(w,c.minW), std::max(h,c.minH)};
+    }
+    static bool resolveSidePadding(const Strand& s, double& l, double& t, double& r, double& b) {
+        static const char* keys[] = {"padding_x", "padding_y", "padding_left", "padding_top", "padding_right", "padding_bottom"};
+        bool any = false;
+        for (const char* k : keys) if (s.attr(k)) any = true;
+        if (!any) return false;
+        double def = 0;
+        switch (s.kind) {
+            case StrandKind::CARD: case StrandKind::OBJECT: def = 12; break;
+            case StrandKind::COLUMN: case StrandKind::ROW: case StrandKind::STACK: case StrandKind::GRID:
+            case StrandKind::WRAP: case StrandKind::BOX: break;
+            default: return false; // العناصر الورقية لا تدعم الحشو لكل جهة
+        }
+        const double all = resolveSpacing(s, "padding", def);
+        const double x = resolveSpacing(s, "padding_x", all), y = resolveSpacing(s, "padding_y", all);
+        l = std::max(0.0, resolveSpacing(s, "padding_left", x));
+        r = std::max(0.0, resolveSpacing(s, "padding_right", x));
+        t = std::max(0.0, resolveSpacing(s, "padding_top", y));
+        b = std::max(0.0, resolveSpacing(s, "padding_bottom", y));
+        return true;
     }
     Rect layoutSingleChildBox(StrandPtr s, Constraints c, double pad, double originX, double originY) {
         double innerMaxW = std::max(0.0, c.maxW - pad*2), innerMaxH = std::max(0.0, c.maxH - pad*2);
