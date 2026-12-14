@@ -365,6 +365,23 @@ enum class IndsinComponentCategory(val tag: String) {
     }
 }
 
+/** One prop of a built-in composed component (`<Define>` library), with its default as written in the source. */
+data class IndsinComposedProp(val name: String, val default: String)
+
+/** A ready-made composed component (Chip, Calendar, NumberStepper…). [group] is "core" or "nasij"; [slot] = accepts children. */
+data class IndsinComposedComponent(
+    val name: String,
+    val group: String,
+    val slot: Boolean,
+    val props: List<IndsinComposedProp>
+) {
+    /** `<Name a="…" b=…>` skeleton to insert from the editor palette / completion popup. */
+    fun snippet(): String {
+        val attrs = props.joinToString(" ") { if (it.default.isEmpty()) it.name else it.name + "=" + it.default }
+        return if (slot) "<$name${if (attrs.isEmpty()) "" else " $attrs"}></$name>" else "<$name${if (attrs.isEmpty()) "" else " $attrs"} />"
+    }
+}
+
 data class IndsinComponentInfo(
     val kind: String,
     val category: IndsinComponentCategory,
@@ -396,6 +413,18 @@ object IndsinDesign {
                 interactive = o.optBoolean("interactive"),
                 overlay = o.optBoolean("overlay")
             )
+        }
+
+    /** Built-in composed components, in library order (core first, then the Nasij pack). */
+    fun composedComponents(): List<IndsinComposedComponent> =
+        parseArray(RinEngine.builtinComponentsJson()).mapObjects { o ->
+            val ps = o.optJSONArray("props")
+            val props = ArrayList<IndsinComposedProp>()
+            if (ps != null) for (i in 0 until ps.length()) {
+                val po = ps.optJSONObject(i) ?: continue
+                props.add(IndsinComposedProp(po.optString("name"), po.optString("default")))
+            }
+            IndsinComposedComponent(o.optString("name"), o.optString("group"), o.optBoolean("slot"), props)
         }
 
     /** Catalog grouped by category, preserving engine order inside each group. */
