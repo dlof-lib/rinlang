@@ -1,0 +1,33 @@
+// Fx — تخصيص حر مختصر: سمة واحدة s="…" بدل عشر سمات. دليل: docs/indsin_fx.md
+<Palette seed=#6C5CE7 dark />
+
+<Styles>
+  card   : p16 r20 bg:surface sh:md            // نمط مسمّى — يُستعمل كرمز
+  chip   : px12 py6 pill bg:primary/25
+  Button : r24 bg:primary-10 fs16 fg:auto       // الحرف الكبير = افتراضي لكل الأزرار
+</Styles>
+
+<Screen#app lang="ar" size=phone s="bg:#0B1020>#2A1B5C@160 p18 g14">
+  <Card#hero s="card bg:primary>#FF5FA2@135 glow:primary wfull">
+    <Text#h s="fs26 b" color="#FFFFFF">Fx</Text>
+    <Text#hs s="fs14 o80" color="#FFFFFF">سمة واحدة بدل عشر سمات</Text>
+  </Card>
+
+  <Row#chips s="g8">
+    <Card#c1 s="chip"><Text#c1t s="fs12 b fg:primary+30">جديد</Text></Card>
+    <Card#c2 s="chip bg:success/25"><Text#c2t s="fs12 b fg:success+30">يعمل</Text></Card>
+  </Row>
+
+  <Card#soft s="card bg:info/20 bd1:info/50 pl40">
+    <Text#t s="fs16 b">حشو من اليسار فقط</Text>
+    <Text#t2 s="fs13 o70">pl40 · bd1:info/50 · bg:info/20</Text>
+  </Card>
+
+  <Row#stats s="g12">
+    <Card#a s="card w48% bg:primary~surface~70"><Text#at s="fs20 b tc">128</Text></Card>
+    <Card#b s="card w48% bg:warning-5 fg:auto"><Text#bt s="fs20 b tc" color="contrast(darken(warning,5%))">42</Text></Card>
+  </Row>
+
+  <Button#go>الافتراضي من النوع</Button>
+  <Button#alt s="pill bg:danger fg:auto">زر مخصّص</Button>
+</Screen>
