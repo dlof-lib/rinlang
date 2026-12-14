@@ -733,8 +733,10 @@ struct Dye {
             if (borderWidth > 0)
                 list.push_back({DrawOp::STROKE_RECT, s->geometry, resolveBorderColor(s), "", s->id, r, borderWidth});
         }
-        if (s->kind == StrandKind::TEXT)
-            list.push_back({DrawOp::TEXT_RUN, s->geometry, resolveColor(s), s->attrStr("text"), s->id, 0, 0});
+        if (s->kind == StrandKind::TEXT) {
+            if (!s->attr("text_box")) list.push_back({DrawOp::TEXT_RUN, s->geometry, resolveColor(s), s->attrStr("text"), s->id, 0, 0});
+            else paintBoxedText(s, list);
+        }
         if (s->kind == StrandKind::TOOLTIP)
             list.push_back({DrawOp::TEXT_RUN, s->geometry, themeRegistry().active().background, s->attrStr("text"), s->id, 0, 0});
         paintChildren(s, list);
@@ -744,6 +746,18 @@ struct Dye {
     // follows paintButton's own pattern above (resolve tone/state first, then draw), so a new
     // Renderer backend reading the DrawList doesn't need any kind-specific knowledge beyond what
     // it already needs for Button/Card/Text.
+    // Text مع text_box: خلفية + إطار + نص داخل الحشوة (color= للنص، لا bg=)
+    void paintBoxedText(const StrandPtr& s, DrawList& list) {
+        const Rect g = s->geometry;
+        const double r = s->attrNum("radius", 0), border = s->attrNum("border", 0);
+        const double in = resolveSpacing(*s, "padding", 0) + border;
+        Color bg = themeRegistry().active().surface, fg = themeRegistry().active().text;
+        resolveColorAttr(s, "bg", bg); resolveColorAttr(s, "color", fg);
+        list.push_back({DrawOp::FILL_RECT, g, bg, "", s->id, r, 0});
+        if (border > 0) list.push_back({DrawOp::STROKE_RECT, g, resolveBorderColor(s), "", s->id, r, border});
+        list.push_back({DrawOp::TEXT_RUN, Rect{g.x + in, g.y + in, std::max(0.0, g.w - in * 2), std::max(0.0, g.h - in * 2)}, fg, s->attrStr("text"), s->id, 0, 0});
+    }
+
     void paintBadge(const StrandPtr& s, DrawList& list, double /*radius*/) {
         Color bg = resolveColor(s);
         double pillRadius = std::min(s->geometry.w, s->geometry.h) / 2.0;
