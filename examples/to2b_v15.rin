@@ -1,0 +1,30 @@
+// to2b 1.5 — لعبة مصغّرة: كاميرا تتبع، منصّة أحادية، مستشعر، أصوات، Debug Draw
+@import "lib/to2b.og.rin";
+
+let w = tb_world(200, 120);
+tb_setGravity(w, 0, 320);
+tb_layers(w, ["player", "coin", "ground"]);
+
+tb_box(w, "floor", 200, 116, 400, 8, { fixed: true, layer: "ground" });
+tb_box(w, "plat", 90, 80, 50, 3, { fixed: true, oneWay: true, layer: "ground" });
+tb_box(w, "zone", 150, 100, 16, 24, { fixed: true, sensor: true });
+tb_circle(w, "hero", 20, 100, 4, { vx: 45, color: "green", layer: "player" });
+tb_circle(w, "ball", 90, 20, 3, { layer: "coin" });
+
+tb_soundPreset(w, "hit");
+tb_soundPreset(w, "coin");
+tb_audioListener(w, { follow: "hero", range: 160 });
+tb_soundOn(w, "collide", "hit", { minSpeed: 30, refSpeed: 200 });
+tb_soundOn(w, "sensor_enter", "coin", {});
+
+tb_cameraFollow(w, "hero", { zoom: 2, snap: true, lerp: 5, bounds: [0, 0, 400, 120] });
+tb_cameraShakeOnHit(w, 2, 0.25, 80);
+
+tb_profile(w, true);
+tb_simulate(w, 4, 30);
+tb_print(w);
+print(tb_profileText(w));
+
+tb_exportHtml(w, "to2b_v15.html", { debug: true });
+tb_exportWav(w, "to2b_v15.wav", { rate: 8000 });
+print(tb_validate(tb_toJson(w)));
