@@ -298,7 +298,7 @@ const IN = (() => {
       if ((k === "button" || k === "badge" || k === "tag") && !el.dataset.hasBg) setS(el, "background", col(v)); else setS(el, "color", col(v)); },
     textColor: (el, v) => setS(el, "color", col(v)),
     radius: (el, v) => setS(el, "border-radius", RAD[v] !== undefined ? RAD[v] + "px" : px(v)),
-    border: (el, v) => { setS(el, "border", px(v) + " solid var(--in-border)"); }, border_color: (el, v) => setS(el, "border-color", col(v)),
+    border: (el, v) => { setS(el, "border", px(v) + " solid var(--in-border)"); }, border_color: (el, v) => setS(el, "border-color", col(v)), borderColor: (el, v) => setS(el, "border-color", col(v)),
     opacity: (el, v) => setS(el, "opacity", v),
     elevation: (el, v) => { let l = typeof v === "number" ? v : (ELEVN[v] !== undefined ? ELEVN[v] : parseInt(v) || 0); l = Math.max(0, Math.min(5, l));
       const e = ELEV[l]; setS(el, "box-shadow", l ? "0 " + e[1] + "px " + e[0] + "px " + e[2] + "px rgba(0,0,0," + (e[3] * 2) + ")" : "none"); },
@@ -311,6 +311,7 @@ const IN = (() => {
     font: (el, v) => setS(el, "font-family", v), family: (el, v) => setS(el, "font-family", v),
     line_height: (el, v) => setS(el, "line-height", v), letter_spacing: (el, v) => setS(el, "letter-spacing", px(v)),
     transform: (el, v) => setS(el, "text-transform", v === "upper" ? "uppercase" : v === "lower" ? "lowercase" : v === "title" ? "capitalize" : v),
+    text_transform: (el, v) => setS(el, "text-transform", v), labelSize: (el, v) => setS(el, "font-size", px(v)),
     max_lines: (el, v) => { setS(el, "display", "-webkit-box"); setS(el, "-webkit-line-clamp", v); setS(el, "-webkit-box-orient", "vertical"); setS(el, "overflow", "hidden"); },
     variant: (el, v) => { el.dataset.variant = v; const k = kind(el);
       if (k === "button") { if (v === "outline" || v === "outlined") { setS(el, "background", "transparent"); setS(el, "color", "var(--in-primary)"); setS(el, "border", "1px solid var(--in-primary)"); }
