@@ -741,7 +741,8 @@ StmtPtr Parser::declaration() {
     // `document.byId(...)` (DOM لـ Rin) ليس بيان `document id=...`: النقطة بعد الكلمة تعني استدعاء عادياً
     if (check(TokenType::IDENT) && peek().lexeme == "document" && !(current + 1 < tokens.size() && tokens[current + 1].type == TokenType::DOT)) { advance(); return documentStatement(); }
     // 'warp' كلمة سياقية غير محجوزة أيضاً (Indsintime: خلية حالة تفاعلية يستخدمها محرّك العرض)
-    if (check(TokenType::IDENT) && peek().lexeme == "warp") { advance(); return warpDeclaration(); }
+    // `warp.set("n", 1)` (جسر Rin ⇄ warp) استدعاء عادي، لا إعلان `warp n = …`
+    if (check(TokenType::IDENT) && peek().lexeme == "warp" && !(current + 1 < tokens.size() && tokens[current + 1].type == TokenType::DOT)) { advance(); return warpDeclaration(); }
     // 'reckon name(collection) [where cond] |> fn() ...;' -> انظر docs/RECKON.md و ReckonStmt في
     // rin_ast.h. كلمة سياقية غير محجوزة (بنفس أسلوب route/row/document/warp أعلاه بالضبط)، مُميَّزة
     // هنا بالنظر خطوة إضافية للأمام (IDENT مباشرة بعدها) حتى لا تصطدم باستخدام "reckon" اسم متغيّر
