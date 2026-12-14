@@ -236,6 +236,45 @@ void Interpreter::registerNativesDom() {
         indsin::dom::dropHandlers(st, s); st.dirty = st.structural = true;
         return V::nil();
     };
+    // ---- جسر Rin ⇄ warp: دوال Rin تقرأ/تكتب خلايا warp (كانت الخلايا لا تُكتب إلا من معالجات الوسوم) ----
+    natives["warp.has"] = [argc, strArg](std::vector<Value>& a, int line) -> Value {
+        argc("warp.has", a, 1, 1, line);
+        auto& st = indsin::dom::need(line); return V::boolean_(st.warp && st.warp->has(strArg("warp.has", a, 0, line)));
+    };
+    natives["warp.get"] = [argc, strArg](std::vector<Value>& a, int line) -> Value {
+        argc("warp.get", a, 1, 1, line);
+        auto* st = indsin::dom::current(); std::string n = strArg("warp.get", a, 0, line);
+        if (!st || !st->warp || !st->warp->has(n)) throw RinError("warp.get(): `" + n + "` is not a warp cell", line);
+        return indsin::dom::toRin(st->warp->get(n));
+    };
+    natives["warp.set"] = [argc, strArg](std::vector<Value>& a, int line) -> Value {      // warp.set("n", 5) ⇒ تُحدَّث كل خاصية تقرأ n
+        argc("warp.set", a, 2, 2, line);
+        auto* st = indsin::dom::current(); std::string n = strArg("warp.set", a, 0, line);
+        if (!st || !st->warp) throw RinError("warp.set(): no indsin session is running", line);
+        if (!st->warp->has(n)) throw RinError("warp.set(): `" + n + "` is not a warp cell (declare <warp " + n + "={…} />)", line);
+        st->warp->set(n, indsin::dom::toIndsin(a[1]));
+        if (std::find(st->warpChanged.begin(), st->warpChanged.end(), n) == st->warpChanged.end()) st->warpChanged.push_back(n);
+        return a[1];
+    };
+    natives["warp.toggle"] = [argc, strArg](std::vector<Value>& a, int line) -> Value {
+        argc("warp.toggle", a, 1, 1, line);
+        auto* st = indsin::dom::current(); std::string n = strArg("warp.toggle", a, 0, line);
+        if (!st || !st->warp || !st->warp->has(n)) throw RinError("warp.toggle(): `" + n + "` is not a warp cell", line);
+        rin::Value cur = indsin::dom::toRin(st->warp->get(n));
+        bool b = !(cur.type == V::Type::BOOL ? cur.boolean : (cur.type != V::Type::NIL && cur.toDisplayString() != "0" && cur.toDisplayString() != "false" && !cur.toDisplayString().empty()));
+        st->warp->set(n, indsin::dom::toIndsin(V::boolean_(b)));
+        if (std::find(st->warpChanged.begin(), st->warpChanged.end(), n) == st->warpChanged.end()) st->warpChanged.push_back(n);
+        return V::boolean_(b);
+    };
+    natives["warp.names"] = [](std::vector<Value>&, int line) -> Value {
+        auto& st = indsin::dom::need(line); auto out = std::make_shared<ArrayData>();
+        if (st.warp) { std::vector<std::string> ns; for (auto& kv : st.warp->cells) ns.push_back(kv.first); std::sort(ns.begin(), ns.end()); for (auto& n : ns) out->push_back(V::string(n)); }
+        return V::makeArray(out);
+    };
+    // ---- مؤقّتات document.* = مجدوِل timers.* نفسه (يُنبَض مع tick المضيف؛ الدالة قد تستعمل warp.set وelement.*) ----
+    natives["document.after"] = [this](std::vector<Value>& a, int line) -> Value { return natives["timers.after"](a, line); };
+    natives["document.every"] = [this](std::vector<Value>& a, int line) -> Value { return natives["timers.every"](a, line); };
+    natives["document.cancel"] = [this](std::vector<Value>& a, int line) -> Value { return natives["timers.cancel"](a, line); };
     natives["element.clear"] = [argc](std::vector<Value>& a, int line) -> Value {
         argc("element.clear", a, 1, 1, line);
         auto s = indsin::dom::strandOf(a[0], line); auto& st = indsin::dom::need(line);
