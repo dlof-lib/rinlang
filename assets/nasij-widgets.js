@@ -260,6 +260,9 @@
     },
   });
 
-  IN.widgets = { init, define, toast, md, kinds: () => Object.keys(REG) };
+  // ---- اختصارات النص الحيّة: t={expr} أو el.set("t", "h2 b A1") ⇒ تبديل أصناف in-t-* (نفس جدول TEXT_TOKENS في المترجم)
+  const TOK = (() => { const m = {}, add = t => { m[t.toLowerCase()] = t; }; for (let i = 1; i <= 7; i++) add("h" + i); for (let i = 1; i <= 5; i++) add("g" + i); for (let i = 1; i <= 8; i++) add("A" + i); for (let i = 1; i <= 3; i++) add("i" + i); ["t", "l", "r", "m", "sb", "b", "x", "k", "s", "u", "o", "up", "cap", "sc", "mono"].forEach(add); return m; })();
+  P.t = (el, v) => { (el._tt || []).forEach(c => el.classList.remove(c)); el._tt = String(v == null ? "" : v).split(/\s+/).map(w => TOK[w.toLowerCase()]).filter(Boolean).map(t => "in-t-" + t); el._tt.forEach(c => el.classList.add(c)); };
+  IN.widgets = { init, define, toast, md, kinds: () => Object.keys(REG), textTokens: () => Object.keys(TOK).map(k => TOK[k]) };
   IN.toast = toast;
 })(IN);
