@@ -47,9 +47,7 @@
 #pragma once
 
 #include <algorithm>
-#include "rin_indsin_text_tokens_ext.h"   // tip · dp · hl · bx · gr · an · fs · al · btn
 #include <cctype>
-#include <cstdlib>
 #include <map>
 #include <cstring>
 #include <set>
@@ -94,55 +92,6 @@ struct Attr {
     std::string key;
     std::string value; // نص Rin جاهز كقيمة
 };
-
-// ── اختصارات النص (Nasij Text Shorthand) ─────────────────────────────────────────────────────────────────
-// h1…h7 عناوين · g1…g5 درجات الرمادي · A1…A8 ألوان التمييز · i1…i3 مَيل · t l r m sb b x k أوزان · s u o زخرفة · up cap sc mono.
-// وسماً (<h2 A1>…</h2> · <b>غامق</b>) أو سمة بلا قيمة (<Text h3 b g1>) أو t="h3 b g1". جدول واحد هنا يقابل TEXT_TOKENS في RinWeb
-// (src/07-indsin.js) فيعطي الوسم نفسه نتيجة الويب والمحرّك الأصلي. السمات الصريحة على العنصر تغلب الاختصارات.
-// s/u/o تُسجَّل كسمة decoration="…" (يرسمها الويب؛ الرسم الأصلي لا يخطّ النص بعد).
-inline const std::map<std::string, std::string>& textTokenTable() {
-    static const std::map<std::string, std::string> t = [] {
-        std::map<std::string, std::string> m;
-        auto add = [&](const std::string& c) { std::string l = c; for (auto& ch : l) ch = (char)std::tolower((unsigned char)ch); m[l] = c; };
-        for (int k = 1; k <= 7; ++k) add("h" + std::to_string(k));
-        for (int k = 1; k <= 5; ++k) add("g" + std::to_string(k));
-        for (int k = 1; k <= 8; ++k) add("A" + std::to_string(k));
-        for (int k = 1; k <= 3; ++k) add("i" + std::to_string(k));
-        for (const char* w : {"t", "l", "r", "m", "sb", "b", "x", "k", "s", "u", "o", "up", "cap", "sc", "mono"}) add(w);
-        for (auto& e : extTextTokens()) add(e.first);
-        return m;
-    }();
-    return t;
-}
-// رموز الأزرار btn1…btn59 (مولَّدة في rin_indsin_text_tokens_ext.h): الوسم الرمزي منها يصير Button لا Text.
-inline bool isButtonToken(const std::string& canon) { return canon.size() > 3 && canon.compare(0, 3, "btn") == 0; }
-inline const std::string* textTokenCanon(const std::string& name) {
-    std::string l = name; for (auto& ch : l) ch = (char)std::tolower((unsigned char)ch);
-    auto it = textTokenTable().find(l);
-    return it == textTokenTable().end() ? nullptr : &it->second;
-}
-// يضيف سمات الرمز إلى out (الأحدث يغلب الأقدم على المفتاح نفسه)
-inline void expandTextToken(const std::string& t, std::vector<Attr>& out) {
-    auto set = [&](const char* k, const std::string& v) { for (auto& a : out) if (a.key == k) { a.value = v; return; } out.push_back(Attr{k, v}); };
-    if (auto x = extTextTokens().find(t); x != extTextTokens().end()) { for (auto& a : x->second) set(a.first, a.second); return; }
-    if (t[0] == 'h') {
-        static const char* sz[] = {"40", "32", "26", "22", "18", "16", "12"}; static const char* wt[] = {"800", "700", "700", "600", "600", "600", "600"};
-        int k = t[1] - '1'; set("size", sz[k]); set("weight", wt[k]); if (k == 6) set("text_transform", "\"uppercase\"");
-    } else if (t[0] == 'g') { static const char* op[] = {"0.72", "0.56", "0.42", "0.3", "0.2"}; set("opacity", op[t[1] - '1']); }
-    else if (t[0] == 'A') {
-        static const char* col[] = {"primary", "secondary", "success", "warning", "danger", "info", "text_muted"};
-        int k = t[1] - '1';
-        if (k < 7) set("color", col[k]); else { set("bg", "primary"); set("color", "#ffffff"); set("radius", "6"); set("padding", "2"); set("text_box", "\"inline\""); }
-    } else if (t == "i1") set("italic", "true");
-    else if (t == "i2") { set("italic", "true"); set("slant", "12"); }
-    else if (t == "i3") { set("italic", "true"); set("slant", "20"); }
-    else if (t == "t") set("weight", "100"); else if (t == "l") set("weight", "300"); else if (t == "r") set("weight", "400");
-    else if (t == "m") set("weight", "500"); else if (t == "sb") set("weight", "600"); else if (t == "b") set("weight", "700");
-    else if (t == "x") set("weight", "800"); else if (t == "k") set("weight", "900");
-    else if (t == "s") set("decoration", "\"line-through\""); else if (t == "u") set("decoration", "\"underline\""); else if (t == "o") set("decoration", "\"overline\"");
-    else if (t == "up") set("text_transform", "\"uppercase\""); else if (t == "cap") set("text_transform", "\"capitalize\"");
-    else if (t == "sc") set("font_variant", "\"small-caps\""); else if (t == "mono") set("font", "\"mono\"");
-}
 
 struct Frame {
     std::string tagName; // كما كُتب (للتحقق من الإغلاق)
@@ -332,6 +281,7 @@ inline std::vector<ContainerInfo> scanContainers(const std::string& s) {
 struct Ctx { // حالة مشتركة بين التشغيل الرئيسي وتشغيلات التوسعة (Define/Repeat)
     std::vector<Attr>* propSink = nullptr;    // يُضبَط أثناء قراءة <Prop> داخل <Define> فقط
     std::map<std::string, Macro> macros;
+    std::map<std::string, std::vector<Attr>> typeStyles; // <Style for="Button Card" …/> — افتراضيات لكل نوع
     std::map<std::string, std::vector<Attr>> styles; // <Style#name …> — أنماط قابلة لإعادة الاستعمال عبر class="…"
     int autoId = 0;
     int depth = 0;
@@ -1915,57 +1865,6 @@ private:
         int consumed = line - startLine;
         (void)nlInside;
 
-        // ── اختصارات النص: <h2 A1> · <b> · <Text h3 b g1> · t="h3 b g1" ⇒ سمات Text عادية (الأسماء المكتوبة تبقى للإغلاق) ──
-        const std::string writtenName = tagName;
-        {
-            std::vector<Attr> add; bool changed = false;
-            // btn1…btn59 وسماً (<btn1 onTap=go>حفظ</btn1>) ⇒ Button بسمات tone/variant/size/shape؛ بقيّة الرموز ⇒ Text
-            if (!ctx.macros.count(tagName)) if (const std::string* tk = textTokenCanon(tagName)) { expandTextToken(*tk, add); tagName = isButtonToken(*tk) ? "Button" : "Text"; changed = true; }
-            const std::string tl0 = lower(tagName);
-            if (tl0 == "text" || tl0 == "link" || tl0 == "label" || tl0 == "button" || tl0 == "iconbutton") {   // <Button btn1 btn25> · t="btn2 btn24" تعمل على الأزرار أيضاً
-                for (size_t q = 0; q < attrs.size();) {
-                    const std::string* tk = (attrs[q].value == "true") ? textTokenCanon(attrs[q].key) : nullptr;
-                    if (tk) { expandTextToken(*tk, add); attrs.erase(attrs.begin() + q); changed = true; continue; }
-                    if (attrs[q].key == "t" && attrs[q].value.size() >= 2 && (attrs[q].value.front() == '"' || attrs[q].value.front() == '\'')) {
-                        std::string tv = attrs[q].value.substr(1, attrs[q].value.size() - 2);
-                        for (size_t p = 0; p < tv.size();) {
-                            size_t e = tv.find_first_of(" ,", p); if (e == std::string::npos) e = tv.size();
-                            std::string w = tv.substr(p, e - p); p = e + 1;
-                            if (const std::string* t2 = textTokenCanon(w)) expandTextToken(*t2, add);
-                        }
-                        attrs.erase(attrs.begin() + q); changed = true; continue;
-                    }
-                    ++q;
-                }
-            }
-            bool userTextColor = false; for (auto& e : attrs) if (e.key == "textColor") userTextColor = true;
-            if (changed) for (auto& a : add) { bool explicitSet = false; for (auto& e : attrs) if (e.key == a.key) explicitSet = true; if (!explicitSet) attrs.push_back(a); }
-            // تخصيص الأزرار: accent=#hex|دور ⇒ لون النغمة. hex ⇒ bg=hex (+ textColor بتباين مناسب على التعبئة)، دور ⇒ tone=دور؛ يغلب tone/bg القادمين من الاختصارات.
-            if (tl0 == "button" || tl0 == "iconbutton") {
-                for (size_t q = 0; q < attrs.size(); ++q) {
-                    if (attrs[q].key != "accent") continue;
-                    std::string v = attrs[q].value;
-                    if (v.size() >= 2 && (v.front() == '"' || v.front() == '\'')) v = v.substr(1, v.size() - 2);
-                    attrs.erase(attrs.begin() + q);
-                    auto drop = [&](const char* k) { for (size_t r = 0; r < attrs.size();) { if (attrs[r].key == k) attrs.erase(attrs.begin() + r); else ++r; } };
-                    drop("tone"); drop("bg");
-                    std::string variant = "fill"; for (auto& a : attrs) if (a.key == "variant") { variant.clear(); for (char ch : a.value) if (ch != '"' && ch != '\'') variant += ch; }
-                    const bool onFill = (variant == "fill" || variant == "gradient");
-                    if (!userTextColor) drop("textColor");
-                    if (!v.empty() && v[0] == '#') {
-                        attrs.push_back(Attr{"bg", "\"" + v + "\""});
-                        std::string h = v.substr(1); if (h.size() == 3) { std::string e; for (char ch : h) { e += ch; e += ch; } h = e; }
-                        if (onFill && !userTextColor && h.size() >= 6) {
-                            auto hx = [&](size_t o) { return (double)std::strtol(h.substr(o, 2).c_str(), nullptr, 16); };
-                            const double lum = (0.2126 * hx(0) + 0.7152 * hx(2) + 0.0722 * hx(4)) / 255.0;
-                            attrs.push_back(Attr{"textColor", lum > 0.6 ? "\"#1a1a1a\"" : "\"#ffffff\""});
-                        }
-                    } else if (!v.empty()) attrs.push_back(Attr{"tone", "\"" + v + "\""});
-                    break;
-                }
-            }
-        }
-
         // ── مفاهيم متقدمة: Define / Repeat / If / Else / Fun / Rin / استعمال القوالب ──
         {
             const std::string tl = lower(tagName);
@@ -1990,7 +1889,9 @@ private:
             // <Style#card radius=16 bg=#fff elevation=md [extends="base"] />  — نمط مسمّى؛ يُطبَّق بـ class="card pill"
             if (tl == "style") {
                 if (!selfClose) fail("<Style#name …> must be self-closing", startLine);
-                if (id.empty()) fail("<Style> needs a name: <Style#card radius=16 />", startLine);
+                std::string forTypes = attrVal({"for"});
+                if (forTypes.size() >= 2 && (forTypes.front() == '"' || forTypes.front() == '\'')) forTypes = forTypes.substr(1, forTypes.size() - 2);
+                if (id.empty() && forTypes.empty()) fail("<Style> needs a name or for=: <Style#card radius=16 /> or <Style for=\"Button\" radius=16 />", startLine);
                 std::vector<Attr> merged;
                 auto put1 = [&](const Attr& a) {
                     for (auto& m : merged) if (m.key == a.key) { m.value = a.value; return; }
@@ -2006,8 +1907,19 @@ private:
                     if (base == ctx.styles.end()) fail("<Style#" + id + "> extends unknown style '" + nm + "' (declare it first)", startLine);
                     for (auto& a : base->second) put1(a);
                 }
-                for (auto& a : attrs) if (a.key != "extends") put1(a);
-                ctx.styles[id] = std::move(merged);
+                for (auto& a : attrs) if (a.key != "extends" && a.key != "for") put1(a);
+                for (size_t p = 0; p < forTypes.size();) {
+                    size_t e = forTypes.find_first_of(" ,", p); if (e == std::string::npos) e = forTypes.size();
+                    std::string nm = forTypes.substr(p, e - p); p = e + 1;
+                    if (nm.empty()) continue;
+                    for (auto& ch : nm) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                    for (auto& a : merged) {
+                        bool replaced = false;
+                        for (auto& t : ctx.typeStyles[nm]) if (t.key == a.key) { t.value = a.value; replaced = true; }
+                        if (!replaced) ctx.typeStyles[nm].push_back(a);
+                    }
+                }
+                if (!id.empty()) ctx.styles[id] = std::move(merged);
                 finish("");
                 return;
             }
@@ -2038,6 +1950,14 @@ private:
                     }
                     break;
                 }
+                // الأولوية: سمة العنصر > class > افتراضي النوع.
+                auto ts = ctx.typeStyles.find(tl);
+                if (ts != ctx.typeStyles.end())
+                    for (auto& f : ts->second) {
+                        bool set = false;
+                        for (auto& a : attrs) if (a.key == f.key) set = true;
+                        if (!set) attrs.push_back(f);
+                    }
             }
             if (tl == "define") {
                 if (selfClose) fail("<Define#Name> needs a body and </Define>", startLine);
@@ -2287,7 +2207,7 @@ private:
             if (tattr) {
                 std::string expr;
                 int beforeLine = line;
-                if (tryTextContent(writtenName, expr)) {
+                if (tryTextContent(tagName, expr)) {
                     for (auto& a : attrs) if (a.key == tattr)
                         fail(std::string("<") + tagName + "> has both a '" + tattr + "' attribute and text content", startLine);
                     stmt += std::string(" ") + tattr + "=" + expr + ";";
@@ -2304,7 +2224,7 @@ private:
             if (!isStatement) out += " " + closer;
         } else {
             put(stmt);
-            Frame fr{writtenName, closer, startLine, "", ""};
+            Frame fr{tagName, closer, startLine, "", ""};
             if (hl == "container") fr.cname = rawId;
             stack.push_back(fr);
         }
@@ -2401,28 +2321,7 @@ inline const char* builtinPrelude() {
         // To2bPlayer: To2bView مع أزرار أول/سابق/تالي/آخر (frame خلية warp تُكتب) (live={خلية} لعرض الحركة الكاملة)
         "<Define#To2bPlayer name=\"\" frame=0 width=320 theme=\"dark\" step=1 tick=0 live=false tint=primary><Card#t2p width=full padding=12 radius=14 gap=6 elevation=sm><Row#t2ph gap=8><Text#t2pt size=title>{name}</Text><Spacer /><Text#t2pk size=small color={tint}>to2b</Text></Row><Image#t2pi src={live ? indsin.run(\"tb_indsinAnimUri\", name, width, theme, tick) : indsin.run(\"tb_indsinUri\", name, frame, width, theme, tick)} width={width} height={indsin.run(\"tb_indsinHeight\", name, width, tick)} /><Text#t2ps size=small color=text_muted>{indsin.run(\"tb_indsinInfo\", name, frame, tick)}</Text><Row#t2pc gap=8><Button#t2p0 variant=outline onTap={frame = 0}>⏮</Button><Button#t2pb variant=outline onTap={frame = tb_indsinNext(name, frame, 0 - step)}>◀</Button><Button#t2pf onTap={frame = tb_indsinNext(name, frame, step)}>▶</Button><Button#t2pe variant=outline onTap={frame = tb_indsinLast(name)}>⏭</Button></Row></Card></Define>"
         // ToolView: بطاقة لأداة @Container.TB حيّة (رموز بأنواعها/دوال/C++/روابط/قوالب/اختبارات) — name=اسم الأداة، tick=خلية إعادة الرسم
-        "<Define#ToolView name=\"\" tick=0 tint=primary><Card#tv width=full padding=12 radius=14 gap=6 elevation=sm><Row#tvh gap=8><Text#tvt size=title>{name}</Text><Spacer /><Text#tvk size=small color={tint}>{indsin.run(\"toolKind\", name, tick)}</Text></Row><Divider /><Text#tvb>{indsin.run(\"toolBody\", name, tick)}</Text></Card></Define>"
-        // ---- Nasij (نسيج): مكوّنات مركّبة جديدة (docs/nasij.md) — تعمل في كل المضيفين بما فيها RinStudio بلا تغيير في Kotlin ----
-        // NumberStepper: عدّاد ‹−  ٥  +› مرتبط بخلية: <NumberStepper value={qty} min=0 max=10 step=1 />
-        "<Define#NumberStepper value=0 min=-999999999 max=999999999 step=1><Row#nst gap=8><Button#nsm variant=outline disabled={value <= min} onTap={value = value - step}>-</Button><Text#nsv size=title width=48>{value}</Text><Button#nsp variant=outline disabled={value >= max} onTap={value = value + step}>+</Button></Row></Define>"
-        // Segmented: أزرار متجاورة (حتى 5) والنشط محدّد، مرتبطة بخلية نصية: <Segmented value={plan} a="Free" b="Pro" c="Team" />
-        "<Define#Segmented value=\"\" a=\"\" b=\"\" c=\"\" d=\"\" e=\"\"><Row#seg gap=4><Button#sg0 variant={value == a ? \"fill\" : \"outline\"} visible={a != \"\"} onTap={value = a}>{a}</Button><Button#sg1 variant={value == b ? \"fill\" : \"outline\"} visible={b != \"\"} onTap={value = b}>{b}</Button><Button#sg2 variant={value == c ? \"fill\" : \"outline\"} visible={c != \"\"} onTap={value = c}>{c}</Button><Button#sg3 variant={value == d ? \"fill\" : \"outline\"} visible={d != \"\"} onTap={value = d}>{d}</Button><Button#sg4 variant={value == e ? \"fill\" : \"outline\"} visible={e != \"\"} onTap={value = e}>{e}</Button></Row></Define>"
-        // Gauge: حلقة تقدّم مع القيمة والتسمية: <Gauge value={x} max=100 unit="%" label="Load" />
-        "<Define#Gauge value=0 max=100 unit=\"\" label=\"\" tint=primary><Column#gg align=center gap=2><ProgressRing#ggr value={value} max={max} tone={tint} /><Text#ggv size=title>{value}{unit}</Text><Text#ggl size=small color=text_muted visible={label != \"\"}>{label}</Text></Column></Define>"
-        // Dot: نقطة حالة مع تسمية اختيارية: <Dot tint=success label="online" />
-        "<Define#Dot tint=success label=\"\"><Row#dtw gap=6><Card#dt width=10 height=10 radius=5 bg={tint} /><Text#dtl size=small visible={label != \"\"}>{label}</Text></Row></Define>"
-        // Bubble: فقاعة محادثة (from="me" على الجهة الأخرى وبلون مميّز): <Bubble from="me" text="hi" time="12:30" />
-        "<Define#Bubble text=\"\" from=\"them\" name=\"\" time=\"\" tint=primary><Row#bbw width=full><Spacer visible={from == \"me\"} /><Card#bb padding=10 radius=16 gap=2 bg={from == \"me\" ? tint : \"surface\"}><Text#bbn size=small visible={name != \"\"}>{name}</Text><Text#bbt>{text}</Text><Text#bbm size=small color=text_muted visible={time != \"\"}>{time}</Text></Card><Spacer visible={from != \"me\"} /></Row></Define>"
-        // Calendar: تقويم شهري مرتبط بخلية اليوم value ("YYYY-MM-DD") وخلية الشهر المعروض view ("YYYY-MM"): <Calendar value={d} view={v} ws=0 /> (ws: أول يوم في الأسبوع 0=الأحد)
-        "<Define#Calendar value=\"\" view=\"2026-01\" ws=0><Column#cal gap=4 padding=8><Row#cah gap=8><Button#capr variant=ghost onTap={view = calPrev(view)}>&lt;</Button><Text#cat size=title width=60%>{calTitle(calY(view), calM(view))}</Text><Button#canx variant=ghost onTap={view = calNext(view)}>&gt;</Button></Row><Row#cdw gap=2><Repeat times=7 as=c><Text#cw size=small width=13%>{calDowName(c, ws)}</Text></Repeat></Row><Repeat times=6 as=r><Row#cr gap=2><Repeat times=7 as=c><Button#cd width=13% variant={value == calIso(calY(view), calM(view), calCell(calY(view), calM(view), r * 7 + c, ws)) ? \"fill\" : \"ghost\"} disabled={calCell(calY(view), calM(view), r * 7 + c, ws) == \"\"} onTap={value = calIso(calY(view), calM(view), calCell(calY(view), calM(view), r * 7 + c, ws))}>{calCell(calY(view), calM(view), r * 7 + c, ws)}</Button></Repeat></Row></Repeat></Column></Define>"
-        // Clock: ساعة حيّة (تُحقَن خلية warp clock تلقائياً وتتحدّث كل ثانية مع tick المضيف): <Clock format="HH:mm:ss" />
-        "<Define#Clock format=\"HH:mm:ss\"><Text#clk size=title>{time(clock, format)}</Text></Define>"
-        // Countdown: عدّ تنازلي حتى لحظة to (ميلي ثانية، مثل time.ms() + 90000): <Countdown to={deadline} format="ms|hms" />
-        "<Define#Countdown to=0 format=\"ms\"><Text#cdt size=title>{cdFmt(to - clock, format)}</Text></Define>"
-        // Markdown: عرض مبسّط بسطر لكل كتلة (# عنوان · ## عنوان فرعي · - قائمة · > اقتباس، وتُزال علامات ** و`)، حتى 40 سطراً: <Markdown text={doc} />
-        "<Define#Markdown text=\"\"><Column#mdc gap=2><Repeat times=40 as=i><Text#mdl size={mdSize(mdAt(text, i))} visible={mdAt(text, i) != \"\"}>{mdText(mdAt(text, i))}</Text></Repeat></Column></Define>"
-        // Toast: شريط رسالة يظهر عند show ويُغلَق بلمسه (للإغلاق الآلي: document.after(3000, fun() { warp.set("cell", false); })): <Toast show={flag} text="Saved" tint=success />
-        "<Define#Toast show=false text=\"\" tint=neutral><Card#ts padding=12 radius=12 bg={tint} visible={show} onTap={show = false}><Text#tst color=#ffffff>{text}</Text></Card></Define>";
+        "<Define#ToolView name=\"\" tick=0 tint=primary><Card#tv width=full padding=12 radius=14 gap=6 elevation=sm><Row#tvh gap=8><Text#tvt size=title>{name}</Text><Spacer /><Text#tvk size=small color={tint}>{indsin.run(\"toolKind\", name, tick)}</Text></Row><Divider /><Text#tvb>{indsin.run(\"toolBody\", name, tick)}</Text></Card></Define>";
 }
 // مكتبة الحفظ بحاويات Rin (@container.doc) مع ملف JSON اختياري: storeOpen/Save/Get/Has/Delete/All/Count/Find/Flush/Hash.
 inline const char* storeLibPrelude() {
@@ -2469,71 +2368,8 @@ inline const char* d3LibPrelude() { return "<Rin>@import \"3d\";</Rin>"; }
 inline bool usesView3D(const std::string& src) {
     return src.find("<View3D") != std::string::npos || src.find("<Player3D") != std::string::npos;
 }
-// Calendar يحتاج دوال Rin صغيرة (يوم الأسبوع، أيام الشهر، التنقّل بين الأشهر): تُحقَن فقط إن استُعمل <Calendar> (سطر واحد: الأسطر محفوظة).
-inline const char* calendarLibPrelude() {
-    return "<Rin>fun calDow(y, m, d) { let t = [0,3,2,5,0,3,5,1,4,6,2,4]; let yy = y; if (m < 3) { yy = y - 1; } return (yy + floor(yy / 4) - floor(yy / 100) + floor(yy / 400) + t[m - 1] + d) % 7; } "
-           "fun calDim(y, m) { let d = [31,28,31,30,31,30,31,31,30,31,30,31]; if (m == 2 and ((y % 4 == 0 and y % 100 != 0) or y % 400 == 0)) { return 29; } return d[m - 1]; } "
-           "fun calCell(y, m, i, ws) { let n = i - ((calDow(y, m, 1) - ws + 7) % 7) + 1; if (n < 1 or n > calDim(y, m)) { return \"\"; } return n; } "
-           "fun calIso(y, m, d) { if (d == \"\") { return \"\"; } return str(y) + \"-\" + (m < 10 ? \"0\" : \"\") + str(m) + \"-\" + (d < 10 ? \"0\" : \"\") + str(d); } "
-           "fun calY(v) { return toNumber(substr(v, 0, 4)); } fun calM(v) { return toNumber(substr(v, 5, 2)); } "
-           "fun calMk(y, m) { return str(y) + \"-\" + (m < 10 ? \"0\" : \"\") + str(m); } "
-           "fun calPrev(v) { let y = calY(v); let m = calM(v) - 1; if (m < 1) { m = 12; y = y - 1; } return calMk(y, m); } "
-           "fun calNext(v) { let y = calY(v); let m = calM(v) + 1; if (m > 12) { m = 1; y = y + 1; } return calMk(y, m); } "
-           "fun calTitle(y, m) { let n = [\"January\",\"February\",\"March\",\"April\",\"May\",\"June\",\"July\",\"August\",\"September\",\"October\",\"November\",\"December\"]; return n[m - 1] + \" \" + str(y); } "
-           "fun calDowName(c, ws) { let n = [\"Su\",\"Mo\",\"Tu\",\"We\",\"Th\",\"Fr\",\"Sa\"]; return n[(c + ws) % 7]; }</Rin>";
-}
-// Clock/Countdown/Markdown: دوال Rin وخلية clock تُحقَن فقط عند الاستعمال (سطر واحد: الأسطر محفوظة).
-// خلية clock الحيّة تُحدَّث كل ثانية مع tick المضيف (docs/TIME.md)؛ لا تُحقَن إن عرّفها المستخدم.
-inline std::string timeWidgetsPrelude(const std::string& src) {
-    std::string out;
-    const bool clk = src.find("<Clock") != std::string::npos, cd = src.find("<Countdown") != std::string::npos, md = src.find("<Markdown") != std::string::npos;
-    if ((clk || cd) && src.find("warp clock") == std::string::npos && src.find("<warp clock") == std::string::npos) out += "<warp clock={time.ms()} />";
-    std::string fn;
-    if (cd) fn += "fun nz2(n) { return n < 10 ? \"0\" + str(n) : str(n); } "
-                  "fun cdFmt(left, f) { if (left < 0) { left = 0; } let t = ceil(left / 1000); let h = floor(t / 3600); let m = floor((t % 3600) / 60); let s = t % 60; if (f == \"hms\") { return nz2(h) + \":\" + nz2(m) + \":\" + nz2(s); } return nz2(floor(t / 60)) + \":\" + nz2(s); } ";
-    if (md) fn += "fun mdAt(src, i) { let L = split(src, \"\\n\"); if (i >= len(L)) { return \"\"; } return L[i]; } "
-                  "fun mdSize(l) { if (substr(l, 0, 2) == \"# \") { return \"heading\"; } if (substr(l, 0, 3) == \"## \") { return \"title\"; } return \"body\"; } "
-                  "fun mdText(l) { let r = l; if (substr(r, 0, 3) == \"## \") { r = substr(r, 3, len(r)); } else if (substr(r, 0, 2) == \"# \") { r = substr(r, 2, len(r)); } else if (substr(r, 0, 2) == \"- \" or substr(r, 0, 2) == \"* \") { r = \"\\u2022 \" + substr(r, 2, len(r)); } else if (substr(r, 0, 2) == \"> \") { r = \"\\u258E \" + substr(r, 2, len(r)); } r = replace(r, \"**\", \"\"); r = replace(r, \"`\", \"\"); return r; } ";
-    if (!fn.empty()) out += "<Rin>" + fn + "</Rin>";
-    return out;
-}
-inline bool usesCalendar(const std::string& src) { return src.find("<Calendar") != std::string::npos; }
-// فهرس المكوّنات الجاهزة (للإكمال التلقائي واللوحة في RinStudio): يُستخرج من builtinPrelude() نفسها فلا ينحرف عنها.
-// [{"name":"NumberStepper","group":"nasij|core","slot":false,"props":[{"name":"value","default":"0"},…]}]
-inline std::string builtinComponentsJson() {
-    const std::string src = builtinPrelude();
-    const size_t nasijAt = src.find("<Define#NumberStepper");
-    auto esc = [](const std::string& v) { std::string o; for (char c : v) { if (c == '"' || c == '\\') { o += '\\'; o += c; } else if ((unsigned char)c < 0x20) o += ' '; else o += c; } return o; };
-    std::string out = "[";
-    bool first = true;
-    for (size_t p = src.find("<Define#"); p != std::string::npos; p = src.find("<Define#", p + 1)) {
-        size_t i = p + 8, n = src.size(), s0 = i;
-        while (i < n && detail::isIdChar(src[i])) ++i;
-        const std::string name = src.substr(s0, i - s0);
-        // الخصائص: key=value حتى '>' (القيمة "نص" أو {تعبير} أو كلمة)
-        std::string props; bool pf = true;
-        while (i < n && src[i] != '>') {
-            while (i < n && src[i] == ' ') ++i;
-            size_t k0 = i; while (i < n && src[i] != '=' && src[i] != ' ' && src[i] != '>') ++i;
-            std::string key = src.substr(k0, i - k0), val;
-            if (i < n && src[i] == '=') {
-                ++i; size_t v0 = i;
-                if (i < n && src[i] == '"') { ++i; while (i < n && src[i] != '"') ++i; if (i < n) ++i; }
-                else if (i < n && src[i] == '{') { int d = 0; while (i < n) { if (src[i] == '{') ++d; else if (src[i] == '}' && --d == 0) { ++i; break; } ++i; } }
-                else { while (i < n && src[i] != ' ' && src[i] != '>') ++i; }
-                val = src.substr(v0, i - v0);
-            }
-            if (!key.empty()) { props += std::string(pf ? "" : ",") + "{\"name\":\"" + esc(key) + "\",\"default\":\"" + esc(val) + "\"}"; pf = false; }
-        }
-        const size_t end = src.find("</Define>", i);
-        const bool slot = end != std::string::npos && src.find("<Slot", i) < end;
-        out += std::string(first ? "" : ",") + "{\"name\":\"" + esc(name) + "\",\"group\":\"" + (nasijAt != std::string::npos && p >= nasijAt ? "nasij" : "core") + "\",\"slot\":" + (slot ? "true" : "false") + ",\"props\":[" + props + "]}";
-        first = false;
-    }
-    return out + "]";
-}
 inline bool usesBuiltinComponent(const std::string& src) {
-    static const char* names[] = {"ContainerView", "ToolView", "To2bView", "To2bPlayer", "View3D", "Player3D", "PrintLayout", "Chip", "Stat", "Alert", "Section", "ListTile", "Hero", "EmptyState", "Toggle", "Field", "PasswordField", "OrDivider", "SocialButton", "OtpBoxes", "LoginForm", "Tabs", "Stepper", "Badge", "ProfileCard", "ConfirmCard", "TopBar", "Header", "NavBar", "Breadcrumb", "SearchBar", "Pagination", "Footer", "Fab", "TextField", "EmailField", "NumberField", "PhoneField", "SearchField", "TextAreaField", "NumberStepper", "Segmented", "Gauge", "Dot", "Bubble", "Calendar", "Clock", "Countdown", "Markdown", "Toast"};
+    static const char* names[] = {"ContainerView", "ToolView", "To2bView", "To2bPlayer", "View3D", "Player3D", "PrintLayout", "Chip", "Stat", "Alert", "Section", "ListTile", "Hero", "EmptyState", "Toggle", "Field", "PasswordField", "OrDivider", "SocialButton", "OtpBoxes", "LoginForm", "Tabs", "Stepper", "Badge", "ProfileCard", "ConfirmCard", "TopBar", "Header", "NavBar", "Breadcrumb", "SearchBar", "Pagination", "Footer", "Fab", "TextField", "EmailField", "NumberField", "PhoneField", "SearchField", "TextAreaField"};
     for (const char* n : names) {
         std::string needle = std::string("<") + n;
         for (size_t p = src.find(needle); p != std::string::npos; p = src.find(needle, p + 1)) {
@@ -2553,8 +2389,6 @@ namespace detail {
 inline std::string desugarWith(const std::string& source, Ctx& ctx) {
     std::string pre;
     if (usesBuiltinComponent(source)) pre += builtinPrelude();
-    if (usesCalendar(source)) pre += calendarLibPrelude();
-    pre += timeWidgetsPrelude(source);
     if (usesStoreApi(source)) pre += storeLibPrelude();
     if (usesContainerView(source)) pre += containerLibPrelude();
     if (usesToolView(source)) pre += toolLibPrelude();
