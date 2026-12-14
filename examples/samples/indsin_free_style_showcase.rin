@@ -1,0 +1,19 @@
+<Palette seed=#6C5CE7 dark />
+<Style for="Card" radius=20 padding_x=20 padding_y=16 />
+<Style for="Button" radius=24 />
+<Column#root padding=18 gap=14 bg="#0F1020">
+  <Card#hero gradient="primary,mix(primary,#FF5FA2,70),135">
+    <Text#h color="#FFFFFF" size=24>تخصيص حر</Text>
+    <Text#hs color="alpha(#FFFFFF,0.8)">تدرّج من ألوان الثيم مباشرة</Text>
+  </Card>
+  <Row#r gap=12>
+    <Card#a width=171 bg="alpha(info,0.22)"><Text#at color="#9DC1FF">لون شفاف</Text></Card>
+    <Card#b width=171 bg="saturate(success,30)"><Text#bt color="contrast(saturate(success,30))">تباين تلقائي</Text></Card>
+  </Row>
+  <Card#c bg="lighten(surface,4)" padding_left=44 margin_x=14>
+    <Text#ct color="#FFFFFF">padding_left=44</Text>
+    <Text#cs color="desaturate(info,50)">حشو وهامش لكل جهة</Text>
+  </Card>
+  <Button#p gradient="warning,danger,90" color="#FFFFFF">زر متدرّج</Button>
+  <Button#q bg="darken(primary,15)">نمط افتراضي لكل الأزرار</Button>
+</Column>
