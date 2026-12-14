@@ -80,8 +80,10 @@ struct SessionRinHost {
     indsin::ScopedRinHost scope;
     indsin::dom::Scope domScope;   // document.* / element.* تخاطب هذه الجلسة طوال النداء
     explicit SessionRinHost(IndsinSession* s)
-        : host([s] { return s->interp.get(); }, s->containerName), scope(&host), domScope(&s->dom) { s->dom.root = s->state.fabric; }
+        : host([s] { return s->interp.get(); }, s->containerName), scope(&host), domScope(&s->dom) { s->dom.root = s->state.fabric; s->dom.warp = &s->state.warp; }
 };
+
+std::vector<std::string> domFinish(IndsinSession* sess);   // يطبّق تغييرات DOM/warp التي كتبتها Rin (معرَّفة أدناه)
 
 double nowMsFor(IndsinSession* sess) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - sess->clockStart).count();
@@ -159,13 +161,18 @@ void rebuildIndex(IndsinSession* sess) {
     if (sess->state.ok && sess->state.fabric) indsin::buildIndex(sess->state.fabric, sess->index);
 }
 // ---- DOM لـ Rin: بعد أي معالج يغيّر الشجرة ⇒ فهرس (إن تغيّرت البنية) + تجزئة + تخطيط
-void domFinish(IndsinSession* sess) {
+std::vector<std::string> domFinish(IndsinSession* sess) {
     auto& d = sess->dom;
-    if (!d.dirty || !sess->state.ok) return;
+    std::vector<std::string> changed;
+    if ((!d.dirty && d.warpChanged.empty()) || !sess->state.ok) return changed;
     if (d.structural) rebuildIndex(sess);
+    changed.swap(d.warpChanged);                     // خلايا كتبتها Rin عبر warp.set ⇒ Shuttle يعيد تقييم كل خاصية تقرؤها
+    indsin::Shuttle shuttle;
+    for (auto& n : changed) shuttle.applyWarpChange(n, sess->state.warp, sess->state.subs, sess->index);
     indsin::recomputeHashes(sess->state.fabric);
     relayout(sess);
     d.dirty = d.structural = false;
+    return changed;
 }
 // يشغّل معالجات element.on(el, ev, fn) على مسار الإيماءة (فقاعة من الورقة إلى الجذر) ثم يطبّق تغييرات DOM
 void domGesture(IndsinSession* sess, const char* ev, double x, double y, indsin::TapResult& r) {
@@ -175,17 +182,17 @@ void domGesture(IndsinSession* sess, const char* ev, double x, double y, indsin:
             std::string err;
             int ran = indsin::dom::fire(sess->dom, *sess->interp, ev, path, x, y, err);
             if (ran > 0) r.handled = true;
-            if (!err.empty() && r.error.empty()) r.error = err;
+            if (!err.empty()) { sess->dom.lastError = err; if (r.error.empty()) r.error = err; }
         }
     }
-    domFinish(sess);
+    for (auto& n : domFinish(sess)) if (std::find(r.changedWarpNames.begin(), r.changedWarpNames.end(), n) == r.changedWarpNames.end()) r.changedWarpNames.push_back(n);
 }
 // بعد بناء الواجهة أول مرة: يشغّل document.ready(fn) المسجَّلة أثناء تنفيذ البرنامج
 void domReady(IndsinSession* sess) {
     SessionRinHost host(sess);
     std::string err;
     indsin::dom::runReady(sess->dom, *sess->interp, err);
-    if (!err.empty()) std::fprintf(stderr, "[indsin] document.ready: %s\n", err.c_str());
+    if (!err.empty()) { sess->dom.lastError = "document.ready: " + err; std::fprintf(stderr, "[indsin] %s\n", sess->dom.lastError.c_str()); }
     domFinish(sess);
 }
 
@@ -222,8 +229,9 @@ std::string fabricEnvelope(IndsinSession* sess, const std::string& extraFields) 
     std::ostringstream os;
     int cvW = 0, cvH = 0;
     auto draw = paintSessionFrame(sess, cvW, cvH);
-    os << "{\"ok\":true" << extraFields
-       << ",\"canvas\":" << canvasJson(sess)
+    os << "{\"ok\":true" << extraFields;
+    if (!sess->dom.lastError.empty()) { os << ",\"domError\":\"" << indsin::jsonEscape(sess->dom.lastError) << "\""; sess->dom.lastError.clear(); }   // أخطاء Rin (ready/مؤقّت/معالج) تصل المضيف مرة واحدة
+    os       << ",\"canvas\":" << canvasJson(sess)
        << ",\"strandsMeasured\":" << sess->indsinEngine.stats.strandsMeasured
        << ",\"cacheHits\":" << sess->indsinEngine.stats.cacheHits
        << ",\"animating\":" << (sess->animating ? "true" : "false")
@@ -504,7 +512,16 @@ RIN_API char* rin_indsin_session_set_input(void* sessionPtr, const char* name, c
     shuttle.applyWarpChange(n, sess->state.warp, sess->state.subs, sess->index);
     indsin::recomputeHashes(sess->state.fabric);
     relayout(sess);
-    return dupToC(fabricEnvelope(sess, ",\"handled\":true,\"changed\":[\"" + indsin::jsonEscape(n) + "\"]"));
+    std::string changedList = "\"" + indsin::jsonEscape(n) + "\"";
+    if (!sess->dom.handlers.empty()) {      // element.on(field, "input", fun(ev) { ev.value })
+        if (auto fld = findFieldBoundTo(sess->state.fabric, n)) {
+            std::vector<indsin::StrandPtr> path{fld}; std::string err;
+            indsin::dom::fire(sess->dom, *sess->interp, "input", path, 0, 0, err, &clean);
+            if (!err.empty()) sess->dom.lastError = err;
+            for (auto& m : domFinish(sess)) changedList += ",\"" + indsin::jsonEscape(m) + "\"";
+        }
+    }
+    return dupToC(fabricEnvelope(sess, ",\"handled\":true,\"changed\":[" + changedList + "]"));
 }
 
 // Shared tail for long-press/double-tap/hover below: applies a dispatched indsin::TapResult exactly
@@ -590,7 +607,8 @@ RIN_API char* rin_indsin_session_tick(void* sessionPtr) {
     bool ticking = false;
     SessionRinHost tickHost(sess);   // كل إعادة تقييم لتعبيرات Rin أثناء النبضة (api/مؤقّتات/ساعة) تحتاج مضيف الجلسة
     // مؤقّتات Rin (docs/TIMER.md): أطلق ما استحقّ قبل إعادة التخطيط، فتُعاد كل خاصية تقرأ timer/val معه؛ ويبقى المضيف ينادي ما دام في المجدوِل ما ينتظر.
-    if (sess->interp) { try { sess->interp->timersPump(); } catch (...) {} if (sess->interp->timersPending()) ticking = true; }
+    if (sess->interp) { try { sess->interp->timersPump(); } catch (const rin::RinError& e) { sess->dom.lastError = e.message; } catch (...) {} if (sess->interp->timersPending()) ticking = true; }
+    for (auto& n : domFinish(sess)) changed.push_back(n);   // مؤقّتات document.every/after التي كتبت warp أو عدّلت الشجرة
     refreshExternalReads(sess, changed);   // استدعاءات api المجدولة/المؤقّتات غيّرت حقول حاويات؟ حدّث الواجهة (docs/api_container.md)
     if (sess->state.warp.has("clock")) {
         ticking = true;
@@ -903,6 +921,7 @@ RIN_API char* rin_indsin_session_outline(void* sessionPtr) {
 RIN_API char* rin_indsin_tokens_json(void) { return dupToC(indsin::tokensToJson()); }
 // Component taxonomy (kind, category, a11y role, interactive/overlay flags).
 RIN_API char* rin_indsin_catalog_json(void) { return dupToC(indsin::kindCatalogJson()); }
+RIN_API char* rin_indsin_components_json(void) { return dupToC(indsin::tags::builtinComponentsJson()); }   // المكوّنات الجاهزة (Define) بخصائصها
 // Tonal palette (50..900) around a seed color literal; invalid seed -> error object.
 RIN_API char* rin_indsin_palette_json(const char* seedLiteral) {
     indsin::Color c;
