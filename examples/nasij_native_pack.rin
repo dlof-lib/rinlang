@@ -1,0 +1,17 @@
+// Nasij (نسيج) في المحرّك الأصلي / RinStudio: مكوّنات مركّبة جاهزة (بلا Define وبلا تغيير في Kotlin)
+<warp qty={2} />
+<warp plan={"Pro"} />
+<warp day={"2026-12-25"} />
+<warp vw={"2026-12"} />
+
+<Column#root gap=10 padding=12>
+  <Text#qt size=title>Qty: {qty}</Text>
+  <NumberStepper value={qty} min=0 max=5 />
+  <Segmented value={plan} a="Free" b="Pro" c="Team" />
+  <Gauge value={qty * 20} unit="%" label="Load" />
+  <Row#st gap=8><Dot tint=success label="online" /></Row>
+  <Bubble from="me" text="Hello" time="12:30" />
+  <Bubble from="them" name="Sara" text="Hi!" />
+  <Calendar value={day} view={vw} />
+  <Text#picked>Picked: {day}</Text>
+</Column>
