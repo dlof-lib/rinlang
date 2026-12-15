@@ -111,6 +111,26 @@ int main() {
     has("fam-justify", "<Row#a s=\"wrap start\" /><Row#b s=\"end vctr hctr\" />", "wrap=true‖justify=\"start\"‖justify=\"end\"‖valign=\"center\"‖align=\"center\"");
     has("color-fn", "<Card#a s=\"bg:mix(primary,#fff,30)\" />", "bg=\"mix(primary,#fff,30)\"");
     has("longest-key", "<Card#a s=\"rot30 bgo20 minw5\" />", "rotate=30‖bg_opacity=\"20%\"‖min_width=5⊘radius=");
+    // ── Fx 3: مقاييس الأحجام والإضافات ──
+    has("sz-box", "<Card#a s=\"w:md maxw:xl minw:xs h:sm w:3xs\" />", "width=48‖max_width=640‖min_width=160‖height=240");
+    has("sz-frac", "<Card#a s=\"w:2/3 maxw:1/2 h:3/12\" />", "width=\"66.6667%\"‖max_width=\"50%\"‖height=\"25%\"");
+    has("sz-screen", "<Card#a s=\"w:screen h:screen\" /><Card#b s=\"screen\" />", "width=\"100vw\"‖height=\"100vh\"");
+    has("sz-sq", "<Card#a s=\"sq:lg\" /><Card#b s=\"sq:xl round\" />", "width=64‖height=64‖width=96‖radius=999");
+    has("sz-fs", "<Text#a s=\"fs:title\">x</Text><Text#b s=\"md:fs:2xl\">y</Text>", "size=20‖size_md=24");
+    has("sz-space", "<Card#a s=\"p:md px:lg g:xs m:none\" />", "padding=16‖padding_x=24‖gap=4‖margin=0");
+    has("sz-radius", "<Card#a s=\"r:lg\" /><Card#b s=\"r:xs\" />", "radius=16‖radius=4");
+    has("sz-text", "<Text#a s=\"lh:relaxed ls:wide\">x</Text>", "line_height=1.65‖letter_spacing=1");
+    has("sz-ar", "<Card#a s=\"ar:video\" /><Card#b s=\"ar:square\" />", "aspect=\"16:9\"‖aspect=1");
+    has("sz-ctl", "<Button#a s=\"ctl:lg\">x</Button>", "min_height=52‖padding_x=20‖labelSize=18");
+    has("sz-weight", "<Text#a s=\"fw:semibold\">x</Text><Text#b s=\"light\">y</Text>", "bold=true‖font_weight=600‖bold=false‖font_weight=300");
+    has("sz-weight-b", "<Text#a s=\"fw300 b\">x</Text>", "bold=true⊘font_weight");
+    has("fx3-ts", "<Text#a s=\"ts:md:primary\">x</Text><Text#b s=\"ts:sm\">y</Text>", "text_shadow=\"0 2 6 primary\"‖text_shadow=\"0 1 2 #00000059\"");
+    has("fx3-tx", "<Card#a s=\"tx12 ty-8\" />", "translate_x=12‖translate_y=-8");
+    has("fx3-deco", "<Text#a s=\"nodeco\">x</Text>", "decoration=\"none\"");
+    err("err-sz-name", "<Card#a s=\"w:huge\" />", "2/3");
+    err("err-sz-frac", "<Card#a s=\"w:5/4\" />", "غير صالحة");
+    err("err-ctl", "<Button#a s=\"ctl:xxl\">x</Button>", "ctl:xs");
+    err("err-ts-op", "<Text#a s=\"ts:sm:primary+10\">x</Text>", "hex");
     // توافق عكسي: بلا s= لا تغيير
     has("compat", "<Card#a padding=16 radius=8 bg=\"primary\" />", "padding=16‖radius=8");
     std::cout << (fails ? "FAILED " : "OK ") << runs - fails << "/" << runs << "\n";
