@@ -5,6 +5,7 @@ const dir = path.join(__dirname, 'src');
 const assets = path.join(__dirname, 'assets');
 fs.writeFileSync(path.join(dir, '00-assets.js'),
   'const INDSIN_RUNTIME_JS = ' + JSON.stringify(fs.readFileSync(path.join(assets, 'indsin-runtime.js'), 'utf8')) + ';\n' +
+  'const INDSIN_FX_JS = ' + JSON.stringify(fs.readFileSync(path.join(assets, 'indsin-fx.js'), 'utf8')) + ';\n' +
   'const INDSIN_BASE_CSS = ' + JSON.stringify(fs.readFileSync(path.join(assets, 'indsin-base.css'), 'utf8')) + ';\n' +
   'const NASIJ_WIDGETS_JS = ' + JSON.stringify(fs.readFileSync(path.join(assets, 'nasij-widgets.js'), 'utf8')) + ';\n' +
   'const NASIJ_WIDGETS_CSS = ' + JSON.stringify(fs.readFileSync(path.join(assets, 'nasij-widgets.css'), 'utf8')) + ';\n');
