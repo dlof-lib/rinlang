@@ -39,6 +39,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -134,67 +135,11 @@ jobs:
       # 3) البناء الذي يُنشر: المفسّر الرسمي + Indsintime مُصرَّفين إلى WebAssembly،
       #    فيُنفَّذ site.rin فعلياً (كشجرة Fabric) داخل المتصفح عبر rin_indsin_session_*.
       # ----------------------------------------------------------------------
-      - name: Set up Emscripten
-        uses: mymindstorm/setup-emsdk@v14
-        with:
-          version: 3.1.61
-          actions-cache-folder: emsdk-cache
-
-      - name: Compile the official Rin engine (incl. Indsintime) to WebAssembly
-        run: |
-          mkdir -p dist
-          # مطابق لهدف rinengine في CMakeLists.txt، مع استبدال rin_http.cpp (fork/exec لـ curl)
-          # بالبديل web/rin_http_wasm_stub.cpp، وrin_run.cpp/indsinc.cpp بجسر WASM المخصص.
-          em++ -O2 -std=c++23 -fexceptions \
-              -I app/src/main/cpp \
-              app/src/main/cpp/rin_lexer.cpp \
-              app/src/main/cpp/rin_parser.cpp \
-              app/src/main/cpp/rin_make.cpp \
-              app/src/main/cpp/rin_accel.cpp \
-              app/src/main/cpp/rin_rcjit.cpp \
-              app/src/main/cpp/rin_container_sql.cpp \
-              app/src/main/cpp/rin_interpreter.cpp \
-              app/src/main/cpp/rin_artifact.cpp \
-              app/src/main/cpp/binfmt/elf_format.cpp \
-              app/src/main/cpp/binfmt/ar_format.cpp \
-              app/src/main/cpp/binfmt/pe_format.cpp \
-              app/src/main/cpp/binfmt/macho_format.cpp \
-              app/src/main/cpp/binfmt/coff_obj.cpp \
-              app/src/main/cpp/rin_c_api.cpp \
-              app/src/main/cpp/indsin/rin_indsin_c_api.cpp \
-              app/src/main/cpp/loader_ui/library_loader_ui.cpp \
-              app/src/main/cpp/diagnostics/diagnostic.cpp \
-              app/src/main/cpp/diagnostics/source_manager.cpp \
-              app/src/main/cpp/diagnostics/diagnostic_engine.cpp \
-              app/src/main/cpp/diagnostics/diagnostic_renderer.cpp \
-              app/src/main/cpp/clc/clc_container.cpp \
-              app/src/main/cpp/clc/clc_compress.cpp \
-              app/src/main/cpp/clc/clc_security.cpp \
-              app/src/main/cpp/clc/clc_rin_opt.cpp \
-              app/src/main/cpp/clc/clc_zip_import.cpp \
-              app/src/main/cpp/clc/sha256.cpp \
-              web/rin_http_wasm_stub.cpp \
-              web/rin_wasm_bridge.cpp \
-              -s MODULARIZE=1 \
-              -s EXPORT_NAME=RinModule \
-              -s EXPORTED_RUNTIME_METHODS='["ccall","FS"]' \
-              -s EXPORTED_FUNCTIONS='["_rin_run_source","_rin_indsin_session_create","_rin_indsin_session_render_json","_rin_indsin_session_tap","_rin_indsin_session_resize","_rin_indsin_session_update_source","_rin_indsin_session_free","_rin_free_string","_malloc","_free"]' \
-              -s ALLOW_MEMORY_GROWTH=1 \
-              -s ASYNCIFY=1 \
-              -s STACK_SIZE=8388608 \
-              -s DISABLE_EXCEPTION_CATCHING=0 \
-              -s ENVIRONMENT=web \
-              -s USE_ZLIB=1 \
-              -o dist/rin.js
-
-      # ----------------------------------------------------------------------
-      # 4) تجميع الحزمة
-      # ----------------------------------------------------------------------
       - name: Assemble the Pages bundle
         run: |
           # site.rin يُنسخ حرفياً — هو المصدر الوحيد لمحتوى الصفحة.
           cp "$SITE_SRC" dist/site.rin
-          # المحمّل العام (bootloader): يشغّل rin.wasm ويرسم أي Fabric يُعيده.
+          # المحمّل العام (bootloader): يشغّل site.rin بمحرّك rinweb.
           cp web/index.html dist/index.html
           # متجر المكتبات (طبقة Firebase/ويب) — نفس التطبيق بلا صفحات HTML لكل مكتبة.
           cp web/libraries.js web/libraries.css web/rin-academy.js dist/
@@ -205,6 +150,8 @@ jobs:
              web/apple-touch-icon.png web/favicon.ico web/favicon.png web/favicon-16.png web/favicon-32.png \
              web/manifest.webmanifest web/llms.txt dist/
           # نسخة RinHTML (الجسر الخفيف) والعرض التجريبي
+          mkdir -p dist
+          cp web/rinweb/rin-web.js dist/rin-web.js
           mkdir -p dist/rinhtml dist/rinhtml-demo dist/assets
           cp web/rinhtml/* dist/rinhtml/
           cp web/rinhtml-demo/* dist/rinhtml-demo/
@@ -248,9 +195,36 @@ jobs:
           cp web/piano/index.html web/piano/piano.bundle.rin dist/piano/
           cp assets/branding/piano/piano_icon_192.png assets/branding/piano/piano_icon_512.png dist/piano/
 
+      # ----------------------------------------------------------------------
+      # ملفات التحميل المباشر: آخر بناء ناجح لكل منصّة على main -> dist/downloads/
+      # ----------------------------------------------------------------------
+      - name: Collect platform downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p dist/downloads
+          fetch() {   # $1=workflow  $2=artifact
+            id=$(gh run list --workflow "$1" --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId') || return 1
+            [ -n "$id" ] && gh run download "$id" --name "$2" --dir "/tmp/dl/$2"
+          }
+          for os in linux-x64 macos-universal; do
+            if fetch "${os%%-*}-cli.yml" "rin-$os"; then
+              chmod +x "/tmp/dl/rin-$os/rin" || true
+              tar -czf "dist/downloads/rin-$os.tar.gz" -C "/tmp/dl/rin-$os" .
+            else echo "::warning::no build available for $os"; fi
+          done
+          if fetch windows-cli.yml rin-windows-x64; then
+            (cd /tmp/dl/rin-windows-x64 && zip -qr "$GITHUB_WORKSPACE/dist/downloads/rin-windows-x64.zip" .)
+          else echo "::warning::no build available for windows"; fi
+          if fetch build-apk.yml rin-lang-debug-apk; then
+            cp "$(find /tmp/dl/rin-lang-debug-apk -name '*.apk' | head -1)" dist/downloads/rin-android-debug.apk
+          else echo "::warning::no build available for android"; fi
+          ls -la dist/downloads
+
       - name: Verify bundle
         run: |
-          for f in index.html site.rin rin.wasm rin.js libraries.js libraries.css rin-academy.js \
+          for f in index.html site.rin rin-web.js libraries.js libraries.css rin-academy.js \
                    404.html og-image.png favicon-32.png favicon.ico apple-touch-icon.png \
                    manifest.webmanifest og-store.png sitemap.xml robots.txt packs/catalog.json; do
             test -s "dist/$f" || { echo "::error::missing dist/$f"; exit 1; }
@@ -264,7 +238,7 @@ jobs:
             echo ""
             echo "| file | size |"
             echo "|---|---|"
-            for f in site.rin index.html rin.js rin.wasm; do
+            for f in site.rin index.html rin-web.js; do
               echo "| $f | $(stat -c%s "dist/$f") bytes |"
             done
           } >> "$GITHUB_STEP_SUMMARY"
