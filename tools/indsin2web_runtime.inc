@@ -176,6 +176,16 @@ const IN = (() => {
     const parts = []; let d = 0, cur = ""; for (const ch of v) { if (ch === "(") d++; if (ch === ")") d--; if (ch === "," && d === 0) { parts.push(cur.trim()); cur = ""; } else cur += ch; } parts.push(cur.trim());
     let ang = 180; if (parts.length > 2 && /^-?\d+(\.\d+)?$/.test(parts[parts.length - 1])) ang = parseFloat(parts.pop());
     return parts.length < 2 ? col(parts[0]) : "linear-gradient(" + ang + "deg," + parts.map(col).join(",") + ")"; };
+  // خلفية مركّبة: لون/تدرّج + شفافية الخلفية فقط (bg_opacity) + نقش (pattern) — تُعاد كتابتها عند تغيّر أي جزء
+  const paintBg = el => { const s = el._bg || {}; let base = s.bg;
+    if (base && s.o != null && !/gradient\(/.test(base)) base = "color-mix(in srgb," + base + " " + s.o + "%,transparent)";
+    let pat = ""; if (s.pat) { const c = s.pc || "color-mix(in srgb,var(--in-text) 25%,transparent)", z = s.ps || 12, h = z / 2;
+      pat = ({ stripes: "repeating-linear-gradient(45deg," + c + " 0 " + h + "px,transparent " + h + "px " + z + "px)", vstripes: "repeating-linear-gradient(90deg," + c + " 0 " + h + "px,transparent " + h + "px " + z + "px)",
+        dots: "radial-gradient(circle," + c + " 20%,transparent 22%) 0 0/" + z + "px " + z + "px", grid: "linear-gradient(" + c + " 1px,transparent 1px) 0 0/" + z + "px " + z + "px,linear-gradient(90deg," + c + " 1px,transparent 1px) 0 0/" + z + "px " + z + "px",
+        checker: "conic-gradient(" + c + " 25%,transparent 0 50%," + c + " 0 75%,transparent 0) 0 0/" + z + "px " + z + "px" })[s.pat] || ""; }
+    if (pat || base) setS(el, "background", (pat ? pat + (base ? "," : "") : "") + (base || "")); };
+  const bgSet = (el, k, v) => { (el._bg || (el._bg = {}))[k] = v; paintBg(el); };
+  const setBg = (el, v) => bgSet(el, "bg", bgCss(v));
   const truthy = v => v === true || v === "true" || (v !== false && v !== "false" && v !== null && v !== undefined && v !== 0 && v !== "");
   const kind = el => (el.className.match(/\bin-([a-z]+)/) || [])[1] || "";
   const isField = k => k === "input" || k === "checkbox" || k === "switch" || k === "slider" || k === "radio";
@@ -291,15 +301,21 @@ const IN = (() => {
     direction: (el, v) => { setS(el, "flex-direction", v === "row" || v === "horizontal" ? "row" : "column"); },
     columns: (el, v) => { setS(el, "display", "grid"); setS(el, "grid-template-columns", "repeat(" + num(v) + ", minmax(0, 1fr))"); },
     wrap: (el, v) => { if (kind(el) === "text") setS(el, "white-space", truthy(v) ? "normal" : "nowrap"); else setS(el, "flex-wrap", truthy(v) ? "wrap" : "nowrap"); },
-    background: (el, v) => setS(el, "background", bgCss(v)), bg: (el, v) => setS(el, "background", bgCss(v)),
-    fill: (el, v) => setS(el, "background", bgCss(v)),
+    background: setBg, bg: setBg,
+    fill: setBg,
     canvas: (el, v) => { const b = bgCss(v); el.style.background = b; document.body.style.background = b; },
     color: (el, v) => { const k = kind(el);
       if ((k === "button" || k === "badge" || k === "tag") && !el.dataset.hasBg) setS(el, "background", col(v)); else setS(el, "color", col(v)); },
     textColor: (el, v) => setS(el, "color", col(v)),
     radius: (el, v) => setS(el, "border-radius", RAD[v] !== undefined ? RAD[v] + "px" : px(v)),
-    border: (el, v) => { setS(el, "border", px(v) + " solid var(--in-border)"); }, border_color: (el, v) => setS(el, "border-color", col(v)), borderColor: (el, v) => setS(el, "border-color", col(v)),
+    border: (el, v) => { setS(el, "border", px(v) + " " + (el.dataset.bs || "solid") + " var(--in-border)"); }, border_color: (el, v) => setS(el, "border-color", col(v)), borderColor: (el, v) => setS(el, "border-color", col(v)),
     opacity: (el, v) => setS(el, "opacity", v),
+    // Fx: حدّ متقطّع · شفافية الخلفية فقط · نقوش · زخرفة النص · ‏maxLines اسم المحرّك الأصلي
+    border_style: (el, v) => { el.dataset.bs = v; setS(el, "border-style", v); },
+    bg_opacity: (el, v) => bgSet(el, "o", pct(v)),
+    pattern: (el, v) => bgSet(el, "pat", String(v)), pattern_color: (el, v) => bgSet(el, "pc", col(v)), pattern_size: (el, v) => bgSet(el, "ps", num(v) || 12),
+    decoration: (el, v) => setS(el, "text-decoration", v),
+    maxLines: (el, v) => { setS(el, "display", "-webkit-box"); setS(el, "-webkit-line-clamp", v); setS(el, "-webkit-box-orient", "vertical"); setS(el, "overflow", "hidden"); },
     elevation: (el, v) => { let l = typeof v === "number" ? v : (ELEVN[v] !== undefined ? ELEVN[v] : parseInt(v) || 0); l = Math.max(0, Math.min(5, l));
       const e = ELEV[l]; setS(el, "box-shadow", l ? "0 " + e[1] + "px " + e[0] + "px " + e[2] + "px rgba(0,0,0," + (e[3] * 2) + ")" : "none"); },
     shadow: (el, v) => { const n = num(v); if (n > 0) setS(el, "box-shadow", "0 " + n / 2.5 + "px " + n + "px rgba(0,0,0,.47)"); },
