@@ -144,6 +144,15 @@ function compileIndsin(source, interp, pre) {
     roots = parseMarkup(src);
     if (/<Piano\b|\bpn_[a-z_]+\(|\bpiano\.[A-Za-z_]/.test(src + rin) && !/@import\s+"piano"/.test(rin)) rin = '@import "piano"; ' + rin;
   }
+  // <Styles>: متغيّرات $ وأنماط مسمّاة وأنماط بوسائط وافتراضيات لكل نوع (Fx) — انظر docs/indsin_fx.md
+  const FXC = (compileIndsin._fx || (compileIndsin._fx = new Function(INDSIN_FX_JS + '\nreturn FX;')()));
+  const fxEnv = { styles: {}, macros: {}, vars: {} }, fxKinds = {};
+  roots = roots.filter(r => {
+    if (r.kind.toLowerCase() !== 'styles') return true;
+    try { FXC.parseStyles(r.text.join('\n').split('\n'), fxEnv); } catch (e) { if (e && e.fx) throw new RinError('E0012', e.message, r.line); throw e; }
+    return false;
+  });
+  for (const k of Object.keys(fxEnv.styles)) if (/^[A-Z]/.test(k)) fxKinds[k.toLowerCase()] = fxEnv.styles[k];
   const warpTags = roots.filter(r => r.kind.toLowerCase() === 'warp');
   for (const w of warpTags) for (const a of w.attrs) warps.add(a.key);
   // <Define name="Price" props="label,amount=0"> … <Slot/> … </Define> ثم <Price label="x" amount={n}>…</Price> — مكوّنات بالوسوم بلا شيفرة Rin
@@ -254,6 +263,19 @@ function compileIndsin(source, interp, pre) {
       if (a.key === 't') { const sv = litStr(a.ast); if (sv !== null) { sv.split(/\s+/).forEach(w => { const cc = TEXT_TOKENS[w.toLowerCase()]; if (cc) tokSet.push(cc); }); return false; } }
       return true;
     });
+    {   // Fx: s="p16 r20 bg:primary/20 md:p24" ثابتة تُفكّ هنا إلى سمات عادية (السمات الصريحة تغلب)؛ الحيّة s={expr} يفكّها وقت التشغيل
+      const si = attrs.findIndex(a => a.key === 's' && litStr(a.ast) !== null && litStr(a.ast) !== 'true');
+      const kd = fxKinds[lk];
+      if (si >= 0 || kd) {
+        let pairs = kd ? kd.map(p => p.slice()) : [];
+        if (si >= 0) {
+          const r = FXC.expand(litStr(attrs[si].ast), fxEnv); if (r.err) throw new RinError('E0012', 's=: ' + r.err, v.line);
+          for (const p of r.pairs) { const k = pairs.findIndex(x => x[0] === p[0]); if (k >= 0) pairs[k][1] = p[1]; else pairs.push(p); }
+          attrs.splice(si, 1);
+        }
+        for (const p of FXC.finalize(lk, pairs)) if (!attrs.some(a => a.key === p[0])) attrs.push({ key: p[0], line: v.line, ast: exprAst(p[1], v.line) });
+      }
+    }
     if (lk === 'piano') {                                   // <Piano scene={Poster} width=… /> ⇒ <Image src={pn_uri(Poster)}>
       attrs = attrs.map(a => a.key === 'scene' ? { key: 'src', line: a.line, ast: { t: 'call', f: { t: 'var', name: 'pn_uri', line: a.line }, args: [a.ast], line: a.line } } : a);
     }
