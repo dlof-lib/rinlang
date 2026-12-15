@@ -180,6 +180,14 @@ const IN = (() => {
     bg_opacity: (el, v) => bgSet(el, "o", pct(v)),
     pattern: (el, v) => bgSet(el, "pat", String(v)), pattern_color: (el, v) => bgSet(el, "pc", col(v)), pattern_size: (el, v) => bgSet(el, "ps", num(v) || 12),
     decoration: (el, v) => setS(el, "text-decoration", v),
+    // Fx: أوزان دقيقة · ظلّ النص · إزاحة (translate) — بدلاً من transform كي لا تتعارض مع rotate/scale
+    font_weight: (el, v) => setS(el, "font-weight", v),
+    // text_shadow="dx dy blur لون[, …]" — نفس صيغة المحرّك الأصلي (rin_indsin_typography.h)
+    text_shadow: (el, v) => { const s = String(v).trim(); if (!s || s === "none") { setS(el, "text-shadow", "none"); return; }
+      setS(el, "text-shadow", s.split(",").map(p => { const n = []; let c = ""; p.trim().split(/\s+/).forEach(x => { if (n.length < 3 && /^-?(\d+\.?\d*|\.\d+)(px)?$/.test(x)) n.push(parseFloat(x)); else c = x; });
+        return [n[0] || 0, n[1] || 0, n[2] || 0].map(x => x + "px").join(" ") + " " + (c ? col(c) : "rgba(0,0,0,.63)"); }).join(",")); },
+    translate_x: (el, v) => { setS(el, "--fx-tx", px(v)); setS(el, "translate", "var(--fx-tx,0px) var(--fx-ty,0px)"); },
+    translate_y: (el, v) => { setS(el, "--fx-ty", px(v)); setS(el, "translate", "var(--fx-tx,0px) var(--fx-ty,0px)"); },
     // s="…" حيّة (Fx): تُفكّ عند التطبيق ثم تمرّ كل سمة عبر جدول P نفسه (اللواحق md/dark تُحترم)
     s: (el, v) => { if (typeof FX === "undefined") return; const r = FX.expand(String(v == null ? "" : v), {}); if (r.err) { console.warn("[indsin] s=: " + r.err); return; }
       const rk = k => { const m = SFX.exec(k); return m && !(k in P) ? RANK[m[2]] : 0; };
