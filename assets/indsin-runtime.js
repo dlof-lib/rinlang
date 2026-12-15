@@ -13,12 +13,37 @@ const IN = (() => {
   const px = v => (typeof v === "number" || /^-?\d+(\.\d+)?$/.test(String(v))) ? v + "px" : String(v);
   const sp = v => SP[v] !== undefined ? SP[v] + "px" : px(v);
   const len = v => v === "half" ? "50%" : v === "full" || v === "fill" ? "100%" : px(v);
-  const col = v => ROLES.has(v) ? "var(--in-" + v + ")" : String(v);
+  // دوال اللون (lighten/darken/alpha/mix/contrast/saturate/desaturate): تُحوَّل إلى color-mix() فتتبع متغيّرات الثيم؛ contrast تُحسب عند التطبيق.
+  const splitTop = (s, sep) => { const out = []; let d = 0, cur = ""; for (const ch of String(s)) { if (ch === "(") d++; if (ch === ")") d--; if (ch === sep && d === 0) { out.push(cur.trim()); cur = ""; } else cur += ch; } out.push(cur.trim()); return out; };
+  const pct = a => { a = String(a).trim(); const n = parseFloat(a); return /%$/.test(a) ? n : (n <= 1 ? n * 100 : n); };
+  const rgbOf = css => { try { const d = document.createElement("span"); d.style.cssText = "display:none;color:" + css; (document.body || document.documentElement).appendChild(d); const c = getComputedStyle(d).color; d.remove(); const m = (c.match(/-?[\d.]+/g) || [0, 0, 0]).map(Number); return /^color\(/.test(c) ? m.slice(0, 3).map(x => x * 255) : m.slice(0, 3); } catch (e) { return [0, 0, 0]; } };
+  const col = v => { v = String(v);
+    if (ROLES.has(v)) return "var(--in-" + v + ")";
+    const m = /^(lighten|darken|alpha|mix|contrast|saturate|desaturate)\((.*)\)$/.exec(v); if (!m) return v;
+    const a = splitTop(m[2], ","), c0 = col(a[0] || "");
+    switch (m[1]) {
+      case "lighten": return "color-mix(in srgb," + c0 + " " + (100 - pct(a[1])) + "%,white)";
+      case "darken": return "color-mix(in srgb," + c0 + " " + (100 - pct(a[1])) + "%,black)";
+      case "alpha": return "color-mix(in srgb," + c0 + " " + pct(a[1]) + "%,transparent)";
+      case "mix": return "color-mix(in srgb," + c0 + " " + (100 - pct(a[2])) + "%," + col(a[1] || "") + " " + pct(a[2]) + "%)";
+      case "saturate": case "desaturate": { const k = (m[1] === "saturate" ? 1 : -1) * pct(a[1]) / 100; return "hsl(from " + c0 + " h calc(s * " + (1 + k) + ") l)"; }
+      default: { const [r, g, b] = rgbOf(c0), L = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255; return L > 0.55 ? "#111" : "#fff"; }
+    } };
   // مواصفة تدرّج المحرّك: "c1,c2[,angle]" (الفواصل داخل rgb()/hsl() محترمة) وإلا لون عادي
   const bgCss = v => { v = String(v); if (!v.includes(",") && !/gradient\(/.test(v)) return col(v); if (/gradient\(/.test(v)) return v;
     const parts = []; let d = 0, cur = ""; for (const ch of v) { if (ch === "(") d++; if (ch === ")") d--; if (ch === "," && d === 0) { parts.push(cur.trim()); cur = ""; } else cur += ch; } parts.push(cur.trim());
     let ang = 180; if (parts.length > 2 && /^-?\d+(\.\d+)?$/.test(parts[parts.length - 1])) ang = parseFloat(parts.pop());
     return parts.length < 2 ? col(parts[0]) : "linear-gradient(" + ang + "deg," + parts.map(col).join(",") + ")"; };
+  // خلفية مركّبة: لون/تدرّج + شفافية الخلفية فقط (bg_opacity) + نقش (pattern) — تُعاد كتابتها عند تغيّر أي جزء
+  const paintBg = el => { const s = el._bg || {}; let base = s.bg;
+    if (base && s.o != null && !/gradient\(/.test(base)) base = "color-mix(in srgb," + base + " " + s.o + "%,transparent)";
+    let pat = ""; if (s.pat) { const c = s.pc || "color-mix(in srgb,var(--in-text) 25%,transparent)", z = s.ps || 12, h = z / 2;
+      pat = ({ stripes: "repeating-linear-gradient(45deg," + c + " 0 " + h + "px,transparent " + h + "px " + z + "px)", vstripes: "repeating-linear-gradient(90deg," + c + " 0 " + h + "px,transparent " + h + "px " + z + "px)",
+        dots: "radial-gradient(circle," + c + " 20%,transparent 22%) 0 0/" + z + "px " + z + "px", grid: "linear-gradient(" + c + " 1px,transparent 1px) 0 0/" + z + "px " + z + "px,linear-gradient(90deg," + c + " 1px,transparent 1px) 0 0/" + z + "px " + z + "px",
+        checker: "conic-gradient(" + c + " 25%,transparent 0 50%," + c + " 0 75%,transparent 0) 0 0/" + z + "px " + z + "px" })[s.pat] || ""; }
+    if (pat || base) setS(el, "background", (pat ? pat + (base ? "," : "") : "") + (base || "")); };
+  const bgSet = (el, k, v) => { (el._bg || (el._bg = {}))[k] = v; paintBg(el); };
+  const setBg = (el, v) => bgSet(el, "bg", bgCss(v));
   const truthy = v => v === true || v === "true" || (v !== false && v !== "false" && v !== null && v !== undefined && v !== 0 && v !== "");
   const kind = el => (el.className.match(/\bin-([a-z]+)/) || [])[1] || "";
   const isField = k => k === "input" || k === "checkbox" || k === "switch" || k === "slider" || k === "radio";
@@ -134,8 +159,8 @@ const IN = (() => {
     direction: (el, v) => { setS(el, "flex-direction", v === "row" || v === "horizontal" ? "row" : "column"); },
     columns: (el, v) => { setS(el, "display", "grid"); setS(el, "grid-template-columns", "repeat(" + num(v) + ", minmax(0, 1fr))"); },
     wrap: (el, v) => { if (kind(el) === "text") setS(el, "white-space", truthy(v) ? "normal" : "nowrap"); else setS(el, "flex-wrap", truthy(v) ? "wrap" : "nowrap"); },
-    background: (el, v) => setS(el, "background", bgCss(v)), bg: (el, v) => setS(el, "background", bgCss(v)),
-    fill: (el, v) => setS(el, "background", bgCss(v)),
+    background: setBg, bg: setBg,
+    fill: setBg,
     canvas: (el, v) => { const b = bgCss(v); el.style.background = b; document.body.style.background = b; },
     color: (el, v) => { const k = kind(el);
       if ((k === "button" || k === "badge" || k === "tag") && !el.dataset.hasBg) setS(el, "background", col(v)); else setS(el, "color", col(v)); },
@@ -148,8 +173,21 @@ const IN = (() => {
     shape: (el, v) => { if (v === "pill") setS(el, "border-radius", "9999px"); else if (v === "square" || v === "sharp") setS(el, "border-radius", "0px");
       else if (v === "circle") { setS(el, "border-radius", "50%"); setS(el, "aspect-ratio", "1"); setS(el, "padding", "0px"); setS(el, "min-width", "44px"); } },
     radius: (el, v) => setS(el, "border-radius", RAD[v] !== undefined ? RAD[v] + "px" : px(v)),
-    border: (el, v) => { setS(el, "border", px(v) + " solid var(--in-border)"); }, border_color: (el, v) => setS(el, "border-color", col(v)),
+    border: (el, v) => { setS(el, "border", px(v) + " " + (el.dataset.bs || "solid") + " var(--in-border)"); }, border_color: (el, v) => setS(el, "border-color", col(v)),
     opacity: (el, v) => setS(el, "opacity", v),
+    // Fx: حدّ متقطّع · شفافية الخلفية فقط · نقوش · زخرفة النص · ‏maxLines اسم المحرّك الأصلي
+    border_style: (el, v) => { el.dataset.bs = v; setS(el, "border-style", v); },
+    bg_opacity: (el, v) => bgSet(el, "o", pct(v)),
+    pattern: (el, v) => bgSet(el, "pat", String(v)), pattern_color: (el, v) => bgSet(el, "pc", col(v)), pattern_size: (el, v) => bgSet(el, "ps", num(v) || 12),
+    decoration: (el, v) => setS(el, "text-decoration", v),
+    // s="…" حيّة (Fx): تُفكّ عند التطبيق ثم تمرّ كل سمة عبر جدول P نفسه (اللواحق md/dark تُحترم)
+    s: (el, v) => { if (typeof FX === "undefined") return; const r = FX.expand(String(v == null ? "" : v), {}); if (r.err) { console.warn("[indsin] s=: " + r.err); return; }
+      const rk = k => { const m = SFX.exec(k); return m && !(k in P) ? RANK[m[2]] : 0; };
+      FX.finalize(kind(el), r.pairs).map((x, i) => [x, i]).sort((a, b) => rk(a[0][0]) - rk(b[0][0]) || a[1] - b[1]).forEach(([[k, c]]) => {
+        let key = k, val; try { val = JSON.parse(c); } catch (e) { return; }
+        if (!(key in P)) { const m = SFX.exec(key); if (m && m[1] in P) { if (!sfxMatch(m[2])) return; key = m[1]; } }
+        (P[key] || ((e, x) => FALLBACK(e, key, x)))(el, val); }); },
+    maxLines: (el, v) => { setS(el, "display", "-webkit-box"); setS(el, "-webkit-line-clamp", v); setS(el, "-webkit-box-orient", "vertical"); setS(el, "overflow", "hidden"); },
     elevation: (el, v) => { let l = typeof v === "number" ? v : (ELEVN[v] !== undefined ? ELEVN[v] : parseInt(v) || 0); l = Math.max(0, Math.min(5, l));
       const e = ELEV[l]; setS(el, "box-shadow", l ? "0 " + e[1] + "px " + e[0] + "px " + e[2] + "px rgba(0,0,0," + (e[3] * 2) + ")" : "none"); },
     shadow: (el, v) => { const n = num(v); if (n > 0) setS(el, "box-shadow", "0 " + n / 2.5 + "px " + n + "px rgba(0,0,0,.47)"); },
