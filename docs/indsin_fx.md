@@ -76,6 +76,34 @@
 | `a>b>c@135` | تدرّج (الزاوية بعد `@`) — في `bg:` و`tg:` |
 | `mix(a,b,30)` · `rgb(…)` | أي دالة جاهزة تمرّ كما هي |
 
+## الأحجام والمقاييس الجاهزة (Fx 3)
+تُحوَّل وقت الترجمة إلى أرقام/نسب فتعطي نتيجة واحدة في الأصلي والويب والمتصفح. المقاييس تتطلّب `:` (مثل `p:md`) كي لا تلتبس بمفاتيح أخرى.
+
+| الرمز | المقياس |
+|---|---|
+| `w h minw maxw minh maxh` `:` | `3xs 48 · 2xs 96 · xs 160 · sm 240 · md 360 · lg 480 · xl 640 · 2xl 800 · 3xl 960 · 4xl 1200` |
+| كسور | `w:1/2` `w:2/3` `h:3/12` `maxw:3/4` → نسبة مئوية (المقام ≤ 100) |
+| الشاشة | `w:screen` `h:screen` `sq:screen` · أعلام `screen wscreen hscreen wauto hauto` |
+| `sq:` صناديق/أيقونات | `2xs 16 · xs 24 · sm 32 · md 48 · lg 64 · xl 96 · 2xl 128 · 3xl 192` |
+| `fs:` الخط | `2xs 10 · xs 12 · sm 14 · md 16 · lg 18 · xl 20 · 2xl 24 · 3xl 30 · 4xl 36 · 5xl 48 · 6xl 60` + دلالي `caption 12 · label 13 · body 14 · subtitle 16 · title 20 · heading 28 · display 40` |
+| `p m g px py gx gy inset` `:` | `none 0 · 2xs 2 · xs 4 · sm 8 · md 16 · lg 24 · xl 32 · 2xl 48 · 3xl 64` |
+| `r:` الزوايا | `xs 4 · sm 8 · md 12 · lg 16 · xl 24 · 2xl 32 · 3xl 48` (وتبقى `pill soft round full`) |
+| `lh:` / `leading:` | `none 1 · tight 1.2 · snug 1.35 · normal 1.5 · relaxed 1.65 · loose 2` |
+| `ls:` / `tracking:` | `tighter -1 · tight -0.5 · normal 0 · wide 1 · wider 2 · widest 4` |
+| `ar:` النسبة | `square video(16:9) photo(4:3) portrait(3:4) wide(21:9) cinema(2.39:1) golden story(9:16)` |
+| `ctl:` حجم عنصر تحكّم | `xs sm md lg xl` ← ارتفاع أدنى + حشو أفقي + خط معاً (28/34/44/52/60) |
+
+أمثلة: `w:2/3 maxw:xl` · `sq:lg r:md` · `fs:title fw:semibold lh:relaxed` · `ctl:lg r:pill` · `p:md g:sm md:p:lg` · `ar:video r:lg`.
+
+### إضافات أخرى
+- **أوزان الخط:** `fw:semibold` / `fw600` أو أعلام `thin light medium semibold heavy` → `bold` للمحرّك الأصلي + `font_weight` الدقيق (الأصلي والويب). `b` اللاحقة تغلب وزناً سابقاً.
+- **ظلّ النص:** `ts:sm|md|lg|glow[:لون]` ← `text_shadow="dx dy blur لون"` (اللون اسم أو hex؛ `glow` الافتراضي primary). `ts:none` للإلغاء.
+- **إزاحة:** `tx12 ty-8` أو `tx:md` (سمة `translate_x/y`، لا تتعارض مع rot/scale).
+- **زخرفة:** `nodeco` · `overline` (إلى جانب `underline strike`).
+- المتغيّرات تعمل معها: `md:w:1/2` · `dark:fs:lg`.
+
+> ملاحظة: `ctl:sm` على زرّ في المحرّك الأصلي لا ينزل تحت ارتفاع اللمس الافتراضي (44)؛ في الويب يطبَّق كما هو.
+
 ## <Styles>: متغيّرات وأنماط ودوال
 ```rin
 <Styles>
