@@ -1,0 +1,31 @@
+p16 r20 bg:primary/20 md:p24 hover:lift4
+bg:primary-10/50 fg:!primary bd2:primary dashed
+bg:primary>info>#FF5FA2@135 fs20 md:fs16
+dark:bg:#101018 dark:fg:auto
+bg:primary~info~30 glow:success sh:lg:primary
+chip(success) md:chip(#FF5FA2) badge(#111, white)
+bg:$brand-10 tag($k) card md:card
+sq48 round w50% minw120 h60vw maxh200 ar16:9
+lh1.5 ls1 lines2 mono strike trunc tg:primary>info@90
+bt3:primary bb1 bl2:danger/40 bs
+cols3 span2 grid160 pat:dots patc:info/30 pats8 bgo40 o60
+anim:fade-in dur400 delay100 loop trans200 press:scale.96 focus:ring:info
+hover:bg:primary+10 hover:o80 hover:scale1.04 hover:sh:lg hover:fg:#fff
+md:lg:p8
+hover:p8
+lift4
+bg:nope
+bg:primry
+p
+pp16
+rotx
+bg:$nope
+chip(a,b)
+fw700 fs18 abs inset0 pointer self:center noselect scroll
+m-8 mx12 pl4 rfull r8 wfull hfull full grow top bottom
+bg:primary^30 bg:primary^-20 bg:mix(primary,#fff,30)/50
+press:scale.96 rot-.5 lh.5
+bg:pink fg:teal/50 bg:blue+20 bd2:coral
+pad:compact margin:spacious gap:normal r:pill p:soft
+pad16 padx8 radius12 width200 height48 color:navy opacity50 border2:red shadow:md size20 weight700 background:gold
+bold italic center hidden ellipsis uppercase rtl mxauto absolute
