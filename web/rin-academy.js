@@ -92,17 +92,17 @@
 
     // Keep the UI responsive before entering the WASM call.
     setTimeout(function () {
-      try {
-        var result = normalizeResult(runtime.runSource(code));
+      Promise.resolve(runtime.runSource(code)).then(function (raw) {
+        var result = normalizeResult(raw);
         output.className = "rin-result " + (result.ok ? "ok" : "err");
         output.textContent = result.text;
-      } catch (e) {
+      }).catch(function (e) {
         output.className = "rin-result err";
         output.textContent = "تعذّر تشغيل المثال: " + (e && e.message ? e.message : String(e));
-      } finally {
+      }).finally(function () {
         button.disabled = false;
         button.textContent = "▶ تشغيل";
-      }
+      });
     }, 0);
   }
 
