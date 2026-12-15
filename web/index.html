@@ -1,39 +1,200 @@
-<!doctype html>
-<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Rin — الشرح</title><meta name="description" content="توثيق لغة Rin">
+<!DOCTYPE html>
+<!--
+  هذا الملف "محمّل" (bootloader) عام بحت — لا عنوان، لا نص، لا قسم، لا لون خاص
+  بصفحة Rin نفسها مكتوب هنا. دوره الوحيد: تحميل محرّك Rin/Indsintime الرسمي
+  المُصرَّف WebAssembly، تمرير site.rin إليه كنص خام عبر rin_indsin_session_create()،
+  ثم رسم أي شجرة Strand (JSON: kind/name/attrs/geometry/children) يُعيدها ذلك
+  المحرّك عبر دالة عرض عامة واحدة (renderStrand) — تلك الدالة تربط "نوع Strand"
+  بعنصر DOM ("Column" -> flex عمودي، "Card" -> صندوق، "Text" -> نص...) ولا تعرف
+  شيئاً عن محتوى *هذه* الصفحة تحديداً؛ هي نفس ما يفعله بالضبط
+  tools/mirror-indsin-preview/*.html كمرجع لنفس المحرّك (Fabric نفسها، JSON نفسه).
+
+  المصدر الحقيقي الوحيد لكل كلمة/لون/سلوك في الصفحة هو site.rin. المتصفح لا
+  يفهم إلا HTML/JS/WASM (بنية تشغيل لازمة تقنياً، تماماً كنظام تشغيل يشغّل ملفاً
+  تنفيذياً) — لكنها لا "تكتب" أي جزء من محتوى الصفحة نفسه.
+-->
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Rin — لغة برمجة صغيرة | مكتبات وIDE أندرويد وWebAssembly</title>
+<meta name="description" content="Rin لغة برمجة بمحرّك C++17 واحد: مفسّر سطر أوامر وIDE أندرويد (RinStudio) وتشغيل في المتصفح عبر WebAssembly. تصفّح مكتبات Rin الرسمية وحزم المجتمع وحمّلها."/>
+<meta name="theme-color" content="#060807"/>
+<meta property="og:type" content="website"/>
+<meta property="og:site_name" content="Rin"/>
+<meta property="og:title" content="Rin — لغة برمجة صغيرة | مكتبات وIDE أندرويد وWebAssembly"/>
+<meta property="og:description" content="Rin لغة برمجة بمحرّك C++17 واحد: مفسّر سطر أوامر وIDE أندرويد (RinStudio) وتشغيل في المتصفح عبر WebAssembly. تصفّح مكتبات Rin الرسمية وحزم المجتمع وحمّلها."/>
+<meta property="og:url" content="https://dlof-lib.github.io/rinlang/"/>
+<meta property="og:image" content="https://dlof-lib.github.io/rinlang/og-image.png"/>
+<meta property="og:image:type" content="image/png"/>
+<meta property="og:image:width" content="1200"/>
+<meta property="og:image:height" content="630"/>
+<meta property="og:image:alt" content="Rin — لغة برمجة صغيرة"/>
+<meta property="og:locale" content="ar_AR"/>
+<meta property="og:locale:alternate" content="en_US"/>
+<meta name="twitter:card" content="summary_large_image"/>
+<meta name="twitter:title" content="Rin — لغة برمجة صغيرة | مكتبات وIDE أندرويد وWebAssembly"/>
+<meta name="twitter:description" content="Rin لغة برمجة بمحرّك C++17 واحد: مفسّر سطر أوامر وIDE أندرويد (RinStudio) وتشغيل في المتصفح عبر WebAssembly. تصفّح مكتبات Rin الرسمية وحزم المجتمع وحمّلها."/>
+<meta name="twitter:image" content="https://dlof-lib.github.io/rinlang/og-image.png"/>
+<link rel="canonical" href="https://dlof-lib.github.io/rinlang/"/>
+<link rel="alternate" hreflang="ar" href="https://dlof-lib.github.io/rinlang/"/>
+<link rel="alternate" hreflang="en" href="https://dlof-lib.github.io/rinlang/"/>
+<link rel="alternate" hreflang="x-default" href="https://dlof-lib.github.io/rinlang/"/>
+<meta name="subject" content="لغة البرمجة Rin ومكتبات Rin"/>
+<meta name="category" content="Programming languages, developer tools"/>
+<meta name="format-detection" content="telephone=no"/>
+<!-- توثيق ملكية الموقع (اختياري): ألصق الرمز هنا بعد إنشائه في Google Search Console / Bing Webmaster
+<meta name="google-site-verification" content="..."/>
+<meta name="msvalidate.01" content="..."/> -->
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1"/>
+<meta name="keywords" content="Rin, لغة Rin, لغة برمجة Rin, Rin language, Rin programming language, مكتبات Rin, Rin libraries, حزم Rin, Rin packages, إضافات Rin, Rin extensions, RinStudio, RinPM, Indsintime, مفسّر Rin, Rin interpreter, Rin compiler, Lexer Parser Interpreter, C++17, WebAssembly, WASM, IDE أندرويد, Android IDE, برمجة على الهاتف, تعلم البرمجة, لغة برمجة صغيرة, لغة برمجة جديدة, open source language, .og.rin, .rinex, dlof"/>
+<meta name="author" content="dlof"/>
+<meta name="application-name" content="Rin"/>
+<meta name="apple-mobile-web-app-title" content="Rin"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="color-scheme" content="dark"/>
+<meta property="og:image:secure_url" content="https://dlof-lib.github.io/rinlang/og-image.png"/>
+<meta name="twitter:image:alt" content="Rin — لغة برمجة صغيرة"/>
+<link rel="icon" href="favicon.ico" sizes="any"/>
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png"/>
+<link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png"/>
+<link rel="shortcut icon" type="image/png" href="favicon.png"/>
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png"/>
+<link rel="manifest" href="manifest.webmanifest"/>
+<link rel="sitemap" type="application/xml" href="sitemap.xml"/>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@graph":[
+ {"@type":"WebSite","@id":"https://dlof-lib.github.io/rinlang/#site","url":"https://dlof-lib.github.io/rinlang/","name":"Rin","alternateName":["Rin Language","لغة Rin","Rin Libraries"],"inLanguage":["ar","en"],"description":"Lexer وParser وInterpreter بمحرّك C++17 واحد: سطر أوامر، IDE أندرويد كامل، والمتصفح عبر WebAssembly."},
+ {"@type":"ComputerLanguage","@id":"https://dlof-lib.github.io/rinlang/#language","name":"Rin","url":"https://dlof-lib.github.io/rinlang/","description":"لغة برمجة صغيرة — محرّك C++17 واحد."},
+ {"@type":"SoftwareApplication","name":"Rin","applicationCategory":"DeveloperApplication","operatingSystem":"Android, Web (WebAssembly)","image":"https://dlof-lib.github.io/rinlang/og-image.png","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}},
+ {"@type":"CollectionPage","name":"Rin Libraries","url":"https://dlof-lib.github.io/rinlang/?view=libraries","isPartOf":{"@id":"https://dlof-lib.github.io/rinlang/#site"},"description":"مكتبات رسمية وحزم المجتمع وإضافات Rin."}
+]}
+</script>
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "FAQPage", "inLanguage": "ar", "mainEntity": [{"@type": "Question", "name": "ما هي لغة Rin؟", "acceptedAnswer": {"@type": "Answer", "text": "Rin لغة برمجة صغيرة: Lexer وParser وInterpreter بمحرّك C++17 واحد يعمل من سطر الأوامر، وفي IDE أندرويد، وفي المتصفح عبر RinWeb."}}, {"@type": "Question", "name": "أين أجد مكتبات Rin؟", "acceptedAnswer": {"@type": "Answer", "text": "في Rin Libraries: مكتبات رسمية من Rin وحزم من المجتمع وإضافات، مع إمكانية عرض الكود ونسخه وتحميله ومشاركة رابط مباشر لأي مكتبة."}}, {"@type": "Question", "name": "كيف أنشر مكتبتي؟", "acceptedAnswer": {"@type": "Answer", "text": "تُنشر الحزم من RinStudio (RinPM) على أندرويد وتظهر تلقائياً في متجر المكتبات على الموقع."}}, {"@type": "Question", "name": "كيف أشارك رابط مكتبة أو حساب؟", "acceptedAnswer": {"@type": "Answer", "text": "استخدم الصيغة https://dlof-lib.github.io/rinlang/@اسم-المستخدم/اسم-المكتبة.og.rin لمكتبة، و…/@اسم-المستخدم لحساب، و…/@اسم-المستخدم/اسم.rinex لإضافة. تظهر للرابط بطاقة معاينة في واتساب وتيليجرام."}}]}
+</script>
+<link rel="stylesheet" href="libraries.css?v=7"/>
 <style>
-:root{color-scheme:dark}body{margin:0;background:#0a0f1a;color:#e8eefc;font-family:system-ui,sans-serif}
-main{max-width:860px;margin:auto;padding:16px}
-#q{box-sizing:border-box;width:100%;padding:14px 18px;border-radius:999px;border:1px solid #2a3654;background:#121a2b;color:inherit;font:inherit;margin:12px 0}
-[id^=i-d]{cursor:pointer}
-#i-doc{line-height:1.85;overflow-wrap:anywhere}#i-doc h1,#i-doc h2{border-inline-start:4px solid #7c9cff;padding-inline-start:12px}
-#i-doc pre{direction:ltr;text-align:left;overflow-x:auto;background:#05080f;padding:14px;border-radius:14px}#i-doc code{font-family:ui-monospace,monospace;color:#9fe8c8}
-#i-doc table{display:block;overflow-x:auto;border-collapse:collapse}#i-doc td,#i-doc th{border:1px solid #2a3654;padding:6px 10px}#i-doc a{color:#7c9cff}
-</style></head><body><main><div id="top"></div><input id="q" type="search" placeholder="ابحث في الشرح…"><div id="stage"></div></main>
-<script src="rin-web.js"></script>
-<script>
-(async function(){
-  var $=function(i){return document.getElementById(i)}, q=$('q'), stage=$('stage');
-  var docs=await (await fetch('docs.json')).json(), tints=['#7c9cff','#34d27b','#ffb84d','#ff7eb6'];
-  var str=function(v){return JSON.stringify(String(v)).replace(/\$/g,'\\u0024')};
-  var attr=function(v){return String(v).replace(/["{}<>]/g,'')};
-  await Rin.mountIndsin('<Card s="p24 r24 bg:#141d33"><Column s="gap8"><Text s="fs32 b fg:#ffffff">Rin</Text><Text s="fs16 fg:#9fb0d8">الشرح كاملاً، مرتّباً ومرئياً</Text></Column></Card>',$('top'));
-  async function show(){
-    var path=decodeURIComponent(location.hash.slice(1)); stage.textContent=''; q.hidden=!!path;
-    if(!path){
-      var f=q.value.toLowerCase(), list=docs.filter(function(d){return (d.t+' '+d.p).toLowerCase().indexOf(f)>=0});
-      await Rin.mountIndsin('<Grid columns={2} s="gap12">'+list.map(function(d,i){return '<Card#d'+i+' s="p16 r20 bg:#121a2b hover:lift4"><Column s="gap6"><Text s="fs24 fg:'+tints[i%4]+'">◆</Text><Text s="fs15 b fg:#ffffff">'+attr(d.t)+'</Text><Text s="fs12 fg:#8090b8">'+attr(d.p)+'</Text></Column></Card>'}).join('')+'</Grid>',stage);
-      list.forEach(function(d,i){var c=$('i-d'+i);if(c)c.onclick=function(){location.hash=encodeURIComponent(d.p)}});
-    } else {
-      stage.addEventListener('md:done',function(){
-        stage.querySelectorAll('#i-doc a').forEach(function(a){var h=a.getAttribute('href');
-          if(/\.md(#.*)?$/.test(h)&&!/^https?:/.test(h)){a.removeAttribute('target');a.href='#'+encodeURIComponent(new URL(h,'http://x/'+path).pathname.slice(1).replace(/#.*/,''))}});
-      },{once:true});
-      await Rin.mountIndsin('<Column s="gap12"><Button#back s="r999 bg:#1c2844 fg:#ffffff">← كل الملفات</Button><markdown#doc src="md/'+attr(path)+'" /></Column>',stage);
-      $('i-back').onclick=function(){location.hash=''};
-      scrollTo(0,0);
-    }
+  /* ---- تنسيق عام للمحمِّل ومسرح الرسم فقط — لا شيء منه خاص بمحتوى site.rin ---- */
+  html,body{margin:0;background:#060807;color:#f4f6f3;font-family:system-ui,sans-serif}
+  #boot{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+    background:#060807;z-index:999;transition:opacity .25s ease}
+  #boot.hidden{opacity:0;pointer-events:none}
+  #boot .inner{text-align:center;opacity:.85}
+  #boot .dot{width:10px;height:10px;border-radius:50%;background:#22c55e;
+    display:inline-block;margin:0 3px;animation:p 1s infinite ease-in-out}
+  #boot .dot:nth-child(2){animation-delay:.15s}
+  #boot .dot:nth-child(3){animation-delay:.3s}
+  @keyframes p{0%,80%,100%{opacity:.25}40%{opacity:1}}
+  #boot p{margin-top:14px;font-size:13px;color:#9aa39c;direction:ltr;font-family:monospace}
+  #bootErr{white-space:pre-wrap;text-align:left;direction:ltr;font-family:monospace;
+    font-size:13px;color:#ff8a8a;max-width:720px;margin:16px auto 0;display:none}
+
+  #stage-outer{min-height:100vh;display:flex;justify-content:center;background:#07090d;
+    padding:0}
+  /* عرض المسرح = عرض التصميم الذي يخطّط عنده المحرّك (يُضبَط من JS على عرض النافذة الفعلي) */
+  #stage{position:relative;width:100%;max-width:1200px;background:#07090d;overflow:hidden}
+  #backdrop{position:absolute;inset:0;background:rgba(0,0,0,.55);opacity:0;
+    pointer-events:none;transition:opacity .2s ease;z-index:40}
+  #backdrop.show{opacity:1;pointer-events:auto}
+
+  /* ---- تعيين عام (generic) لكل "نوع Strand" — لا يعرف شيئاً عن محتوى الصفحة ---- */
+  .strand{position:absolute;box-sizing:border-box}
+  .k-Text{white-space:pre-wrap;line-height:1.4}
+  .k-Card{transition:transform .15s ease}
+  .k-Button{display:flex;align-items:center;justify-content:center;cursor:pointer;
+    user-select:none;border:none;font-family:inherit;transition:filter .15s ease,transform .1s ease}
+  .k-Button:active{transform:scale(.97)}
+  .k-MenuItem{display:flex;align-items:center;cursor:pointer;user-select:none;border-radius:8px}
+  .k-MenuItem:hover{background:#141a15}
+  .k-Divider{}
+  .clickable{cursor:pointer}
+  .clickable:hover{filter:brightness(1.12)}
+  /* الدرج الجانبي: لوحة ثابتة على حافة العرض (يمين في RTL) بارتفاع النافذة وتمرير داخلي، فوق الخلفية المعتمة */
+  .k-Drawer{position:fixed!important;top:0!important;bottom:0!important;height:auto!important;
+    transition:transform .28s cubic-bezier(.2,.8,.2,1);z-index:50;overflow-y:auto;overscroll-behavior:contain;
+    box-shadow:-12px 0 40px -12px rgba(0,0,0,.6)}
+  .k-Drawer>.drawer-inner{position:relative}
+  html[dir=rtl] .k-Drawer{right:0!important;left:auto!important}
+  html[dir=rtl] .k-Drawer:not(.open){transform:translateX(105%)}
+  .k-Drawer.open{transform:none}
+  :root[data-light] .k-MenuItem:hover{background:#e3eae7}
+  .k-TopBar{backdrop-filter:blur(10px);position:sticky;top:0;z-index:30}
+  /* إمكانية الوصول: حلقة تركيز واضحة للوحة المفاتيح، واحترام تفضيل تقليل الحركة */
+  .clickable:focus-visible{outline:2px solid #7cc4ff;outline-offset:2px}
+  @media (prefers-reduced-motion:reduce){
+    *{animation:none!important;transition:none!important;scroll-behavior:auto!important}
   }
-  q.oninput=show; addEventListener('hashchange',show); show();
-})();
-</script></body></html>
+</style>
+</head>
+<body>
+  <noscript>
+    <style>#boot,#stage-outer{display:none!important}</style>
+    <main style="max-width:680px;margin:48px auto;padding:0 20px;line-height:1.9;font-family:system-ui,sans-serif">
+      <h1>Rin — لغة برمجة صغيرة</h1>
+      <p>Rin لغة برمجة بمحرّك C++17 واحد: Lexer وParser وInterpreter تعمل من سطر الأوامر، وفي IDE أندرويد (RinStudio)، وفي المتصفح عبر RinWeb.
+         Rin is a small programming language with a single C++17 engine for the command line, the Android IDE and the browser.</p>
+      <h2>مكتبات Rin — Rin Libraries</h2>
+      <p>مكتبات رسمية وحزم من المجتمع وإضافات: اعرض الكود، انسخه، حمّله، وشارك رابطاً مباشراً لأي مكتبة.
+         Official and community libraries and extensions for Rin: browse, copy, download and share.</p>
+      <ul>
+        <li><a href="?view=libraries">تصفّح كل المكتبات / Browse all libraries</a></li>
+        <li><a href="?@rin">المكتبات الرسمية / Official libraries (@rin)</a></li>
+        <li><a href="sitemap.xml">خريطة الموقع / Sitemap</a></li>
+      </ul>
+      <p>يتطلّب عرض هذه الصفحة تفعيل JavaScript (محرّك RinWeb يعمل داخل المتصفح).</p>
+    </main>
+  </noscript>
+  <div id="boot">
+    <div class="inner">
+      <div><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+      <p id="bootMsg">loading rinweb…</p>
+      <pre id="bootErr"></pre>
+    </div>
+  </div>
+
+  <div id="app" dir="rtl"></div>
+  <style>
+    #boot.done{display:none} html,body{overflow:visible!important;overflow-x:clip!important;height:auto!important} #app .in-row{flex-wrap:wrap} #app *{min-width:0} #app{max-width:1100px;margin:0 auto}
+    #app .in-t-mono{white-space:pre-wrap;direction:ltr;text-align:left;overflow-wrap:anywhere}
+    @media(min-width:900px){#app .in-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
+  </style>
+  <script src="rin-web.js"></script>
+  <script src="libraries.js?v=7"></script>
+  <script src="rin-academy.js"></script>
+  <script>
+  (async function () {
+    var app = document.getElementById('app');
+    function goto(name) { var t = app.querySelector('[href="' + name + '"]'); if (t) t.scrollIntoView({behavior: 'smooth'}); }
+    app.addEventListener('click', function (e) {
+      var b = e.target.closest('button[src]'); if (!b) return;
+      var u = b.getAttribute('src');
+      if (u.charAt(0) === '#') goto(u.slice(1));
+      else if (u.charAt(0) === '?') { if (!(window.RinStore && window.RinStore.navigate(u))) location.search = u; }
+      else if (u.indexOf('downloads/') === 0) location.href = u;
+      else window.open(u, '_blank', 'noopener');
+    });
+    window.RinSiteRuntime = {
+      runSource: async function (code) {
+        var out = '';
+        try { await Rin.runRin(String(code || ''), {out: function (t) { out += Rin.U.dec(t); }}); }
+        catch (e) { return '__RIN_ERROR__:' + (e.line || 0) + ':' + Rin.U.dec(String(e.message)); }
+        return out;
+      }
+    };
+    try {
+      var res = await fetch('site.rin', {cache: 'no-store'});
+      if (!res.ok) throw new Error('site.rin: ' + res.status);
+      await Rin.mountIndsin(await res.text(), app);
+      document.getElementById('boot').className = 'done';
+      window.dispatchEvent(new CustomEvent('rin:ready'));
+      window.dispatchEvent(new CustomEvent('rin:rendered'));
+      if (location.hash) goto(location.hash.slice(1));
+    } catch (e) {
+      document.getElementById('bootMsg').textContent = 'تعذّر تحميل الموقع';
+      document.getElementById('bootErr').textContent = String(e.message || e);
+    }
+  })();
+  </script>
+</body>
+</html>
