@@ -1,100 +1,107 @@
-# Fx — التخصيص الحر المختصر في indsin
+# Fx — التخصيص الحر في indsin (أبسط وأوسع من CSS)
 
-سمة واحدة `s="…"` تحلّ محلّ عشر سمات. بلا وحدات (`px`) ولا فاصلة منقوطة ولا محدِّدات (selectors) ولا ملف أنماط منفصل،
-وتعمل في **كل المضيفين** (أندرويد · سطح المكتب · CLI · الويب) لأنها تُفكّ وقت الترجمة إلى سمات indsin العادية نفسها.
-
-```rin
-<Card#hero s="p16 r20 bg:primary>#FF5FA2@135 glow:primary wfull">
-  <Text#h s="fs24 b fg:auto">Fx</Text>
-</Card>
-```
-
-مثال كامل: `examples/samples/indsin_fx.rin` · اختبار: `bash tests/indsin_fx/fx.sh`
-
-## الرموز
-
-رمز = **حرف/حروف + قيمة** ملصوقة (`p16`) أو بنقطتين (`bg:primary`). الرموز تُفصل بمسافة. **اللاحق يغلب السابق.**
-
-| العائلة | الرموز | المعنى |
-|---|---|---|
-| مسافات | `p16` `px` `py` `pt` `pr` `pb` `pl` · `m8` `mx` `my` `mt` `mr` `mb` `ml` (تقبل السالب `mx-4`) · `g12` `gx` `gy` | حشو · هامش · فراغ بين الأبناء |
-| حجم | `w200` `w50%` `w60vw` `wfull` `wthird` · `h80` · `minw` `minh` `maxw` `maxh` · `ar16:9` | رقم · نسبة · وحدة شاشة · full half third quarter |
-| شكل | `r16` · `rfull` · `pill` · `round` (دائرة، مع `w`) · `square` | زوايا |
-| لون | `bg:` `fg:` `bd2:primary` `ring:info` `glow:primary` `sh:lg` `o60` | خلفية · نص · حدّ · حلقة · توهّج · ظلّ (`xs sm md lg xl` أو 0..5) · شفافية % |
-| نص | `fs20` · `b` `i` `u` · `tl` `tc` `tr` · `up` `low` `cap` · `fw600` | حجم · غامق/مائل/تسطير · محاذاة · حالة الأحرف |
-| تخطيط | `row` `col` · `between` `around` `evenly` · `ctr` · `top` `mid` `bottom` · `grow` · `hide` | اتجاه · توزيع · توسيط (أفقي+عمودي) · تمدّد · إخفاء |
-
-`fs` على `Button` يضبط حجم نص الزر. `fw` ≥ 600 يعني غامق (المحرّك: عادي/غامق فقط).
-
-## حساب الألوان داخل الرمز
-
-يُترجَم إلى دوال اللون الموجودة (`lighten darken alpha mix contrast saturate`)، فتتبع الثيم الفعّال وتتغيّر معه.
-
-| اكتب | يعني |
-|---|---|
-| `primary` · `#6C5CE7` · `white` `black` | دور ثيم أو لون حرفي |
-| `primary+20` · `primary-10` | أفتح / أغمق بنسبة ٪ |
-| `primary/40` (أو `/0.4`) | شفافية |
-| `primary^30` · `primary^-30` | تشبّع / تخفيف تشبّع |
-| `primary~surface` · `primary~surface~70` | مزج 50٪ · مزج بحصة 70٪ للثاني |
-| `!primary` | أبيض أو داكن، أيهما أوضح فوق اللون |
-| `primary-10/50` | تسلسل من اليسار لليمين: أغمق ثم شفاف |
-| `bg:primary>info>#FF5FA2@135` | تدرّج (2–16 لوناً) والزاوية بعد `@`؛ على `<Screen>` يصير خلفية الشاشة |
-| `fg:auto` | لون نص بتباين تلقائي فوق `bg` النهائي (حتى لو جاء `bg` من نمط) |
-
-## الأنماط: جدول لا محدِّدات
+سمة واحدة `s="…"` تحلّ محلّ عشر سمات: بلا وحدات ولا فاصلة منقوطة ولا محدِّدات ولا ملف منفصل.
+تعمل في **كل المضيفين** — المحرّك الأصلي (أندرويد/سطح المكتب/CLI) ومترجم الويب `indsin2web` و**RinWeb** (متصفح، ثابتة وحيّة) — بالقواعد نفسها.
 
 ```rin
 <Styles>
-  card   : p16 r20 bg:surface sh:md        // اسم بحرف صغير = نمط مسمّى
-  hero   : card bg:primary>info@135 r24    // اسم نمط سابق يُستعمل كرمز (وراثة)
-  Button : r24 bg:primary-10 fs16 fg:auto  // حرف كبير = افتراضي لكل عناصر هذا النوع
-  Card Chip : px12                         // أكثر من نوع في سطر
+  $brand : #6C5CE7
+  chip($c) : px12 py6 pill bg:$c/25 fg:$c-20
 </Styles>
-<Card#a s="hero r8" />                     // الاسم رمز عادي، واللاحق يغلب
+<Card s="p16 r20 bg:$brand>info@135 md:p32 hover:lift4 dark:bg:#101018 glow:$brand">
+  <Text s="fs24 b fg:auto">Fx</Text>
+</Card>
+<Card s="chip(success)"><Text>تم</Text></Card>
 ```
 
-* سطر لكل نمط: `اسم : رموز`. التعليق `//` حتى نهاية السطر.
-* تعمل `s=` أيضاً داخل `<Style#name s="…" />` و`<Style for="Button" s="…" />` وفي `class=` القديم (كلها متوافقة).
+مثال كامل: `examples/samples/indsin_fx2.rin` · اختبارات: `bash tests/indsin_fx/fx.sh` و`bash tests/indsin_fx/parity.sh`
 
-## الأولوية (الأعلى أولاً)
-
-1. سمة صريحة على العنصر (`radius=4`)
-2. `s="…"` على العنصر (بما فيه الأنماط التي يذكرها)
-3. `class="…"`
-4. افتراضي النوع (`<Styles>` بحرف كبير أو `<Style for=…>`)
-
-## أخطاء مفهومة
-
-رسالة بسطر الوسم، مع اقتراح:
-
-```
-s=: 'pxx': بعد 'p' لازم رقم (مثل p16) — هل تقصد 'px'؟
-s=: لون غير معروف 'primry' — هل تقصد 'primary'؟
-```
-
-## لماذا أسهل من CSS؟
-
+## لماذا أبسط من CSS؟
 | CSS | Fx |
 |---|---|
-| `padding:16px 20px; border-radius:20px; background:…` | `p16 px20 r20 bg:…` |
-| `color-mix(in srgb, var(--primary) 60%, var(--surface))` | `primary~surface~60` |
-| `filter`/`oklch` لتغميق لون | `primary-10` |
-| اختيار لون نص مقروء يدوياً | `fg:auto` |
-| `linear-gradient(135deg, a, b)` | `bg:a>b@135` |
-| ملف أنماط + محدِّدات + تخصيص (specificity) | `<Styles>` + ترتيب واحد واضح |
-| ألوان ثابتة لا تتبع الثيم | كل لون يتبع الثيم الفعّال |
+| `padding:16px; border-radius:20px; background:color-mix(in srgb,var(--p) 20%,transparent)` | `p16 r20 bg:primary/20` |
+| `@media(min-width:600px){.a{padding:24px}}` | `md:p24` |
+| `.a:hover{transform:translateY(-4px)}` + `transition` | `hover:lift4` |
+| `@media(prefers-color-scheme:dark){…}` | `dark:bg:#101018` |
+| `linear-gradient(135deg,var(--a),var(--b))` | `bg:primary>info@135` |
+| `color:` يدوي لضمان التباين | `fg:auto` |
+| متغيّرات `--x` + `var()` + `calc()` | `$x` يعمل حتى داخل حساب الألوان `bg:$x-10` |
+| لا توجد دوال قابلة لإعادة الاستعمال | `chip($c) : …` ثم `chip(success)` |
+| اسم خاطئ يُتجاهل بصمت | خطأ مع رقم السطر و«هل تقصد…؟» |
 
-## الحدود
+## الرموز
+رمز = **مفتاح + قيمة** ملصوقة (`p16`) أو بنقطتين (`bg:primary`). الفاصل مسافة أو فاصلة. اللاحق يغلب السابق. السمات الصريحة تغلب `s=`.
 
-* `s=` **ثابتة وقت الترجمة** (سلسلة حرفية). للقيم الحيّة استعمل سمات صريحة: `bg={expr}`.
-* لا تُفكّ `s=` على استعمال مكوّن مُعرَّف بـ `<Define>` (مكوّنات مكتبة المكوّنات مثلاً)؛ طبّقها على العناصر داخل تعريفه.
-* `round` تحتاج عرضاً (`round w48`) ليتبعه الارتفاع (`aspect=1`).
-* اسم السمة `s` صار محجوزاً للتخصيص المختصر على الوسوم العادية.
-* لا حالات (hover/press) ولا نقاط توقف بعد؛ استعمل `hover_bg` و`width_md`… الموجودة.
+| العائلة | الرموز |
+|---|---|
+| مسافات | `p16` `px` `py` `pt` `pr` `pb` `pl` · `m8` `mx` `my` `mt` `mr` `mb` `ml` (تقبل السالب `mx-4`) · `g12` `gx` `gy` |
+| حجم | `w200` `w50%` `w60vw` `h80` · `minw` `minh` `maxw` `maxh` · `sq48` (عرض=ارتفاع) · `ar16:9` · `full` `wfull` `hfull` |
+| شكل | `r16` `rfull` `pill` `round` `square` `clip` |
+| لون | `bg:` `fg:` `fg:auto` `bd2:primary` `bt3:info` `bb` `bl` `br` (حدّ لجهة) `ring:info` `glow:primary` `o60` `bgo40` (شفافية الخلفية فقط) |
+| ظلّ | `sh:lg` · `sh:lg:primary` (ظلّ ملوّن) · `none xs sm md lg xl` |
+| نص | `fs20` `fw600` `lh1.5` `ls1` `lines2` · `b i u strike` · `tl tc tr` · `up low cap` · `mono serif font:اسم` · `trunc` · `tg:a>b@90` (نص متدرّج) |
+| تخطيط | `row col wrap nowrap` · `between around evenly start end` · `ctr hctr vctr` · `top mid bottom` · `grow` · `hide show` |
+| شبكة | `cols3` · `span2` `rspan2` · `grid160` (أعمدة تتكيّف بحدّ أدنى 160) |
+| مظهر | `blur8` `bblur12` `glass` · `rot45` `scale1.1` · `z10` · `dashed dotted solid` · `pat:dots\|stripes\|vstripes\|grid\|checker` `patc:` `pats8` |
+| حركة | `anim:fade-in` `dur400` `delay100` `loop` `trans200` |
+| موضع | `abs rel sticky inset8` · `self:center` · `scroll scrollx scrolly` · `pointer noselect cur:name` |
 
-## كيف يُنفَّذ
+### توسعة: ألوان مسمّاة ومرادفات
+- **ألوان جاهزة:** `red orange amber yellow lime green mint teal cyan sky blue indigo violet purple pink rose brown gold navy slate gray silver coral` — تعمل مع كل العمليات: `bg:pink` · `fg:teal/50` · `bg:blue+20`.
+- **قيم مسمّاة:** `pad:compact|normal|comfortable|spacious` (وكذلك margin وgap) · `r:sharp|soft|round|pill`.
+- **أسماء طويلة مرادفة** لمن يفضّل القراءة: `pad padx pady margin gap radius width height color opacity border shadow size weight background` (مثل `pad16 radius12 color:navy`).
+- **علامات مرادفة:** `bold italic underline uppercase lowercase capitalize center hidden ellipsis relative absolute` · `rtl ltr` · `mxauto` (توسيط أفقي).
 
-`app/src/main/cpp/indsin/rin_indsin_fx.h` (header-only) + ثلاثة خطّافات في `rin_indsin_tags.h`
-(`fxExpand` · تفكيك `s=`/`<Styles>` · `fx::finalize`)، وفي الويب: `text_transform` و`labelSize` في `tools/indsin2web*`.
-العلامات المؤجَّلة (`fs` → `size`/`labelSize`، التدرّج → `gradient`/`bg`، `fg:auto`) تُحسم بعد دمج كل السمات حسب نوع العنصر.
+## المتغيّرات: الشاشة والوضع والحالة (بادئة قبل أي رمز)
+| البادئة | المعنى | أين |
+|---|---|---|
+| `sm: md: lg: xl:` | من هذا العرض فأكثر (mobile-first، نفس نقاط توقف المحرّك) | الأصلي + الويب |
+| `dark:` `print:` | الوضع الداكن / الطباعة | الويب (والأصلي يتجاهلها بأمان) |
+| `hover:` | مرور: `bg fg o sh scale lift` | الويب |
+| `press:` | ضغط: `scale` | الويب |
+| `focus:` | تركيز: `ring` | الويب |
+
+تُجمع مع أي رمز وأي نمط: `md:p24` · `dark:bg:#000` · `hover:bg:primary+10` · `md:card`. بادئة واحدة من نوعها في الرمز الواحد.
+
+## حساب الألوان داخل الرمز
+يتبع الثيم (يتحوّل إلى `lighten/darken/alpha/mix/contrast/saturate` في المحرّك و`color-mix()` في الويب):
+
+| الصيغة | المعنى |
+|---|---|
+| `primary+20` / `primary-10` | تفتيح / تغميق |
+| `primary/40` | شفافية 40٪ (تسلسل: `primary-10/50`) |
+| `primary^30` / `primary^-30` | رفع / خفض التشبّع |
+| `a~b` · `a~b~30` | مزج (حصة b = 50٪ أو 30٪) |
+| `!primary` | أبيض أو داكن بحسب الأوضح فوق اللون |
+| `a>b>c@135` | تدرّج (الزاوية بعد `@`) — في `bg:` و`tg:` |
+| `mix(a,b,30)` · `rgb(…)` | أي دالة جاهزة تمرّ كما هي |
+
+## <Styles>: متغيّرات وأنماط ودوال
+```rin
+<Styles>
+  $brand : #6C5CE7              // متغيّر نصّي: يُستبدل في أي رمز (bg:$brand-10)
+  $pad   : p12 r8               // يصلح لسلسلة رموز كاملة
+  card   : p16 r20 bg:surface   // نمط مسمّى → s="card md:card"
+  chip($c) : px12 py6 pill bg:$c/25 fg:$c-20   // نمط بوسائط → s="chip(success)"
+  Button : r24                  // حرف كبير = افتراضي لكل عناصر النوع
+</Styles>
+```
+أنماط `Kind` و`$x` و`name($p)` تعمل في الأصلي والويب والمتصفح (RinWeb).
+
+## s حيّة (RinWeb)
+في المتصفح يمكن ربط الرموز بحالة: `s={active ? "bg:primary fg:auto" : "bg:surface"}`. تُفكّ وقت التطبيق وتحترم `md:`/`dark:`.
+(المتغيّرات `$` والأنماط المسمّاة غير متاحة داخل `s={…}` الحيّة؛ استعملها في `s="…"` الثابتة.)
+
+## وصول كامل لأي سمة
+Fx اختصار لا سقف: أي سمة indsin تُكتب صراحة بجانبه (`<Card s="p16" pattern="dots" …>`) وتغلب `s=`.
+
+## الأخطاء
+```
+bg:primry        ← لون غير معروف 'primry' — هل تقصد 'primary'؟
+md:lg:p8         ← نقطة توقف واحدة فقط في الرمز الواحد
+hover:p8         ← hover: يدعم bg · fg · o · sh · scale · lift
+chip(a,b)        ← النمط 'chip' يحتاج 1 وسيط/وسائط لا 2
+```
+
+## ما يتجاهله كل مضيف
+`dark: hover: press: focus:` و`lh ls glow pattern blur glass anim…` سمات ويب/محرّك؛ المحرّك الأصلي يتجاهل ما لا يرسمه بأمان (تُحفَظ كسمات بيانات). `indsin check` يحذّر عند اجتماع `dark:` بلا قيمة أساسية.
