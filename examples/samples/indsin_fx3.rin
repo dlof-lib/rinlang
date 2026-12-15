@@ -1,0 +1,24 @@
+// Fx 3 — أحجام جاهزة وأكثر: مقاييس w/h/sq/fs/p/r، كسور، ar، ctl، أوزان، ظلّ نص، إزاحة
+<Styles>
+  $brand : #6C5CE7
+  card   : p:md r:lg bg:surface sh:md
+</Styles>
+<Column#root lang="ar" s="p:md g:sm bg:background">
+  <Card#hero s="card bg:$brand>info@135 ts:md:#00000066">
+    <Text#t s="fs:3xl fw:bold fg:#FFFFFF lh:tight">Fx · أحجام</Text>
+    <Text#s s="fs:sm fg:#FFFFFF/80 lh:relaxed ls:wide">مقاييس جاهزة بدل الأرقام</Text>
+  </Card>
+  <Row#cols s="g:sm">
+    <Card#a s="card w:1/3 h:lg"><Text#at s="fs:md semibold">ثلث</Text></Card>
+    <Card#b s="card w:2/3"><Text#bt s="fs:md light">ثلثان</Text></Card>
+  </Row>
+  <Row#boxes s="g:sm">
+    <Card#s1 s="sq:sm r:sm bg:primary"/><Card#s2 s="sq:md r:md bg:info"/><Card#s3 s="sq:lg r:lg bg:success"/><Card#s4 s="sq:xl round bg:warning tx:xs ty:xs"/>
+  </Row>
+  <Card#img s="w:full maxw:lg ar:video r:md bg:primary/20"/>
+  <Row#btns s="g:sm wrap">
+    <Button#b1 s="ctl:sm bg:primary fg:auto r:pill">صغير</Button>
+    <Button#b2 s="ctl:md bg:primary fg:auto r:pill">وسط</Button>
+    <Button#b3 s="ctl:lg bg:primary fg:auto r:pill">كبير</Button>
+  </Row>
+</Column>
