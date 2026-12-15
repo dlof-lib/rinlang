@@ -63,8 +63,29 @@ const FX = (function () {
     if (parts.length < 2 || parts.length > 16) throw E("التدرّج من لونين إلى 16 لوناً: a>b>c");
     return parts.map(colorExpr).join(",") + (angle ? "," + angle : "");
   }
-  const sizeValue = v => {
+  // مقاييس جاهزة: تُحوَّل وقت الترجمة إلى أرقام (نفس جداول rin_indsin_fx.h)
+  const SC = {
+    box: { "3xs": "48", "2xs": "96", xs: "160", sm: "240", md: "360", lg: "480", xl: "640", "2xl": "800", "3xl": "960", "4xl": "1200" },
+    sq: { "2xs": "16", xs: "24", sm: "32", md: "48", lg: "64", xl: "96", "2xl": "128", "3xl": "192" },
+    space: { none: "0", "2xs": "2", xs: "4", sm: "8", md: "16", lg: "24", xl: "32", "2xl": "48", "3xl": "64" },
+    font: { "2xs": "10", xs: "12", sm: "14", md: "16", base: "16", lg: "18", xl: "20", "2xl": "24", "3xl": "30", "4xl": "36", "5xl": "48", "6xl": "60", caption: "12", label: "13", body: "14", subtitle: "16", title: "20", heading: "28", display: "40" },
+    radius: { xs: "4", sm: "8", md: "12", lg: "16", xl: "24", "2xl": "32", "3xl": "48" },
+    lh: { none: "1", tight: "1.2", snug: "1.35", normal: "1.5", relaxed: "1.65", loose: "2" },
+    ls: { tighter: "-1", tight: "-0.5", normal: "0", wide: "1", wider: "2", widest: "4" },
+    weight: { thin: "100", light: "300", normal: "400", medium: "500", semibold: "600", bold: "700", heavy: "800", black: "900" },
+    aspect: { square: "1", video: "16:9", photo: "4:3", portrait: "3:4", wide: "21:9", cinema: "2.39:1", golden: "1.618", story: "9:16" },
+    ctl: { xs: ["28", "10", "12"], sm: ["34", "12", "13"], md: ["44", "16", "16"], lg: ["52", "20", "18"], xl: ["60", "26", "20"] },
+  };
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  const fractionPercent = v => {
+    const m = /^(\d{1,3})\/(\d{1,3})$/.exec(v); if (!m) return null;
+    const a = parseInt(m[1], 10), b = parseInt(m[2], 10); if (b < 1 || b > 100 || a > b) return null;
+    return String(+(a / b * 100).toFixed(4)) + "%";
+  };
+  const sizeValue = (v, box) => {
     if (["full", "half", "third", "two-thirds", "quarter", "fill", "auto"].includes(v)) return q(v);
+    { const sc = box ? SC.sq : SC.box; if (has(sc, v)) return sc[v]; }
+    { const pc = fractionPercent(v); if (pc) return q(pc); }
     if (isNum(v, false)) return v;
     const m = /^(\d+(?:\.\d+)?)(px|%|vw|vh|vmin|vmax)$/.exec(v);
     if (m) return m[2] === "px" ? m[1] : q(v);
@@ -89,18 +110,25 @@ const FX = (function () {
     ["blur", "u", "blur"], ["bblur", "u", "backdrop_blur"], ["rot", "n", "rotate"], ["scale", "u", "scale"], ["z", "n", "z"], ["inset", "n", "inset"], ["lift", "u", "lift"],
     ["pat", "w", "pattern"], ["patc", "sp", "pattern_color"], ["pats", "u", "pattern_size"], ["cur", "w", "cursor"], ["fit", "w", "fit"], ["self", "w", "align_self"],
     ["anim", "w", "animate"], ["dur", "u", "duration"], ["delay", "u", "delay"], ["trans", "u", "transition"],
+    ["ctl", "sp", "ctl"], ["tx", "n", "translate_x"], ["ty", "n", "translate_y"], ["ts", "sp", "ts"], ["leading", "u", "line_height"], ["tracking", "n", "letter_spacing"],
   ].map(([key, kind, target]) => ({ key, kind, target }));
   const BYLEN = KEYS.slice().sort((a, b) => b.key.length - a.key.length);
   const FLAGS = ["b", "i", "u", "strike", "tl", "tc", "tr", "up", "low", "cap", "mono", "serif", "trunc", "row", "col", "wrap", "nowrap", "between", "around", "evenly", "start", "end", "ctr", "hctr", "vctr", "top", "mid", "bottom",
-    "bold", "italic", "underline", "uppercase", "lowercase", "capitalize", "center", "hidden", "ellipsis", "relative", "absolute", "rtl", "ltr", "mxauto", "grow", "hide", "show", "pill", "round", "square", "clip", "glass", "full", "wfull", "hfull", "dashed", "dotted", "solid", "abs", "rel", "sticky", "noselect", "pointer", "scroll", "scrollx", "scrolly", "loop"];
+    "bold", "italic", "underline", "uppercase", "lowercase", "capitalize", "center", "hidden", "ellipsis", "relative", "absolute", "rtl", "ltr", "mxauto", "grow", "hide", "show", "pill", "round", "square", "clip", "glass", "full", "wfull", "hfull", "dashed", "dotted", "solid", "abs", "rel", "sticky", "noselect", "pointer", "scroll", "scrollx", "scrolly", "loop",
+    "screen", "wscreen", "hscreen", "wauto", "hauto", "nodeco", "overline", "thin", "light", "medium", "semibold", "heavy"];
   const BP = ["sm", "md", "lg", "xl", "dark", "print"], ST = ["hover", "press", "focus"];
 
   const put = (out, k, v) => { for (const p of out) if (p[0] === k) { p[1] = v; return; } out.push([k, v]); };
+  const putWeight = (out, n) => { put(out, "bold", parseInt(n, 10) >= 600 ? "true" : "false"); put(out, "font_weight", n); };
   const FALIAS = { bold: "b", italic: "i", underline: "u", uppercase: "up", lowercase: "low", capitalize: "cap", center: "ctr", hidden: "hide", ellipsis: "trunc", relative: "rel", absolute: "abs" };
   function flag(t0, out) {
     const t = FALIAS[t0] || t0;
     const P = (k, v) => put(out, k, v);
     switch (t) {
+      case "screen": P("width", q("100vw")); P("height", q("100vh")); break; case "wscreen": P("width", q("100vw")); break; case "hscreen": P("height", q("100vh")); break;
+      case "wauto": P("width", q("auto")); break; case "hauto": P("height", q("auto")); break;
+      case "nodeco": P("decoration", q("none")); break; case "overline": P("decoration", q("overline")); break;
+      case "thin": case "light": case "medium": case "semibold": case "heavy": putWeight(out, SC.weight[t]); break;
       case "rtl": P("dir", q("rtl")); break; case "ltr": P("dir", q("ltr")); break; case "mxauto": P("center", "true"); break;
       case "b": P("bold", "true"); break; case "i": P("italic", "true"); break; case "u": P("underline", "true"); break;
       case "strike": P("decoration", q("line-through")); break;
@@ -134,18 +162,40 @@ const FX = (function () {
     if (!isNum(w, false)) throw E(name + ": الشكل " + name + "2 أو " + name + "2:primary أو " + name + ":primary");
     return [w, col ? colorExpr(col) : ""];
   }
-  function applyValue(kd, val, out) {
+  function applyValue(kd, val, out, colon) {
     const { kind, target } = kd, k = kd.key;
     const each = v => target.split(",").forEach(t => put(out, t, v));
+    if (colon) {
+      if (kind === "n" && (/^(padding|margin)/.test(target) || target.includes("gap") || target === "inset" || target === "translate_x" || target === "translate_y") && has(SC.space, val)) { put(out, target, SC.space[val]); return; }
+      if (target === "line_height" && has(SC.lh, val)) { put(out, target, SC.lh[val]); return; }
+      if (target === "letter_spacing" && has(SC.ls, val)) { put(out, target, SC.ls[val]); return; }
+      if (target === "radius" && has(SC.radius, val)) { put(out, "radius", SC.radius[val]); return; }
+      if (target === "fs" && has(SC.font, val)) { put(out, "@fs", SC.font[val]); return; }
+      if (target === "fw" && has(SC.weight, val)) { putWeight(out, SC.weight[val]); return; }
+      if (target === "ar" && has(SC.aspect, val)) { const a = SC.aspect[val]; put(out, "aspect", a.includes(":") ? q(a) : a); return; }
+    }
+    if (target === "ctl") {
+      if (!has(SC.ctl, val)) throw E("حجم عنصر تحكّم غير معروف '" + val + "' (ctl:xs sm md lg xl)");
+      const c = SC.ctl[val]; put(out, "min_height", c[0]); put(out, "padding_x", c[1]); put(out, "@fs", c[2]); return;
+    }
+    if (target === "ts") {
+      let lvl = val, col = ""; const cp = val.indexOf(":"); if (cp >= 0) { lvl = val.slice(0, cp); col = val.slice(cp + 1); }
+      if (!["none", "sm", "md", "lg", "glow"].includes(lvl)) throw E("ظلّ نص غير معروف '" + lvl + "' (ts:none sm md lg glow)");
+      if (lvl === "none") { put(out, "text_shadow", q("none")); return; }
+      let c = lvl === "glow" ? "primary" : "#00000059";
+      if (col) { c = colorExpr(col); if (c.includes("(")) throw E("ts: اللون اسم أو hex فقط (بلا عمليات +/-/~) في '" + val + "'"); }
+      put(out, "text_shadow", q({ sm: "0 1 2", md: "0 2 6", lg: "0 4 14", glow: "0 0 12" }[lvl] + " " + c)); return;
+    }
+    if (kind === "s" && val === "screen") { each(q(k === "sq" ? "100vmin" : ["h", "minh", "maxh", "height"].includes(k) ? "100vh" : "100vw")); return; }
     if (kind === "n" && nSpace(val) && /^(padding|margin)|gap/.test(target)) { put(out, target, q(val)); return; }
     if (kind === "n" || kind === "u") { if (!isNum(val, kind === "n")) throw E("بعد '" + k + "' لازم رقم" + (kind === "n" ? "" : " موجب") + " (مثل " + k + "16)"); each(normNum(val)); return; }
-    if (kind === "s") { const v = sizeValue(val); if (v === null) throw E("قيمة حجم غير صالحة '" + val + "' بعد '" + k + "' (رقم · 50% · 60vw · full half third quarter)"); each(v); return; }
+    if (kind === "s") { const v = sizeValue(val, k === "sq"); if (v === null) throw E("قيمة حجم غير صالحة '" + val + "' بعد '" + k + "' (رقم · 50% · 60vw · 2/3 · md · screen · full half third quarter)"); each(v); return; }
     if (kind === "w") { if (!isWord(val)) throw E("بعد '" + k + "' لازم كلمة (مثل " + k + ":اسم)"); put(out, target, q(val)); return; }
-    if (target === "radius") { if (val === "full") put(out, "radius", "999"); else if (nRadius(val)) put(out, "radius", q(val)); else if (isNum(val, false)) put(out, "radius", val); else throw E("بعد 'r' لازم رقم أو full (r16 · rfull)"); return; }
-    if (target === "fs") { if (!isNum(val, false)) throw E("بعد 'fs' لازم رقم (fs20)"); put(out, "@fs", val); return; }
-    if (target === "fw") { if (!isNum(val, false)) throw E("بعد 'fw' لازم رقم (fw600)"); put(out, "bold", parseInt(val, 10) >= 600 ? "true" : "false"); return; }
+    if (target === "radius") { if (val === "full") put(out, "radius", "999"); else if (nRadius(val)) put(out, "radius", q(val)); else if (isNum(val, false)) put(out, "radius", val); else throw E("بعد 'r' لازم رقم أو full أو مقياس (r16 · rfull · r:lg)"); return; }
+    if (target === "fs") { if (!isNum(val, false)) throw E("بعد 'fs' لازم رقم أو مقياس (fs20 · fs:lg · fs:title)"); put(out, "@fs", val); return; }
+    if (target === "fw") { if (!isNum(val, false)) throw E("بعد 'fw' لازم رقم أو اسم (fw600 · fw:semibold)"); putWeight(out, val); return; }
     if (target === "o" || target === "bgo") { if (!isNum(val, false)) throw E("بعد '" + k + "' لازم رقم (" + k + "60 = 60%)"); put(out, target === "o" ? "opacity" : "bg_opacity", q(val + "%")); return; }
-    if (target === "ar") { if (isNum(val, false)) put(out, "aspect", val); else if (val.includes(":")) put(out, "aspect", q(val)); else throw E("بعد 'ar' لازم نسبة (ar16:9 أو ar1.5)"); return; }
+    if (target === "ar") { if (isNum(val, false)) put(out, "aspect", val); else if (val.includes(":")) put(out, "aspect", q(val)); else throw E("بعد 'ar' لازم نسبة (ar16:9 · ar1.5 · ar:video)"); return; }
     if (target === "sh") {
       let lvl = val, col = ""; const cp = val.indexOf(":"); if (cp >= 0) { lvl = val.slice(0, cp); col = val.slice(cp + 1); }
       if (!["none", "xs", "sm", "md", "lg", "xl", "0", "1", "2", "3", "4", "5"].includes(lvl)) throw E("ظلّ غير معروف '" + lvl + "' (none xs sm md lg xl أو 0..5)");
@@ -221,9 +271,9 @@ const FX = (function () {
         let keyMatched = false, firstErr = "";
         for (const kd of BYLEN) {
           if (!t.startsWith(kd.key)) continue;
-          let rest = t.slice(kd.key.length); if (rest[0] === ":") rest = rest.slice(1);
+          let rest = t.slice(kd.key.length); const hadColon = rest[0] === ":"; if (hadColon) rest = rest.slice(1);
           if (!rest && kd.target !== "bd") { if (!keyMatched) firstErr = "'" + kd.key + "' يحتاج قيمة"; keyMatched = true; continue; }
-          try { const one = []; applyValue(kd, rest, one); tmp = one; done = true; break; }
+          try { const one = []; applyValue(kd, rest, one, hadColon); tmp = one; done = true; break; }
           catch (e) { if (!e.fx) throw e; if (!keyMatched) firstErr = e.message; keyMatched = true; }
         }
         if (!done) {
@@ -233,6 +283,10 @@ const FX = (function () {
         }
       }
       try { tmp = variants(vars, tmp); } catch (e) { if (e.fx) e.message = "'" + raw + "': " + e.message; throw e; }
+      for (const p of tmp) if (p[0] === "bold" || p[0].startsWith("bold_")) { // b/bold وحدها تلغي وزناً دقيقاً سابقاً بنفس المتغيّر
+        const fwk = "font_weight" + p[0].slice(4);
+        if (!tmp.some(x => x[0] === fwk)) { const i = out.findIndex(x => x[0] === fwk); if (i >= 0) out.splice(i, 1); }
+      }
       for (const p of tmp) { if (p[0] === "lift") throw E("'" + raw + "': lift يعمل مع hover: فقط (hover:lift4)"); put(out, p[0], p[1]); }
     }
   }
