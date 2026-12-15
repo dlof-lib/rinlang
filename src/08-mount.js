@@ -2,7 +2,7 @@
 //  RinWeb — 08 تركيب تطبيق indsin في عنصر DOM (يربط المترجم بوقت التشغيل الرسمي)
 // ============================================================================
 let _INRT = null;
-function loadIndsinRuntime() { const IN = new Function('"use strict";\n' + INDSIN_RUNTIME_JS + '\nreturn IN;')(); new Function('IN', NASIJ_WIDGETS_JS)(IN); return IN; }   // + عناصر Nasij
+function loadIndsinRuntime() { const IN = new Function('"use strict";\n' + INDSIN_FX_JS + '\n' + INDSIN_RUNTIME_JS + '\nreturn IN;')(); new Function('IN', NASIJ_WIDGETS_JS)(IN); return IN; }   // + عناصر Nasij
 
 const STORAGE_CFG = new Set(['store', 'storeKey', 'version', 'ttl', 'sync']);
 const API_CFG = new Set(['baseUrl', 'path', 'method', 'headers', 'token', 'timeout', 'retry', 'backoff', 'cache', 'every', 'autoload', 'debounce', 'persist', 'pauseHidden', 'query', 'pick', 'body', 'credentials', 'mock', 'append', 'dedupe', 'maxItems', 'stream', 'streamMode']);
