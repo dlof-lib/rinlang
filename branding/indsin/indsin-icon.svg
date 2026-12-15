@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="indsin">
+  <title>indsin</title>
+  <defs>
+    <linearGradient id="bg" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#8F7BFF"/>
+      <stop offset="0.55" stop-color="#6C5CE7"/>
+      <stop offset="1" stop-color="#3A2BB5"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="stem" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E4DEFF"/>
+    </linearGradient>
+    <linearGradient id="dot" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFD166"/>
+      <stop offset="1" stop-color="#FF9F43"/>
+    </linearGradient>
+    <clipPath id="sq"><rect x="16" y="16" width="480" height="480" rx="116"/></clipPath>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="116" fill="url(#bg)"/>
+  <g clip-path="url(#sq)">
+    <rect x="16" y="16" width="480" height="240" fill="url(#gloss)"/>
+    <!-- طبقات تخطيط خافتة: بطاقات متراكبة تذكّر بالواجهة -->
+    <rect x="70" y="318" width="150" height="130" rx="34" fill="#fff" fill-opacity=".13"/>
+    <rect x="236" y="352" width="206" height="96" rx="34" fill="#fff" fill-opacity=".10"/>
+    <rect x="352" y="70" width="90" height="90" rx="28" fill="#fff" fill-opacity=".10"/>
+  </g>
+  <!-- حرف i: نقطة كهرمانية + جذع أبيض بزوايا دائرية -->
+  <circle cx="256" cy="140" r="41" fill="url(#dot)"/>
+  <rect x="216" y="212" width="80" height="200" rx="40" fill="url(#stem)"/>
+  <!-- شرطتا الرمز s= : مقبضان صغيران حول الجذع -->
+  <rect x="120" y="272" width="64" height="22" rx="11" fill="#fff" fill-opacity=".92"/>
+  <rect x="120" y="318" width="40" height="22" rx="11" fill="#fff" fill-opacity=".55"/>
+  <rect x="328" y="272" width="64" height="22" rx="11" fill="#fff" fill-opacity=".55"/>
+  <rect x="352" y="318" width="40" height="22" rx="11" fill="#fff" fill-opacity=".92"/>
+</svg>
