@@ -1,0 +1,25 @@
+// Fx 2 — التخصيص الحر: متغيّرات الشاشة والحالة، $متغيّرات، أنماط بوسائط، ألوان محسوبة
+<Styles>
+  $brand : #6C5CE7
+  card   : p16 r20 bg:surface sh:md
+  chip($c) : px12 py6 pill bg:$c/25 fg:$c-20 fs13
+  Button : r24
+</Styles>
+<Column#root lang="ar" s="p16 g12 bg:background">
+  <Card#hero s="card md:p32 bg:$brand>info@135 hover:lift4 glow:$brand">
+    <Text#t s="fs26 b fg:#FFFFFF">Fx · تخصيص حر</Text>
+    <Text#s s="fs14 fg:#FFFFFF/80 lh1.5">أقصر من CSS وأوسع منه</Text>
+  </Card>
+  <Row#chips s="g8 wrap">
+    <Card#c1 s="chip(success)"><Text>تم</Text></Card>
+    <Card#c2 s="chip(warning)"><Text>قيد المراجعة</Text></Card>
+    <Card#c3 s="chip(#FF5FA2)"><Text>جديد</Text></Card>
+  </Row>
+  <Card#pat s="card pat:dots patc:primary/30 pats10 bd2:primary dashed">
+    <Text#pt s="b">نقش ونقاط وحدود متقطّعة</Text>
+  </Card>
+  <Card#grid s="card"><Row#cells s="g8">
+    <Card#a s="sq48 round bg:primary"/><Card#b s="sq48 r12 bg:primary~info"/><Card#c s="sq48 r12 bg:warning bgo40 bd1:warning"/>
+  </Row></Card>
+  <Button#go s="bg:primary fg:auto fs16 press:scale.96">ابدأ</Button>
+</Column>
