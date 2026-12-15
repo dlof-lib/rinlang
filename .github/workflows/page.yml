@@ -1,0 +1,42 @@
+name: Rin docs site (Indsin + Fx) — GitHub Pages
+on:
+  push:
+    branches: [main]
+    paths: ["web/index.html", "docs/**", "README*.md", "src/**", "assets/**", "build.js", "content-packs/**", "scripts/build_content_packs.py", "tools/build_docs.py", ".github/workflows/page.yml"]
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.d.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build
+        run: |
+          node build.js
+          python3 tools/build_docs.py dist
+          cp web/index.html dist/index.html
+          cp web/favicon.ico dist/
+          # حزم المحتوى التي ينزّلها التطبيق
+          python3 scripts/build_content_packs.py --out dist/packs
+          test -s dist/rin-web.js && test -s dist/docs.json
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - uses: actions/deploy-pages@v4
+        id: d
