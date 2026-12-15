@@ -4,14 +4,15 @@
 // رمز = [متغيّر:]مفتاح[قيمة] — القيمة ملصوقة (p16) أو بنقطتين (bg:primary). اللاحق يغلب السابق.
 //
 //   المسافات   p16 px20 py8 pt pr pb pl · m16 mx my mt mr mb ml (تقبل السالب) · g12 (gap) gx gy
-//   الحجم      w200 w50% w60vw wfull wthird h80 · minw minh maxw maxh · sq48 (عرض=ارتفاع) · ar16:9 · full wfull hfull
+//   الحجم      w200 w50% w60vw w:2/3 w:md w:screen h80 · minw minh maxw maxh · sq48 sq:lg (عرض=ارتفاع) · ar16:9 ar:video · full wfull hfull screen
+//   مقاييس     w:xs..4xl (حاويات) · sq:xs..2xl (صناديق) · fs:xs..6xl وfs:title · p/m/g:xs..3xl · r:xs..3xl · lh:tight ls:wide · fw:bold · ctl:xs..xl (حجم زرّ/حقل كامل)
 //   الشكل      r16 rfull · pill round square · clip
 //   الألوان    bg:primary  fg:!primary  fg:auto  bd2:primary  bt/br/bb/bl2:info (حدّ لجهة)  ring:info  glow:primary
 //              sh:lg  sh:lg:primary (ظلّ بلون)  o60 (شفافية العنصر)  bgo40 (شفافية الخلفية فقط)
-//   النص       fs20 fw600 lh1.5 ls1 lines2 · b i u strike · tl tc tr · up low cap · mono serif font:اسم · trunc · tg:a>b (نص متدرّج)
+//   النص       fs20 fw600 fw:semibold lh1.5 lh:relaxed ls1 lines2 · thin light medium semibold heavy · nodeco overline · ts:md (ظلّ نص) · b i u strike · tl tc tr · up low cap · mono serif font:اسم · trunc · tg:a>b (نص متدرّج)
 //   التخطيط    row col wrap · between around evenly start end · ctr hctr vctr · top mid bottom · grow · hide show
 //   شبكة       cols3 · span2 rspan2 · grid160 (أعمدة تتكيّف بحدّ أدنى 160)
-//   مظهر       blur8 bblur12 glass · rot45 scale1.1 · z10 · dashed dotted · pat:dots patc:info pats:8 · cur:pointer
+//   مظهر       blur8 bblur12 glass · rot45 scale1.1 tx12 ty-8 (إزاحة) · z10 · dashed dotted · pat:dots patc:info pats:8 · cur:pointer
 //   حركة       anim:fade-in dur400 delay100 loop · trans200 (انتقال)
 //   موضع       abs rel sticky inset8 · self:center · scroll scrollx scrolly
 //
@@ -35,6 +36,7 @@
 #pragma once
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <functional>
 #include <map>
@@ -132,6 +134,71 @@ inline bool namedRadius(const std::string& v) { return v == "sharp" || v == "sof
 inline std::string ratioArg(const std::string& n) {
     if (n.find('.') != std::string::npos && std::atof(n.c_str()) <= 1.0) return n;
     return n + "%";
+}
+
+// ── مقاييس الأحجام الجاهزة: تُحوَّل وقت الترجمة إلى أرقام فتعمل كما هي في كل المضيفين ───────────────────
+inline const char* lookupScale(const std::map<std::string, const char*>& m, const std::string& v) { auto i = m.find(v); return i == m.end() ? nullptr : i->second; }
+// حاويات: w:md maxw:xl
+inline const char* scaleBox(const std::string& v) {
+    static const std::map<std::string, const char*> m = {{"3xs", "48"}, {"2xs", "96"}, {"xs", "160"}, {"sm", "240"}, {"md", "360"}, {"lg", "480"},
+        {"xl", "640"}, {"2xl", "800"}, {"3xl", "960"}, {"4xl", "1200"}};
+    return lookupScale(m, v);
+}
+// صناديق/أيقونات/صور رمزية: sq:md
+inline const char* scaleSq(const std::string& v) {
+    static const std::map<std::string, const char*> m = {{"2xs", "16"}, {"xs", "24"}, {"sm", "32"}, {"md", "48"}, {"lg", "64"}, {"xl", "96"}, {"2xl", "128"}, {"3xl", "192"}};
+    return lookupScale(m, v);
+}
+// تباعد: p:md m:lg g:sm inset:xs
+inline const char* scaleSpace(const std::string& v) {
+    static const std::map<std::string, const char*> m = {{"none", "0"}, {"2xs", "2"}, {"xs", "4"}, {"sm", "8"}, {"md", "16"}, {"lg", "24"}, {"xl", "32"}, {"2xl", "48"}, {"3xl", "64"}};
+    return lookupScale(m, v);
+}
+// خط: fs:lg · أسماء دلالية تطابق رموز المحرّك (caption body label subtitle title heading) + display
+inline const char* scaleFont(const std::string& v) {
+    static const std::map<std::string, const char*> m = {{"2xs", "10"}, {"xs", "12"}, {"sm", "14"}, {"md", "16"}, {"base", "16"}, {"lg", "18"}, {"xl", "20"}, {"2xl", "24"},
+        {"3xl", "30"}, {"4xl", "36"}, {"5xl", "48"}, {"6xl", "60"}, {"caption", "12"}, {"label", "13"}, {"body", "14"}, {"subtitle", "16"}, {"title", "20"}, {"heading", "28"}, {"display", "40"}};
+    return lookupScale(m, v);
+}
+inline const char* scaleRadius(const std::string& v) {
+    static const std::map<std::string, const char*> m = {{"xs", "4"}, {"sm", "8"}, {"md", "12"}, {"lg", "16"}, {"xl", "24"}, {"2xl", "32"}, {"3xl", "48"}};
+    return lookupScale(m, v);
+}
+inline const char* scaleLineHeight(const std::string& v) {
+    static const std::map<std::string, const char*> m = {{"none", "1"}, {"tight", "1.2"}, {"snug", "1.35"}, {"normal", "1.5"}, {"relaxed", "1.65"}, {"loose", "2"}};
+    return lookupScale(m, v);
+}
+inline const char* scaleTracking(const std::string& v) {
+    static const std::map<std::string, const char*> m = {{"tighter", "-1"}, {"tight", "-0.5"}, {"normal", "0"}, {"wide", "1"}, {"wider", "2"}, {"widest", "4"}};
+    return lookupScale(m, v);
+}
+inline const char* scaleWeight(const std::string& v) {
+    static const std::map<std::string, const char*> m = {{"thin", "100"}, {"light", "300"}, {"normal", "400"}, {"medium", "500"}, {"semibold", "600"}, {"bold", "700"}, {"heavy", "800"}, {"black", "900"}};
+    return lookupScale(m, v);
+}
+inline const char* scaleAspect(const std::string& v) {
+    static const std::map<std::string, const char*> m = {{"square", "1"}, {"video", "16:9"}, {"photo", "4:3"}, {"portrait", "3:4"}, {"wide", "21:9"}, {"cinema", "2.39:1"}, {"golden", "1.618"}, {"story", "9:16"}};
+    return lookupScale(m, v);
+}
+// حجم عنصر تحكّم كامل (زرّ/حقل/شريحة): الارتفاع الأدنى · الحشو الأفقي · الخط
+struct Ctl { const char* h; const char* px; const char* fs; };
+inline const Ctl* scaleCtl(const std::string& v) {
+    static const std::map<std::string, Ctl> m = {{"xs", {"28", "10", "12"}}, {"sm", {"34", "12", "13"}}, {"md", {"44", "16", "16"}}, {"lg", {"52", "20", "18"}}, {"xl", {"60", "26", "20"}}};
+    auto i = m.find(v); return i == m.end() ? nullptr : &i->second;
+}
+// ظلّ النص: ts:sm|md|lg
+inline bool textShadowLevel(const std::string& v) { return v == "none" || v == "sm" || v == "md" || v == "lg" || v == "glow"; }
+// كسر a/b → نسبة مئوية ("2/3" → "66.6667%") ؛ المقام ≤ 100 (يضمن تطابق التقريب بين C++ وJS)
+inline bool fractionPercent(const std::string& v, std::string& out) {
+    size_t sl = v.find('/'); if (sl == std::string::npos || sl == 0 || sl + 1 >= v.size()) return false;
+    const std::string a = v.substr(0, sl), b = v.substr(sl + 1);
+    if (a.find_first_not_of("0123456789") != std::string::npos || b.find_first_not_of("0123456789") != std::string::npos || a.size() > 3 || b.size() > 3) return false;
+    int na = std::atoi(a.c_str()), nb = std::atoi(b.c_str());
+    if (nb < 1 || nb > 100 || na > nb) return false;
+    char buf[48]; std::snprintf(buf, sizeof buf, "%.4f", (double)na / nb * 100.0);
+    std::string r = buf;
+    if (r.find('.') != std::string::npos) { while (r.back() == '0') r.pop_back(); if (r.back() == '.') r.pop_back(); }
+    out = r + "%"; return true;
 }
 
 // يقسم على فاصل خارج الأقواس
@@ -233,9 +300,11 @@ inline bool gradientExpr(const std::string& t, std::string& out, std::string& er
     return true;
 }
 
-inline bool sizeValue(const std::string& v, std::string& out) {
+inline bool sizeValue(const std::string& v, std::string& out, bool box = false) {
     static const char* words[] = {"full", "half", "third", "two-thirds", "quarter", "fill", "auto"};
     for (auto w : words) if (v == w) { out = quote(v); return true; }
+    if (const char* sc = box ? scaleSq(v) : scaleBox(v)) { out = sc; return true; }
+    { std::string pc; if (fractionPercent(v, pc)) { out = quote(pc); return true; } }
     if (isNum(v, false)) { out = v; return true; }
     size_t t = v.find_first_not_of("0123456789.");
     if (t != std::string::npos && isNum(v.substr(0, t), false)) {
@@ -282,6 +351,9 @@ inline const std::vector<KeyDef>& valueKeys() {
         {"cur", "w", "cursor"}, {"fit", "w", "fit"}, {"self", "w", "align_self"},
         // حركة
         {"anim", "w", "animate"}, {"dur", "u", "duration"}, {"delay", "u", "delay"}, {"trans", "u", "transition"},
+        // أحجام وتحوّلات وظلّ نص وأحجام عناصر التحكّم
+        {"ctl", "sp", "ctl"}, {"tx", "n", "translate_x"}, {"ty", "n", "translate_y"}, {"ts", "sp", "ts"},
+        {"leading", "u", "line_height"}, {"tracking", "n", "letter_spacing"},
     };
     return k;
 }
@@ -291,7 +363,8 @@ inline const std::vector<std::string>& flagNames() {
         "row", "col", "wrap", "nowrap", "between", "around", "evenly", "start", "end", "ctr", "hctr", "vctr", "top", "mid", "bottom",
         "grow", "hide", "show", "pill", "round", "square", "clip", "glass", "full", "wfull", "hfull",
         "bold", "italic", "underline", "uppercase", "lowercase", "capitalize", "center", "hidden", "ellipsis", "relative", "absolute", "rtl", "ltr", "mxauto",
-        "dashed", "dotted", "solid", "abs", "rel", "sticky", "noselect", "pointer", "scroll", "scrollx", "scrolly", "loop"};
+        "dashed", "dotted", "solid", "abs", "rel", "sticky", "noselect", "pointer", "scroll", "scrollx", "scrolly", "loop",
+        "screen", "wscreen", "hscreen", "wauto", "hauto", "nodeco", "overline", "thin", "light", "medium", "semibold", "heavy"};
     return f;
 }
 // المتغيّرات المسموحة كبادئة
@@ -303,6 +376,12 @@ inline void put(Pairs& out, const std::string& k, const std::string& v) {
     out.emplace_back(k, v);
 }
 
+// وزن الخط: bold (للمحرّك الأصلي: عادي/غامق عند ≥600) + font_weight (الويب: الوزن الدقيق)
+inline void putWeight(Pairs& out, const std::string& n) {
+    put(out, "bold", std::atoi(n.c_str()) >= 600 ? "true" : "false");
+    put(out, "font_weight", n);
+}
+
 inline bool applyFlag(const std::string& tin, Pairs& out) {
     static const std::map<std::string, std::string> alias = {{"bold", "b"}, {"italic", "i"}, {"underline", "u"}, {"uppercase", "up"}, {"lowercase", "low"},
         {"capitalize", "cap"}, {"center", "ctr"}, {"hidden", "hide"}, {"ellipsis", "trunc"}, {"relative", "rel"}, {"absolute", "abs"}};
@@ -310,7 +389,15 @@ inline bool applyFlag(const std::string& tin, Pairs& out) {
     if (t == "rtl") { put(out, "dir", quote("rtl")); return true; }
     if (t == "ltr") { put(out, "dir", quote("ltr")); return true; }
     if (t == "mxauto") { put(out, "center", "true"); return true; }
-    if (t == "b") put(out, "bold", "true");
+    if (t == "screen") { put(out, "width", quote("100vw")); put(out, "height", quote("100vh")); }
+    else if (t == "wscreen") put(out, "width", quote("100vw"));
+    else if (t == "hscreen") put(out, "height", quote("100vh"));
+    else if (t == "wauto") put(out, "width", quote("auto"));
+    else if (t == "hauto") put(out, "height", quote("auto"));
+    else if (t == "nodeco") put(out, "decoration", quote("none"));
+    else if (t == "overline") put(out, "decoration", quote("overline"));
+    else if (t == "thin" || t == "light" || t == "medium" || t == "semibold" || t == "heavy") putWeight(out, scaleWeight(t));
+    else if (t == "b") put(out, "bold", "true");
     else if (t == "i") put(out, "italic", "true");
     else if (t == "u") put(out, "underline", "true");
     else if (t == "strike") put(out, "decoration", quote("line-through"));
@@ -369,7 +456,7 @@ inline bool widthColor(const std::string& val, const char* name, std::string& w,
     return true;
 }
 
-inline bool applyValue(const KeyDef& kd, const std::string& val, Pairs& out, std::string& err) {
+inline bool applyValue(const KeyDef& kd, const std::string& val, Pairs& out, std::string& err, bool colon = true) {
     const std::string kind = kd.kind, target = kd.target;
     auto each = [&](const std::string& list, const std::string& v) {
         for (size_t p = 0; p <= list.size();) {
@@ -377,6 +464,41 @@ inline bool applyValue(const KeyDef& kd, const std::string& val, Pairs& out, std
             put(out, one, v); if (e == std::string::npos) break; p = e + 1;
         }
     };
+    // مقاييس جاهزة (تتطلّب نقطتين: p:md · fs:lg · ctl:sm · lh:tight) فلا تلتبس بمفاتيح أخرى
+    if (colon) {
+        if (kind == "n" && (target.compare(0, 7, "padding") == 0 || target.compare(0, 6, "margin") == 0 || target.find("gap") != std::string::npos || target == "inset" || target == "translate_x" || target == "translate_y")) {
+            if (const char* sc = scaleSpace(val)) { put(out, target, sc); return true; }
+        }
+        if (target == "line_height") if (const char* sc = scaleLineHeight(val)) { put(out, target, sc); return true; }
+        if (target == "letter_spacing") if (const char* sc = scaleTracking(val)) { put(out, target, sc); return true; }
+        if (target == "radius") if (const char* sc = scaleRadius(val)) { put(out, "radius", sc); return true; }
+        if (target == "fs") if (const char* sc = scaleFont(val)) { put(out, kMarkFs, sc); return true; }
+        if (target == "fw") if (const char* sc = scaleWeight(val)) { putWeight(out, sc); return true; }
+        if (target == "ar") if (const char* sc = scaleAspect(val)) { put(out, "aspect", std::string(sc).find(':') == std::string::npos ? sc : quote(sc)); return true; }
+    }
+    if (target == "ctl") {
+        const Ctl* c = scaleCtl(val);
+        if (!c) { err = "حجم عنصر تحكّم غير معروف '" + val + "' (ctl:xs sm md lg xl)"; return false; }
+        put(out, "min_height", c->h); put(out, "padding_x", c->px); put(out, kMarkFs, c->fs); return true;
+    }
+    if (target == "ts") { // ظلّ نص: ts:sm · ts:md:primary · ts:glow:#FF5FA2 → text_shadow="dx dy blur لون" (صيغة المحرّك الأصلي)
+        std::string lvl = val, col; size_t cp = val.find(':');
+        if (cp != std::string::npos) { lvl = val.substr(0, cp); col = val.substr(cp + 1); }
+        if (!textShadowLevel(lvl)) { err = "ظلّ نص غير معروف '" + lvl + "' (ts:none sm md lg glow)"; return false; }
+        if (lvl == "none") { put(out, "text_shadow", quote("none")); return true; }
+        std::string c = lvl == "glow" ? "primary" : "#00000059";
+        if (!col.empty()) {
+            if (!colorExpr(col, c, err)) return false;
+            if (c.find('(') != std::string::npos) { err = "ts: اللون اسم أو hex فقط (بلا عمليات +/-/~) في '" + val + "'"; return false; }
+        }
+        const char* geo = lvl == "sm" ? "0 1 2" : lvl == "md" ? "0 2 6" : lvl == "lg" ? "0 4 14" : "0 0 12";
+        put(out, "text_shadow", quote(std::string(geo) + " " + c)); return true;
+    }
+    if (kind == "s" && val == "screen") {
+        const std::string k = kd.key;
+        const char* u = (k == "sq") ? "100vmin" : (k == "h" || k == "minh" || k == "maxh" || k == "height") ? "100vh" : "100vw";
+        each(target, quote(u)); return true;
+    }
     if (kind == "n" && namedSpace(val) && (target.compare(0, 7, "padding") == 0 || target.compare(0, 6, "margin") == 0 || target.find("gap") != std::string::npos)) { put(out, target, quote(val)); return true; }
     if (kind == "n" || kind == "u") {
         if (!isNum(val, kind == "n")) { err = std::string("بعد '") + kd.key + "' لازم رقم" + (kind == "n" ? "" : " موجب") + " (مثل " + kd.key + "16)"; return false; }
@@ -384,7 +506,7 @@ inline bool applyValue(const KeyDef& kd, const std::string& val, Pairs& out, std
     }
     if (kind == "s") {
         std::string v;
-        if (!sizeValue(val, v)) { err = std::string("قيمة حجم غير صالحة '") + val + "' بعد '" + kd.key + "' (رقم · 50% · 60vw · full half third quarter)"; return false; }
+        if (!sizeValue(val, v, std::string(kd.key) == "sq")) { err = std::string("قيمة حجم غير صالحة '") + val + "' بعد '" + kd.key + "' (رقم · 50% · 60vw · 2/3 · md · screen · full half third quarter)"; return false; }
         each(target, v); return true;
     }
     if (kind == "w") {
@@ -395,16 +517,16 @@ inline bool applyValue(const KeyDef& kd, const std::string& val, Pairs& out, std
         if (val == "full") put(out, "radius", "999");
         else if (namedRadius(val)) put(out, "radius", quote(val));
         else if (isNum(val, false)) put(out, "radius", val);
-        else { err = "بعد 'r' لازم رقم أو full (r16 · rfull)"; return false; }
+        else { err = "بعد 'r' لازم رقم أو full أو مقياس (r16 · rfull · r:lg)"; return false; }
         return true;
     }
     if (target == "fs") {
-        if (!isNum(val, false)) { err = "بعد 'fs' لازم رقم (fs20)"; return false; }
+        if (!isNum(val, false)) { err = "بعد 'fs' لازم رقم أو مقياس (fs20 · fs:lg · fs:title)"; return false; }
         put(out, kMarkFs, val); return true;
     }
     if (target == "fw") {
-        if (!isNum(val, false)) { err = "بعد 'fw' لازم رقم (fw600)"; return false; }
-        put(out, "bold", std::atoi(val.c_str()) >= 600 ? "true" : "false"); return true; // المحرّك: عادي/غامق
+        if (!isNum(val, false)) { err = "بعد 'fw' لازم رقم أو اسم (fw600 · fw:semibold)"; return false; }
+        putWeight(out, val); return true; // المحرّك: عادي/غامق ؛ الويب: الوزن الدقيق
     }
     if (target == "o" || target == "bgo") {
         if (!isNum(val, false)) { err = std::string("بعد '") + kd.key + "' لازم رقم (" + kd.key + "60 = 60%)"; return false; }
@@ -413,7 +535,7 @@ inline bool applyValue(const KeyDef& kd, const std::string& val, Pairs& out, std
     if (target == "ar") {
         if (isNum(val, false)) put(out, "aspect", val);
         else if (val.find(':') != std::string::npos) put(out, "aspect", quote(val));
-        else { err = "بعد 'ar' لازم نسبة (ar16:9 أو ar1.5)"; return false; }
+        else { err = "بعد 'ar' لازم نسبة (ar16:9 · ar1.5 · ar:video)"; return false; }
         return true;
     }
     if (target == "sh") { // مستوى[:لون]
@@ -598,12 +720,13 @@ inline bool expand(const std::string& specIn, const Env& env, Pairs& out, std::s
                 const std::string k = kd->key;
                 if (t.size() < k.size() || t.compare(0, k.size(), k) != 0) continue;
                 std::string rest = t.substr(k.size());
-                if (!rest.empty() && rest[0] == ':') rest = rest.substr(1);
+                const bool hadColon = !rest.empty() && rest[0] == ':';
+                if (hadColon) rest = rest.substr(1);
                 const bool needsVal = !(std::string(kd->target) == "bd");
                 if (rest.empty() && needsVal) { if (!keyMatched) firstErr = "'" + k + "' يحتاج قيمة"; keyMatched = true; continue; }
                 std::string e;
                 Pairs one;
-                if (applyValue(*kd, rest, one, e)) { tmp = one; done = true; break; }
+                if (applyValue(*kd, rest, one, e, hadColon)) { tmp = one; done = true; break; }
                 if (!keyMatched) firstErr = e;
                 keyMatched = true;
             }
@@ -620,6 +743,12 @@ inline bool expand(const std::string& specIn, const Env& env, Pairs& out, std::s
         }
         std::string ve;
         if (!applyVariants(variants, tmp, ve)) { err = "'" + tokRaw + "': " + ve; return false; }
+        // b/bold وحدها (بلا font_weight) تلغي وزناً دقيقاً سابقاً بنفس المتغيّر: اللاحق يغلب السابق
+        for (auto& p : tmp) if (p.first == "bold" || p.first.compare(0, 5, "bold_") == 0) {
+            const std::string fwk = "font_weight" + p.first.substr(4); bool has = false;
+            for (auto& q : tmp) if (q.first == fwk) has = true;
+            if (!has) for (size_t i = 0; i < out.size(); ++i) if (out[i].first == fwk) { out.erase(out.begin() + i); break; }
+        }
         for (auto& p : tmp) {
             if (p.first == "lift") { err = "'" + tokRaw + "': lift يعمل مع hover: فقط (hover:lift4)"; return false; }
             put(out, p.first, p.second);
