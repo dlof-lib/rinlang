@@ -13,13 +13,11 @@
   <!-- page with folded corner -->
   <path d="M112 40h200l112 112v296a24 24 0 0 1-24 24H112a24 24 0 0 1-24-24V64a24 24 0 0 1 24-24z" fill="url(#page)" stroke="#B9AEFF" stroke-width="6" stroke-linejoin="round"/>
   <path d="M312 40v88a24 24 0 0 0 24 24h88z" fill="#D8D1FF" stroke="#B9AEFF" stroke-width="6" stroke-linejoin="round"/>
-  <!-- layout motif -->
-  <rect x="136" y="188" width="240" height="26" rx="13" fill="#6B57E0"/>
-  <circle cx="352" cy="201" r="7" fill="#FFB938"/>
-  <rect x="136" y="228" width="92" height="120" rx="20" fill="#A99BFF"/>
-  <rect x="244" y="228" width="132" height="54" rx="20" fill="#7C5CFF"/>
-  <rect x="244" y="294" width="132" height="54" rx="20" fill="#C9BFFF"/>
-  <!-- extension label -->
-  <rect x="88" y="372" width="336" height="76" rx="22" fill="url(#tag)"/>
-  <text x="256" y="424" text-anchor="middle" font-family="'Segoe UI','SF Pro Display','Helvetica Neue',Roboto,Arial,sans-serif" font-size="46" font-weight="700" letter-spacing="1" fill="#FFFFFF">.indsin</text>
+  <!-- indsin mark: i = نقطة + جذع، وشرطتا s= -->
+  <circle cx="256" cy="212" r="30" fill="#FFAA3B"/>
+  <rect x="226" y="262" width="60" height="140" rx="30" fill="#6C5CE7"/>
+  <rect x="136" y="300" width="64" height="20" rx="10" fill="#A99BFF"/>
+  <rect x="136" y="336" width="40" height="20" rx="10" fill="#C9C0FF"/>
+  <rect x="312" y="300" width="64" height="20" rx="10" fill="#C9C0FF"/>
+  <rect x="336" y="336" width="40" height="20" rx="10" fill="#A99BFF"/>
 </svg>
