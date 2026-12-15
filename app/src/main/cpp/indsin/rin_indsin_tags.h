@@ -335,6 +335,8 @@ struct Ctx { // حالة مشتركة بين التشغيل الرئيسي وت�
     std::map<std::string, Macro> macros;
     std::map<std::string, std::vector<Attr>> typeStyles; // <Style for="Button Card" …/> — افتراضيات لكل نوع
     std::map<std::string, std::vector<Attr>> styles; // <Style#name …> — أنماط قابلة لإعادة الاستعمال عبر class="…"
+    std::map<std::string, std::string> fxVars;       // <Styles>  $brand : #6C5CE7  — متغيّرات Fx
+    std::map<std::string, fx::Macro> fxMacros;       // <Styles>  chip($c) : bg:$c/25  — أنماط Fx بوسائط
     int autoId = 0;
     int depth = 0;
     // ── جسر << >> ──
@@ -693,13 +695,16 @@ private:
         if (specRaw.empty() || (specRaw.front() != '"' && specRaw.front() != '\''))
             fail("s= must be a literal string, e.g. s=\"p16 r8 bg:primary\" (it is expanded at compile time; use explicit attributes for live {values})", ln);
         fx::Pairs tmp, st; std::string err;
-        auto look = [&](const std::string& nm) -> const fx::Pairs* {
+        fx::Env env;
+        env.look = [&](const std::string& nm) -> const fx::Pairs* {
             auto it = ctx.styles.find(nm);
             if (it == ctx.styles.end()) return nullptr;
             st.clear(); for (auto& a : it->second) st.emplace_back(a.key, a.value);
             return &st;
         };
-        if (!fx::expand(specRaw, look, tmp, err)) fail("s=: " + err, ln);
+        env.macro = [&](const std::string& nm) -> const fx::Macro* { auto it = ctx.fxMacros.find(nm); return it == ctx.fxMacros.end() ? nullptr : &it->second; };
+        env.var = [&](const std::string& nm) -> const std::string* { auto it = ctx.fxVars.find(nm); return it == ctx.fxVars.end() ? nullptr : &it->second; };
+        if (!fx::expand(specRaw, env, tmp, err)) fail("s=: " + err, ln);
         for (auto& pr : tmp) outAttrs.push_back(Attr{pr.first, pr.second});
     }
 
@@ -2064,6 +2069,34 @@ private:
                     if (!raw.empty()) {
                         size_t colon = raw.find(':');
                         if (colon == std::string::npos) fail("<Styles>: each line is 'name : tokens' (e.g. card : p16 r16 bg:surface)", ln);
+                        {   // $brand : قيمة   ·   chip($c, $d) : رموز
+                            std::string head = trimWs(raw.substr(0, colon)), tail = trimWs(raw.substr(colon + 1));
+                            if (!head.empty() && head[0] == '$') {
+                                std::string vn = head.substr(1);
+                                if (vn.empty()) fail("<Styles>: '$' needs a variable name ($brand : #6C5CE7)", ln);
+                                for (char ch : vn) if (!isIdChar(ch)) fail("<Styles>: bad variable name '$" + vn + "'", ln);
+                                ctx.fxVars[vn] = tail;
+                                if (e == body.size()) break;
+                                ++ln; continue;
+                            }
+                            size_t lp0 = head.find('(');
+                            if (lp0 != std::string::npos && head.back() == ')') {
+                                std::string mn = trimWs(head.substr(0, lp0));
+                                if (mn.empty() || !isIdStart(mn[0])) fail("<Styles>: bad style name '" + mn + "'", ln);
+                                fx::Macro mc; mc.body = tail;
+                                std::string plist = head.substr(lp0 + 1, head.size() - lp0 - 2), cur2;
+                                for (char ch : plist + ",") {
+                                    if (ch == ',') { std::string q = trimWs(cur2); cur2.clear(); if (q.empty()) continue;
+                                        if (q[0] == '$') q = q.substr(1);
+                                        for (char c2 : q) if (!isIdChar(c2)) fail("<Styles>: bad parameter '" + q + "' in " + mn + "(…)", ln);
+                                        mc.params.push_back(q); }
+                                    else cur2 += ch;
+                                }
+                                ctx.fxMacros[mn] = std::move(mc);
+                                if (e == body.size()) break;
+                                ++ln; continue;
+                            }
+                        }
                         std::vector<std::string> names; std::string cur;
                         for (char ch : raw.substr(0, colon)) { if (ch == ' ' || ch == '\t' || ch == ',') { if (!cur.empty()) { names.push_back(cur); cur.clear(); } } else cur += ch; }
                         if (!cur.empty()) names.push_back(cur);
