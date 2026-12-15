@@ -213,6 +213,7 @@
     while (i < L.length) {
       const l = L[i];
       if (/^```/.test(l)) { const b = []; i++; while (i < L.length && !/^```/.test(L[i])) b.push(L[i++]); i++; out += "<pre><code>" + esc(b.join("\n")) + "</code></pre>"; continue; }
+      if (/^\s*\|.*\|\s*$/.test(l) && /^\s*\|?\s*:?-{3,}/.test(L[i + 1] || "")) { const row = (r, t) => "<tr>" + r.trim().replace(/^\||\|$/g, "").split("|").map(c => "<" + t + ">" + inline(c.trim()) + "</" + t + ">").join("") + "</tr>"; let h = "<table>" + row(l, "th"); i += 2; while (i < L.length && /^\s*\|/.test(L[i])) h += row(L[i++], "td"); out += h + "</table>"; continue; }
       let m;
       if ((m = /^(#{1,6})\s+(.*)$/.exec(l))) { out += "<h" + m[1].length + ">" + inline(m[2]) + "</h" + m[1].length + ">"; i++; continue; }
       if (/^(-{3,}|\*{3,})\s*$/.test(l)) { out += "<hr>"; i++; continue; }
@@ -223,7 +224,7 @@
     }
     return out;
   }
-  define("markdown", { props: { text: (el, v) => { el.innerHTML = md(v == null ? "" : v); } } });
+  define("markdown", { props: { text: (el, v) => { el.innerHTML = md(v == null ? "" : v); }, src: (el, v) => { fetch(v).then(r => r.ok ? r.text() : "# الملف غير موجود").then(t => { el.innerHTML = md(t); el.dispatchEvent(new CustomEvent("md:done", { bubbles: true })); }); } } });
 
   // ---------------------------------------------------------------- typewriter
   define("typewriter", {
