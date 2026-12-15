@@ -356,6 +356,7 @@ const std::set<std::string> kProps = {
     "border_top","border_bottom","border_left","border_right","blur","filter","backdrop_blur","glass","outline","outline_color","ring",
     "text_gradient","clip","truncate","nowrap","text_align","select","pointer_events",
     "border_style","bg_opacity","pattern","pattern_color","pattern_size","decoration","maxLines",
+    "font_weight","text_shadow","translate_x","translate_y",
     "hover_bg","hover_color","hover_scale","hover_opacity","hover_elevation","hover_lift","active_scale","focus_ring","transition",
     "animate","duration","delay","repeat","stagger","selected","active","level","items","current","total","pages","page",
     // Pro 2
