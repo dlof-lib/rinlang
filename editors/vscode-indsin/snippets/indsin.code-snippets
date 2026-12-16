@@ -569,5 +569,34 @@
       "\t$0",
       ".end/container.api"
     ]
+  },
+  "library-header": {
+    "prefix": "library",
+    "description": "indsin library header (.inss)",
+    "body": [
+      "<Library#${1:name} version=\"${2:0.1.0}\" title=\"${3:Title}\" license=\"MIT\" />",
+      "$0"
+    ]
+  },
+  "use-library": {
+    "prefix": "use",
+    "description": "load an indsin library",
+    "body": [
+      "<Use lib=\"${1:name}\" />"
+    ]
+  },
+  "native-source": {
+    "prefix": "native",
+    "description": "library source in another language",
+    "body": [
+      "<Native lang=\"${1|rin,css,cpp,cs,js,ts,indsin|}\" src=\"${2:path}\" />"
+    ]
+  },
+  "require-library": {
+    "prefix": "require",
+    "description": "library dependency",
+    "body": [
+      "<Require lib=\"${1:name}\" version=\">=${2:1.0}\" />"
+    ]
   }
 }
