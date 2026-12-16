@@ -1,0 +1,7 @@
+/* acme.css — CSS عادي: يُحوَّل لأنماط indsin، ويبقى كما هو في صفحة الويب */
+:root { --acme-accent: #00B894; --acme-gap: 12px; }
+.acme-chip { background: var(--acme-accent); color: #ffffff; border-radius: 20px; padding: 6px; font-size: 13px; }
+.acme-panel { background: linear-gradient(135deg, #6C5CE7, #A29BFE); border-radius: 18px; box-shadow: 0 4px 12px rgba(0,0,0,.2); }
+button { border-radius: 10px; }
+.acme-chip:hover { opacity: .8; }
+@media (min-width: 768px) { .acme-panel { padding: 24px; } }
