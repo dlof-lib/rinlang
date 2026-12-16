@@ -263,7 +263,7 @@ object FileIconResolver {
         // 1.6) .indsin -> أيقونة indsin المحلية المخصصة (شاشة + كتل تخطيط)، فوراً وبلا شبكة —
         //      نفس فلسفة .rin/.illust أعلاه؛ indsin نظام واجهات رسمي داخل Rin (سابقاً Loom)
         //      لا امتداد ملفات عام يُطلَب من Iconify.
-        if (ext == "indsin") {
+        if (ext == "indsin" || ext == "inss" || ext == "inson") { // .inss/.inson = مكتبات indsin (docs/indsin_libraries.md)
             imageView.setImageResource(R.drawable.rs_file_indsin)
             return
         }
