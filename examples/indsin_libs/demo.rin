@@ -1,0 +1,14 @@
+<Use lib="acme" />
+
+<warp name={"Hello World Demo"} />
+
+<Screen#app size=phone>
+  <Column#root gap=12 padding=16>
+    <AcmeTitle text={name} />
+    <AcmePill label="Pill" />
+    <AcmeBadge text="New" />
+    <Card#c1 class="acme_hero"><Text#t1>{acme_greet("Jo")} / {acme_shout("hi")}</Text></Card>
+    <Card#c2 class="acme-chip"><Text#t2>{acme.hash("abc")}</Text></Card>
+    <Text#t3>{acme.clamp01(1.7)}</Text>
+  </Column>
+</Screen>
