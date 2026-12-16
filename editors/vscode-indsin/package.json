@@ -32,6 +32,7 @@
         ],
         "extensions": [
           ".indsin",
+          ".inss",
           ".nasij",
           ".nsj"
         ],
@@ -155,6 +156,9 @@
             }
           ]
         }
+      },
+      "files.associations": {
+        "*.inson": "jsonc"
       }
     },
     "commands": [
