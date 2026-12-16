@@ -1230,7 +1230,7 @@ class RinCodeEditorView @JvmOverloads constructor(
     fun setLanguage(extension: String) {
         // .indsin محتواه صياغة Rin نفسها (يمرّ بنفس Lexer) فيُعامَل كـ Rin في الإكمال.
         fenceLang = extension.lowercase().removePrefix(".").ifEmpty { "rin" }
-        suggestionLanguage = if (extension.lowercase().removePrefix(".") == "indsin") SyntaxLanguage.RIN
+        suggestionLanguage = if (extension.lowercase().removePrefix(".").let { it == "indsin" || it == "inss" }) SyntaxLanguage.RIN
         else SyntaxLanguage.forExtension(extension)
         engine.setLanguage(extension)
         rebuildHighlightAndDiagnosticCaches()
