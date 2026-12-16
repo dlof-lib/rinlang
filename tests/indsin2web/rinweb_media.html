@@ -1,0 +1,12 @@
+<!doctype html><html><head><meta charset="utf-8"><script src="../../dist/rin-web.js"></script></head><body>
+<script type="text/rin" data-target="#app">
+let px = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4IiBoZWlnaHQ9IjgiPjwvc3ZnPg==";
+ui_mount(ui("Column", {id: "root", gap: 8}, [
+  ui("Compare", {id: "cmp", before: px, after: px, before_label: "B", after_label: "A", split: 30}),
+  ui("Image", {id: "im", src: px, s: "fit:cover look:noir lazy lightbox:g"}),
+  ui("Gallery", {id: "gal", images: px + "|" + px, captions: "a|b"}),
+  ui("AudioPlayer", {id: "au", src: "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=", track: "T"}),
+  ui("Image", {id: "slow", src: "http://slow.test/a.svg", s: "shimmer", width: 20, height: 20}),
+  ui("LinkCard", {id: "lc", href: "https://youtu.be/aqz-KE-bpKQ", link_title: "V"})
+]));
+</script><div id="app"></div></body></html>
