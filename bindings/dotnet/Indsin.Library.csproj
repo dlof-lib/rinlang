@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Indsin</RootNamespace>
+    <AssemblyName>Indsin.Library</AssemblyName>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- مثال مكتبة C# (examples/indsin_libs/acme/native/Acme.cs) -->
+    <Compile Include="../../examples/indsin_libs/acme/native/Acme.cs" Condition="'$(WithAcme)' == 'true'" />
+  </ItemGroup>
+</Project>
