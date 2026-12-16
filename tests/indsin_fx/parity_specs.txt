@@ -163,3 +163,11 @@ scrim:bottom:nope
 lazy lightbox kenburns
 lightbox:gallery1 lightbox:team-2
 ar:video r:md fit:cover fpos:top look:warm scrim:bottom lazy lightbox
+shimmer lazy fit:cover
+md:shimmer
+duotone:primary>#FFB703
+duotone:#112233>white fit:cover
+duotone:primary
+duotone:>red
+parallax inview
+md:parallax
