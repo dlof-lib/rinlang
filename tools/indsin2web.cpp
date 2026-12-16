@@ -11,6 +11,7 @@
 //                         [--fragment] [--report report.json] [--no-runtime-errors]
 // رموز الخروج: 0 نجاح · 1 خطأ في المصدر · 2 تحذيرات مع --strict · 64 سوء استعمال.
 #include "indsin/rin_indsin_tags.h"
+#include "indsin/rin_indsin_lib.h"
 #include "rin_lexer.h"
 #include "rin_parser.h"
 #include "rin_ast.h"
@@ -146,7 +147,13 @@ std::string callExpr(const std::string& callee, const std::vector<ExprPtr>& a, i
     }
     if (callee.rfind("indsin.", 0) == 0 && kIndsinFns.count(callee.substr(7)))
         return callee + "(" + args(a) + ")";
-    if (!g.isLocal(callee) && !g.globals.count(callee) && !kNatives.count(callee))
+    // <lib>.<fn>(…): مكتبة indsin لها مصدر js/ts محمَّل (<Use lib=…>) — الدالة تُعرَّف في الصفحة بـ Indsin.defineLibrary
+    bool libCall = false;
+    if (size_t dot = callee.find('.'); dot != std::string::npos) {
+        const std::string pre = callee.substr(0, dot);
+        for (auto& j : indsin::lib::state().webJs) if (j.lib == pre) libCall = true;
+    }
+    if (!libCall && !g.isLocal(callee) && !g.globals.count(callee) && !kNatives.count(callee))
         warn("الاستدعاء `" + callee + "(...)` ليس دالة معرَّفة في الملف ولا دالة مضمَّنة في مترجم الويب", line);
     std::string target = g.isLocal(callee) || g.globals.count(callee) ? callee : (kNatives.count(callee) ? "R." + callee : callee);
     return target + "(" + args(a) + ")";
@@ -744,6 +751,14 @@ std::string readAll(const std::string& p, bool& ok) {
 
 } // namespace
 
+// js/ts من مكتبات indsin: تُنفَّذ مرة واحدة (Indsin = IN)، ثم تُعرَّف كل مكتبة كمتغيّر عام بنفس اسمها ليصل إليها acme.fn(...)
+static std::string libWebJs(const indsin::lib::WebAssets& w) {
+    std::string r = w.js;
+    for (auto& n : w.libs) r += "const " + n + " = IN.libs[" + jsStr(n) + "];\n";
+    if (!w.libs.empty()) r += "IN.libsReady();\n";
+    return r;
+}
+
 int main(int argc, char** argv) {
     std::string in, outPath, title, lang = "en", dir = "", report, desc, themeColor, iconPath, ogImage, embedNative, appDir; bool noApp = false;
     bool langExplicit = false;
@@ -759,6 +774,8 @@ int main(int argc, char** argv) {
         else if (a == "--embed-native") embedNative = need("--embed-native");
         else if (a == "--app-dir") appDir = need("--app-dir");
         else if (a == "--no-app") noApp = true;
+        else if (a == "--lib-path") indsin::lib::addSearchPath(need("--lib-path"));
+        else if (a == "--allow-native") indsin::lib::setAllowNative(true);
         else if (a == "--fragment") fragment = true; else if (a == "--desugar") desugarOnly = true; else if (a == "--report") report = need("--report");
         else if (a == "-h" || a == "--help") {
             puts("  [--embed-native draw.json]  يضمّن DrawList المحرّك الأصلي مع راسم canvas وزرّ تبديل (web/native/split)\n");
@@ -770,6 +787,7 @@ int main(int argc, char** argv) {
     if (in.empty()) { fprintf(stderr, "usage: indsin2web input.rin [-o out.html]\n"); return 64; }
     bool ok; std::string src = readAll(in, ok);
     if (!ok) { fprintf(stderr, "%s: تعذّرت القراءة\n", in.c_str()); return 1; }
+    indsin::lib::setBaseDir(indsin::lib::dirOf(in)); // <Use lib="…" /> تُحَل نسبةً لمجلد الملف ثم --lib-path/INDSIN_LIB_PATH
     const bool dirExplicit = !dir.empty();   // --dir صريح يتقدّم على هوية --app-dir
     if (dir.empty()) dir = (lang == "ar" || lang == "he" || lang == "fa" || lang == "ur") ? "rtl" : "ltr";
 
@@ -826,9 +844,10 @@ int main(int argc, char** argv) {
         if (h) screenCss += ".in-screen{min-height:" + std::to_string(h) + "px}";
     }
     std::string js = "\"use strict\";\n" + std::string(kRuntimeJs) + "\n";
+    const indsin::lib::WebAssets libWeb = indsin::lib::webAssets();
     js += "const S = IN.state({" ;
     for (size_t i = 0; i < g_warpInitJs.size(); i++) js += (i ? ", " : "") + g_warpInitJs[i];
-    js += "});\nconst A = IN.actions(S), R = IN.natives, indsin = IN.indsin;\n" + g_containerJs + g_userJs;
+    js += "});\nconst A = IN.actions(S), R = IN.natives, indsin = IN.indsin;\n" + libWebJs(libWeb) + g_containerJs + g_userJs;
     js += "IN.boot(S, [\n";
     for (size_t i = 0; i < out.bindings.size(); i++) {
         auto& b = out.bindings[i];
@@ -917,11 +936,11 @@ int main(int argc, char** argv) {
         nativeBlock = "<script type=\"application/json\" id=\"indsin-native\">" + nj + "</script>\n<script>\n" + kHybridJs + "</script>\n";
     }
     if (fragment) {
-        page = "<style>" + std::string(kBaseCss) + themeCss + screenCss + "</style>\n<div class=\"in-screen\" id=\"indsin-root\">\n" + out.html + "</div>\n<script>\n" + js + "</script>\n";
+        page = "<style>" + std::string(kBaseCss) + themeCss + screenCss + libWeb.css + "</style>\n<div class=\"in-screen\" id=\"indsin-root\">\n" + out.html + "</div>\n<script>\n" + js + "</script>\n";
     } else {
         page = "<!doctype html>\n<html lang=\"" + htmlEsc(lang) + "\" dir=\"" + htmlEsc(dir) + "\">\n<head>\n<meta charset=\"utf-8\">\n"
                "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"generator\" content=\"indsin2web\">\n" + (appDir.empty() ? "<title>" + htmlEsc(title) + "</title>\n" : std::string()) + headExtra + "<style>\n" +
-               kBaseCss + themeCss + screenCss + "\n</style>\n</head>\n<body>\n<div class=\"in-screen\" id=\"indsin-root\">\n" + out.html +
+               kBaseCss + themeCss + screenCss + libWeb.css + "\n</style>\n</head>\n<body>\n<div class=\"in-screen\" id=\"indsin-root\">\n" + out.html +
                "</div>\n<noscript>هذه الصفحة تحتاج JavaScript لتطبيق الأنماط والتفاعل.</noscript>\n<script>\n" + js + pwaJs + "</script>\n" + nativeBlock + "</body>\n</html>\n";
     }
     if (outPath.empty() || outPath == "-") std::cout << page;
