@@ -1,0 +1,42 @@
+// acme.inson — مكتبة indsin كاملة: مكوّنات وأنماط وثيمات وتأثيرات + مصادر بلغات متعددة.
+{
+  "inson": 1,
+  "name": "acme",
+  "version": "1.2.0",
+  "title": "Acme UI",
+  "description": "مكتبة مثال: indsin + rin + css + cpp + c# + ts/js",
+  "license": "MIT",
+  "authors": ["Acme"],
+
+  "tokens": { "acmeBrand": "#6C5CE7", "acmePad": 14 },
+
+  "styles": {
+    "acme_card": { "radius": 16, "padding": 14, "elevation": "md", "bg": "surface" },
+    "acme_hero": { "extends": "acme_card", "bg": "{acmeBrand}" }
+  },
+
+  "components": {
+    "AcmePill": {
+      "props": { "label": "pill", "tint": "{acmeBrand}" },
+      "body": "<Row#ap><Card#apc padding=8 radius=14 bg={tint}><Text#apt size=small color=#ffffff>{label}</Text></Card></Row>"
+    },
+    "AcmeTitle": {
+      "props": { "text": { "default": "", "required": true, "type": "string" } },
+      "body": "<Text#att size=heading>{acme.slug(text)}</Text>"
+    }
+  },
+
+  "themes": { "AcmeNight": { "primary": "#A29BFE", "background": "#0B1020", "active": false } },
+
+  "effects": { "acmePop": { "frames": "from{scale:0.8,opacity:0} to{scale:1,opacity:1}", "duration": 300, "easing": "cubicOut" } },
+
+  "sources": [
+    { "lang": "indsin", "path": "acme-extra.inss" },
+    { "lang": "css",    "path": "acme.css" },
+    { "lang": "rin",    "path": "rin/acme.og.rin", "exports": ["acme_greet"] },
+    { "lang": "cpp",    "path": "native/acme_native.cpp", "exports": ["slug", "clamp01", "hash"] },
+    { "lang": "cs",     "path": "native/Acme.cs", "exports": ["csVersion"] },
+    { "lang": "ts",     "path": "src/acme.ts", "out": "dist/acme.js" },
+    { "lang": "js",     "path": "web/acme-web.js" }
+  ]
+}
