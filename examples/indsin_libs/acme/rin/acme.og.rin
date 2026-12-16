@@ -1,0 +1,4 @@
+// acme.og.rin — جزء Rin من المكتبة (منطق يعمل على كل المضيفين الأصليين)
+fun acme_greet(name) {
+    return "Hello, " + name + "!";
+}
