@@ -1198,3 +1198,43 @@ static const bool g_rinUiInstalled = [] {
     rin::interpreterInstallers().push_back([](rin::Interpreter& i) { indsin::registerIndsinRinLib(i); installRinUiNatives(i); });
     return true;
 }();
+
+// ── مكتبات indsin (docs/indsin_libraries.md) ──
+extern "C" {
+RIN_API void rin_indsin_lib_set_base_dir(const char* dir) { indsin::lib::setBaseDir(dir ? dir : ""); }
+RIN_API void rin_indsin_lib_add_path(const char* dir) { if (dir) indsin::lib::addSearchPath(dir); }
+RIN_API void rin_indsin_lib_allow_native(int on) { indsin::lib::setAllowNative(on != 0); }
+RIN_API int rin_indsin_lib_register_fn(const char* lib, const char* name, indsin_native_fn fn, void* user) {
+    return indsin::lib::hostRegisterFn(nullptr, lib, name, fn, user);
+}
+RIN_API char* rin_indsin_lib_state_json(void) {
+    auto& s = indsin::lib::state();
+    std::lock_guard<std::recursive_mutex> g(s.mu);
+    namespace J = indsin::json;
+    J::Value o = J::Value::obj(), libs = J::Value::arr(), nat = J::Value::arr(), dg = J::Value::arr();
+    for (auto& n : s.loadedOrder) { J::Value e = J::Value::obj(); e.set("name", J::Value::str(n)); e.set("version", J::Value::str(s.loadedVersion[n])); libs.push(e); }
+    for (auto& n : s.natives) nat.push(J::Value::str(n.lib + "." + n.name));
+    for (auto& d : s.diags) { J::Value e = J::Value::obj(); e.set("level", J::Value::num(d.level)); e.set("lib", J::Value::str(d.lib)); e.set("message", J::Value::str(d.message)); dg.push(e); }
+    o.set("libs", libs); o.set("natives", nat); o.set("diagnostics", dg);
+    return dupToC(J::dump(o));
+}
+RIN_API char* rin_indsin_lib_info_json(const char* ref) {
+    namespace J = indsin::json;
+    try {
+        std::string path = indsin::lib::resolve(ref ? ref : "", indsin::lib::state().baseDir.empty() ? "." : indsin::lib::state().baseDir);
+        if (path.empty()) return dupToC("{\"error\":\"library not found\"}");
+        const indsin::lib::Library& L = indsin::lib::parseFile(path);
+        auto arr = [](const std::vector<std::string>& v) { J::Value a = J::Value::arr(); for (auto& s : v) a.push(J::Value::str(s)); return a; };
+        J::Value o = J::Value::obj();
+        o.set("name", J::Value::str(L.name)); o.set("version", J::Value::str(L.version)); o.set("title", J::Value::str(L.title));
+        o.set("format", J::Value::str(L.format)); o.set("components", arr(L.components)); o.set("styles", arr(L.styles));
+        o.set("themes", arr(L.themes)); o.set("effects", arr(L.effects)); o.set("tokens", arr(L.tokens));
+        J::Value src = J::Value::arr();
+        for (auto& s : L.sources) { J::Value e = J::Value::obj(); e.set("lang", J::Value::str(s.lang)); e.set("path", J::Value::str(s.path.empty() ? s.import : s.path)); src.push(e); }
+        o.set("sources", src);
+        return dupToC(J::dump(o));
+    } catch (const indsin::lib::LibError& e) {
+        return dupToC("{\"error\":" + J::quote(e.message) + "}");
+    }
+}
+} // extern "C"
