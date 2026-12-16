@@ -72,6 +72,7 @@ if command -v node >/dev/null && node -e "require('playwright')" 2>/dev/null; th
   "$BIN" "$ROOT/examples/samples/indsin_pro2_showcase.rin" -o "$OUT/pro2.html" 2>/dev/null
   node "$ROOT/tests/indsin2web/browser_pro2.js" "$OUT/pro2.html" && ok "browser: pro2 features" || bad "browser pro2 test"
   "$BIN" "$ROOT/examples/samples/indsin_media_fx.rin" -o "$OUT/mfx.html" 2>/dev/null && node "$ROOT/tests/indsin2web/browser_media.js" "$OUT/mfx.html" && ok "browser: Fx Media" || bad "browser Fx Media test"
+  node "$ROOT/tests/indsin2web/browser_rinweb_media.js" && ok "browser: RinWeb Fx Media" || bad "browser RinWeb Fx Media test"
   node "$ROOT/tests/indsin2web/browser_storage_fetch.js" "$BIN" "$ROOT/examples/samples/indsin_storage_fetch.rin" >"$OUT/sf.log" 2>&1 && ok "browser: container.storage + container.api" || { cat "$OUT/sf.log"; bad "browser storage/fetch test"; }
   node "$ROOT/tests/indsin2web/browser_each.js" "$BIN" "$ROOT/examples/samples/indsin_live_list.rin" >"$OUT/each.log" 2>&1 && ok "browser: <<each>> on live data" || { cat "$OUT/each.log"; bad "browser each test"; }
   node "$ROOT/tests/indsin2web/browser_stream.js" "$BIN" "$ROOT/examples/samples/indsin_feed_stream.rin" >"$OUT/stream.log" 2>&1 && ok "browser: SSE stream + load more" || { cat "$OUT/stream.log"; bad "browser stream test"; }
