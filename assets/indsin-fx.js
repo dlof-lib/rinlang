@@ -108,14 +108,15 @@ const FX = (function () {
     ["lh", "u", "line_height"], ["ls", "n", "letter_spacing"], ["lines", "u", "max_lines,maxLines"], ["font", "w", "font"],
     ["cols", "u", "columns"], ["span", "u", "col_span"], ["rspan", "u", "row_span"], ["grid", "u", "columns_min"],
     ["blur", "u", "blur"], ["bblur", "u", "backdrop_blur"], ["rot", "n", "rotate"], ["scale", "u", "scale"], ["z", "n", "z"], ["inset", "n", "inset"], ["lift", "u", "lift"],
-    ["pat", "w", "pattern"], ["patc", "sp", "pattern_color"], ["pats", "u", "pattern_size"], ["cur", "w", "cursor"], ["fit", "w", "fit"], ["self", "w", "align_self"],
+    ["pat", "w", "pattern"], ["patc", "sp", "pattern_color"], ["pats", "u", "pattern_size"], ["cur", "w", "cursor"], ["fit", "sp", "fit"], ["self", "w", "align_self"],
     ["anim", "w", "animate"], ["dur", "u", "duration"], ["delay", "u", "delay"], ["trans", "u", "transition"],
     ["ctl", "sp", "ctl"], ["tx", "n", "translate_x"], ["ty", "n", "translate_y"], ["ts", "sp", "ts"], ["leading", "u", "line_height"], ["tracking", "n", "letter_spacing"],
+    ["look", "sp", "look"], ["fpos", "sp", "fpos"], ["scrim", "sp", "mscrim"], ["lightbox", "w", "lightbox"],
   ].map(([key, kind, target]) => ({ key, kind, target }));
   const BYLEN = KEYS.slice().sort((a, b) => b.key.length - a.key.length);
   const FLAGS = ["b", "i", "u", "strike", "tl", "tc", "tr", "up", "low", "cap", "mono", "serif", "trunc", "row", "col", "wrap", "nowrap", "between", "around", "evenly", "start", "end", "ctr", "hctr", "vctr", "top", "mid", "bottom",
     "bold", "italic", "underline", "uppercase", "lowercase", "capitalize", "center", "hidden", "ellipsis", "relative", "absolute", "rtl", "ltr", "mxauto", "grow", "hide", "show", "pill", "round", "square", "clip", "glass", "full", "wfull", "hfull", "dashed", "dotted", "solid", "abs", "rel", "sticky", "noselect", "pointer", "scroll", "scrollx", "scrolly", "loop",
-    "screen", "wscreen", "hscreen", "wauto", "hauto", "nodeco", "overline", "thin", "light", "medium", "semibold", "heavy"];
+    "screen", "wscreen", "hscreen", "wauto", "hauto", "nodeco", "overline", "thin", "light", "medium", "semibold", "heavy", "lazy", "lightbox", "kenburns"];
   const BP = ["sm", "md", "lg", "xl", "dark", "print"], ST = ["hover", "press", "focus"];
 
   const put = (out, k, v) => { for (const p of out) if (p[0] === k) { p[1] = v; return; } out.push([k, v]); };
@@ -130,6 +131,7 @@ const FX = (function () {
       case "nodeco": P("decoration", q("none")); break; case "overline": P("decoration", q("overline")); break;
       case "thin": case "light": case "medium": case "semibold": case "heavy": putWeight(out, SC.weight[t]); break;
       case "rtl": P("dir", q("rtl")); break; case "ltr": P("dir", q("ltr")); break; case "mxauto": P("center", "true"); break;
+      case "lazy": P("lazy", "true"); break; case "lightbox": P("lightbox", "true"); break; case "kenburns": P("animate", q("kenburns")); break;
       case "b": P("bold", "true"); break; case "i": P("italic", "true"); break; case "u": P("underline", "true"); break;
       case "strike": P("decoration", q("line-through")); break;
       case "tl": P("text_align", q("left")); break; case "tc": P("text_align", q("center")); break; case "tr": P("text_align", q("right")); break;
@@ -185,6 +187,39 @@ const FX = (function () {
       let c = lvl === "glow" ? "primary" : "#00000059";
       if (col) { c = colorExpr(col); if (c.includes("(")) throw E("ts: اللون اسم أو hex فقط (بلا عمليات +/-/~) في '" + val + "'"); }
       put(out, "text_shadow", q({ sm: "0 1 2", md: "0 2 6", lg: "0 4 14", glow: "0 0 12" }[lvl] + " " + c)); return;
+    }
+    if (target === "fit") {
+      const m = { cover: "cover", contain: "contain", fill: "fill", none: "none", down: "scale-down" };
+      if (!has(m, val)) throw E("ملاءمة غير معروفة '" + val + "' (fit:cover contain fill none down)" + dym(val, ["cover", "contain", "fill", "none", "down"]));
+      put(out, "fit", q(m[val])); return;
+    }
+    if (target === "look") {
+      const presets = { mono: "grayscale(100%)", noir: "grayscale(100%) contrast(125%) brightness(90%)", sepia: "sepia(80%)", vivid: "saturate(145%) contrast(110%)", fade: "saturate(80%) contrast(90%) brightness(110%)",
+        warm: "sepia(25%) saturate(120%) hue-rotate(-10deg)", cool: "saturate(110%) hue-rotate(15deg) brightness(102%)", dream: "brightness(108%) contrast(88%) saturate(120%)",
+        vintage: "sepia(35%) contrast(90%) brightness(105%) saturate(85%)", dramatic: "contrast(130%) saturate(90%) brightness(92%)" };
+      const grs = [["bright", "brightness(", "%)"], ["contrast", "contrast(", "%)"], ["saturate", "saturate(", "%)"], ["hue", "hue-rotate(", "deg)"], ["gray", "grayscale(", "%)"], ["sepia", "sepia(", "%)"], ["invert", "invert(", "%)"], ["blur", "blur(", "px)"]];
+      const items = val.split("+"); const parts = [];
+      for (const it of items) {
+        if (it === "none") { if (items.length !== 1) throw E("look:none لا يُجمع مع غيره"); put(out, "filter", q("none")); return; }
+        let one = "";
+        if (has(presets, it)) one = presets[it];
+        else for (const [gn, pre, post] of grs) if (it.length > gn.length && it.startsWith(gn) && isNum(it.slice(gn.length), gn === "hue")) { one = pre + it.slice(gn.length) + post; break; }
+        if (!one) { if (grs.some(g => g[0] === it)) throw E("'" + it + "' يحتاج رقماً (look:" + it + "120)"); const hd = (/^[A-Za-z]*/.exec(it) || [""])[0]; throw E("فلتر غير معروف '" + it + "' (look:noir · look:vivid+bright110 · gray50 sepia40 hue90 invert100 blur2)" + dym(hd, ["none"].concat(Object.keys(presets).sort()))); }
+        parts.push(one);
+      }
+      put(out, "filter", q(parts.join(" "))); return;
+    }
+    if (target === "fpos") {
+      const m = { center: "50% 50%", top: "50% 0%", bottom: "50% 100%", left: "0% 50%", right: "100% 50%", tl: "0% 0%", tr: "100% 0%", bl: "0% 100%", br: "100% 100%" };
+      if (has(m, val)) { put(out, "object_position", q(m[val])); return; }
+      const sl = val.indexOf("/");
+      if (sl >= 0) { const x = val.slice(0, sl), y = val.slice(sl + 1); if (isNum(x, false) && isNum(y, false) && parseFloat(x) <= 100 && parseFloat(y) <= 100) { put(out, "object_position", q(x + "% " + y + "%")); return; } }
+      throw E("نقطة تركيز غير معروفة '" + val + "' (fpos:top · bottom · left · right · tl · tr · bl · br · 30/20 بالنسبة المئوية)");
+    }
+    if (target === "mscrim") {
+      let dir = val, col = ""; const cp = val.indexOf(":"); if (cp >= 0) { dir = val.slice(0, cp); col = val.slice(cp + 1); }
+      if (!["bottom", "top", "left", "right", "full"].includes(dir)) throw E("اتجاه تدرّج غير معروف '" + dir + "' (scrim:bottom top left right full)");
+      put(out, "media_scrim", q(dir + "|" + (col ? colorExpr(col) : "alpha(#000000,65%)"))); return;
     }
     if (kind === "s" && val === "screen") { each(q(k === "sq" ? "100vmin" : ["h", "minh", "maxh", "height"].includes(k) ? "100vh" : "100vw")); return; }
     if (kind === "n" && nSpace(val) && /^(padding|margin)|gap/.test(target)) { put(out, target, q(val)); return; }
