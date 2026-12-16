@@ -348,12 +348,14 @@ inline const std::vector<KeyDef>& valueKeys() {
         {"blur", "u", "blur"}, {"bblur", "u", "backdrop_blur"}, {"rot", "n", "rotate"}, {"scale", "u", "scale"},
         {"z", "n", "z"}, {"inset", "n", "inset"}, {"lift", "u", "lift"},
         {"pat", "w", "pattern"}, {"patc", "sp", "pattern_color"}, {"pats", "u", "pattern_size"},
-        {"cur", "w", "cursor"}, {"fit", "w", "fit"}, {"self", "w", "align_self"},
+        {"cur", "w", "cursor"}, {"fit", "sp", "fit"}, {"self", "w", "align_self"},
         // حركة
         {"anim", "w", "animate"}, {"dur", "u", "duration"}, {"delay", "u", "delay"}, {"trans", "u", "transition"},
         // أحجام وتحوّلات وظلّ نص وأحجام عناصر التحكّم
         {"ctl", "sp", "ctl"}, {"tx", "n", "translate_x"}, {"ty", "n", "translate_y"}, {"ts", "sp", "ts"},
         {"leading", "u", "line_height"}, {"tracking", "n", "letter_spacing"},
+        // وسائط (Fx Media): فلاتر · نقطة تركيز · تدرّج حماية للنص · مجموعة تكبير
+        {"look", "sp", "look"}, {"fpos", "sp", "fpos"}, {"scrim", "sp", "mscrim"}, {"lightbox", "w", "lightbox"},
     };
     return k;
 }
@@ -364,7 +366,7 @@ inline const std::vector<std::string>& flagNames() {
         "grow", "hide", "show", "pill", "round", "square", "clip", "glass", "full", "wfull", "hfull",
         "bold", "italic", "underline", "uppercase", "lowercase", "capitalize", "center", "hidden", "ellipsis", "relative", "absolute", "rtl", "ltr", "mxauto",
         "dashed", "dotted", "solid", "abs", "rel", "sticky", "noselect", "pointer", "scroll", "scrollx", "scrolly", "loop",
-        "screen", "wscreen", "hscreen", "wauto", "hauto", "nodeco", "overline", "thin", "light", "medium", "semibold", "heavy"};
+        "screen", "wscreen", "hscreen", "wauto", "hauto", "nodeco", "overline", "thin", "light", "medium", "semibold", "heavy", "lazy", "lightbox", "kenburns"};
     return f;
 }
 // المتغيّرات المسموحة كبادئة
@@ -397,6 +399,9 @@ inline bool applyFlag(const std::string& tin, Pairs& out) {
     else if (t == "nodeco") put(out, "decoration", quote("none"));
     else if (t == "overline") put(out, "decoration", quote("overline"));
     else if (t == "thin" || t == "light" || t == "medium" || t == "semibold" || t == "heavy") putWeight(out, scaleWeight(t));
+    else if (t == "lazy") put(out, "lazy", "true");
+    else if (t == "lightbox") put(out, "lightbox", "true");
+    else if (t == "kenburns") put(out, "animate", quote("kenburns"));
     else if (t == "b") put(out, "bold", "true");
     else if (t == "i") put(out, "italic", "true");
     else if (t == "u") put(out, "underline", "true");
@@ -493,6 +498,64 @@ inline bool applyValue(const KeyDef& kd, const std::string& val, Pairs& out, std
         }
         const char* geo = lvl == "sm" ? "0 1 2" : lvl == "md" ? "0 2 6" : lvl == "lg" ? "0 4 14" : "0 0 12";
         put(out, "text_shadow", quote(std::string(geo) + " " + c)); return true;
+    }
+    if (target == "fit") { // ملاءمة الوسائط: fit:cover · contain · fill · none · down
+        static const std::map<std::string, std::string> m = {{"cover", "cover"}, {"contain", "contain"}, {"fill", "fill"}, {"none", "none"}, {"down", "scale-down"}};
+        auto it = m.find(val);
+        if (it == m.end()) { err = "ملاءمة غير معروفة '" + val + "' (fit:cover contain fill none down)" + didYouMean(val, {"cover", "contain", "fill", "none", "down"}); return false; }
+        put(out, "fit", quote(it->second)); return true;
+    }
+    if (target == "look") { // فلاتر الصور والفيديو: look:noir · look:vivid+bright110 · look:gray100+contrast120 → filter
+        static const std::map<std::string, std::string> presets = {
+            {"mono", "grayscale(100%)"}, {"noir", "grayscale(100%) contrast(125%) brightness(90%)"}, {"sepia", "sepia(80%)"},
+            {"vivid", "saturate(145%) contrast(110%)"}, {"fade", "saturate(80%) contrast(90%) brightness(110%)"},
+            {"warm", "sepia(25%) saturate(120%) hue-rotate(-10deg)"}, {"cool", "saturate(110%) hue-rotate(15deg) brightness(102%)"},
+            {"dream", "brightness(108%) contrast(88%) saturate(120%)"}, {"vintage", "sepia(35%) contrast(90%) brightness(105%) saturate(85%)"},
+            {"dramatic", "contrast(130%) saturate(90%) brightness(92%)"}};
+        struct Gr { const char* name; const char* pre; const char* post; };
+        static const Gr grs[] = {{"bright", "brightness(", "%)"}, {"contrast", "contrast(", "%)"}, {"saturate", "saturate(", "%)"}, {"hue", "hue-rotate(", "deg)"},
+                                 {"gray", "grayscale(", "%)"}, {"sepia", "sepia(", "%)"}, {"invert", "invert(", "%)"}, {"blur", "blur(", "px)"}};
+        std::vector<std::string> items(1);
+        for (char ch : val) { if (ch == '+') items.emplace_back(); else items.back() += ch; }
+        std::string css;
+        for (auto& it : items) {
+            std::string one;
+            if (it == "none") { if (items.size() != 1) { err = "look:none لا يُجمع مع غيره"; return false; } put(out, "filter", quote("none")); return true; }
+            auto pr = presets.find(it);
+            if (pr != presets.end()) one = pr->second;
+            else for (auto& g : grs) {
+                const std::string gn = g.name;
+                if (it.size() > gn.size() && it.compare(0, gn.size(), gn) == 0 && isNum(it.substr(gn.size()), gn == "hue")) { one = g.pre + it.substr(gn.size()) + g.post; break; }
+            }
+            if (one.empty()) {
+                for (auto& g : grs) if (it == g.name) { err = "'" + it + "' يحتاج رقماً (look:" + it + "120)"; return false; }
+                std::vector<std::string> pool = {"none"}; for (auto& p : presets) pool.push_back(p.first);
+                size_t hl = 0; while (hl < it.size() && std::isalpha((unsigned char)it[hl])) ++hl;
+                err = "فلتر غير معروف '" + it + "' (look:noir · look:vivid+bright110 · gray50 sepia40 hue90 invert100 blur2)" + didYouMean(it.substr(0, hl), pool); return false;
+            }
+            css += (css.empty() ? "" : " ") + one;
+        }
+        put(out, "filter", quote(css)); return true;
+    }
+    if (target == "fpos") { // نقطة تركيز الصورة عند القصّ: fpos:top · fpos:tl · fpos:30/20
+        static const std::map<std::string, std::string> m = {{"center", "50% 50%"}, {"top", "50% 0%"}, {"bottom", "50% 100%"}, {"left", "0% 50%"}, {"right", "100% 50%"},
+            {"tl", "0% 0%"}, {"tr", "100% 0%"}, {"bl", "0% 100%"}, {"br", "100% 100%"}};
+        auto it = m.find(val);
+        if (it != m.end()) { put(out, "object_position", quote(it->second)); return true; }
+        size_t sl = val.find('/');
+        if (sl != std::string::npos) {
+            const std::string x = val.substr(0, sl), y = val.substr(sl + 1);
+            if (isNum(x, false) && isNum(y, false) && std::atof(x.c_str()) <= 100 && std::atof(y.c_str()) <= 100) { put(out, "object_position", quote(x + "% " + y + "%")); return true; }
+        }
+        err = "نقطة تركيز غير معروفة '" + val + "' (fpos:top · bottom · left · right · tl · tr · bl · br · 30/20 بالنسبة المئوية)"; return false;
+    }
+    if (target == "mscrim") { // تدرّج حماية فوق الوسائط لقراءة النص: scrim:bottom · scrim:top:black/50 · scrim:full:primary/40
+        std::string dir = val, col; size_t cp = val.find(':');
+        if (cp != std::string::npos) { dir = val.substr(0, cp); col = val.substr(cp + 1); }
+        if (dir != "bottom" && dir != "top" && dir != "left" && dir != "right" && dir != "full") { err = "اتجاه تدرّج غير معروف '" + dir + "' (scrim:bottom top left right full)"; return false; }
+        std::string c = "alpha(#000000,65%)";
+        if (!col.empty() && !colorExpr(col, c, err)) return false;
+        put(out, "media_scrim", quote(dir + "|" + c)); return true;
     }
     if (kind == "s" && val == "screen") {
         const std::string k = kd.key;
