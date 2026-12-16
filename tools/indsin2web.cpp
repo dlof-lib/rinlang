@@ -361,6 +361,7 @@ const std::set<std::string> kProps = {
     "animate","duration","delay","repeat","stagger","selected","active","level","items","current","total","pages","page",
     // Pro 2
     "tip","tip_pos","hover_border","focus_bg","focus_border","scrim","dismissible","reveal","scroll_progress",
+    "object_position","media_scrim","lazy","lightbox","before","after","split","before_label","after_label","compare_alt","link_title","link_desc","link_image","embed","images","captions","gallery_min","gallery_ratio","track","artist","cover",
     "count_to","count_prefix","count_suffix","count_decimals","hotkey","route","go","delta","data","labels","page_size","speed","diameter","values"};
 // لواحق الاستجابة/الوضع الداكن: padding_md · bg_dark · width_lg …  (mobile-first، نفس نقاط توقف المحرّك)
 const char* kSuffixes[] = {"_sm","_md","_lg","_xl","_dark","_print"};
@@ -402,7 +403,7 @@ KindInfo kindInfo(const std::string& tag) {
         {"steps",{"ol","steps",false}},{"breadcrumb",{"nav","breadcrumb",false}},{"pagination",{"nav","pagination",false}},{"alert",{"div","banner",false}},
         {"tabpanel",{"div","box",false}},
         {"stat",{"div","stat",false}},{"progressring",{"div","progressring",false}},{"sparkline",{"div","sparkline",false}},{"barchart",{"div","barchart",false}},
-        {"donut",{"div","donut",false}},{"datatable",{"div","datatable",false}},{"dropdown",{"details","dropdown",false}},{"marquee",{"div","marquee",false}},{"loop",{"div","box",false}},{"view",{"div","box",false}}};
+        {"donut",{"div","donut",false}},{"datatable",{"div","datatable",false}},{"dropdown",{"details","dropdown",false}},{"marquee",{"div","marquee",false}},{"compare",{"div","compare",false}},{"linkcard",{"div","linkcard",false}},{"gallery",{"div","gallery",false}},{"audioplayer",{"div","audioplayer",false}},{"loop",{"div","box",false}},{"view",{"div","box",false}}};
     std::string k; for (char c : tag) k += (char)tolower((unsigned char)c);
     auto it = m.find(k);
     if (it != m.end()) return it->second;
