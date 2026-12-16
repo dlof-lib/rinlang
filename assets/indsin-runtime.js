@@ -86,13 +86,13 @@ const IN = (() => {
     for (let n = 1; n <= total; n++) { if (!shown.has(n)) continue; if (n - prev > 1) { const e = mk("span", "", "…"); e.style.alignSelf = "center"; el.appendChild(e); } btn(String(n), n, false, n === cur); prev = n; }
     btn("›", cur + 1, cur === total);
   }
-  const ANIM_INF = new Set(["pulse", "spin", "float", "blink"]);
+  const ANIM_INF = new Set(["pulse", "spin", "float", "blink", "kenburns"]);
   function applyAnim(el) {
     const d = el.dataset, name = d.anim, kids = d.stagger ? Array.from(el.children) : [el];
     kids.forEach((t, i) => {
       if (!name) { t.style.animation = ""; return; }
       const inf = ANIM_INF.has(name), dl = (Number(d.animDelay) || 0) + (d.stagger ? i * Number(d.stagger) : 0);
-      t.style.animation = "in-" + name + " " + (d.animDur || (inf ? 1200 : 400)) + "ms ease " + dl + "ms " + (d.animRep || (inf ? "infinite" : "1")) + " both";
+      t.style.animation = "in-" + name + " " + (d.animDur || (name === "kenburns" ? 14000 : inf ? 1200 : 400)) + "ms ease " + dl + "ms " + (d.animRep || (inf ? "infinite" : "1")) + (name === "kenburns" ? " alternate" : "") + " both";
     });
   }
   const TRD = {instant: 0, fast: 120, normal: 250, slow: 400, slower: 600};
@@ -270,6 +270,24 @@ const IN = (() => {
     tip_pos: (el, v) => { el.dataset.tipPos = v; },
     hover_border: (el, v) => { setS(el, "--h-bd", col(v)); cls(el, "in-hbd"); trans(el); },
     focus_bg: (el, v) => { setS(el, "--f-bg", bgCss(v)); cls(el, "in-fbg"); trans(el); }, focus_border: (el, v) => { setS(el, "--f-bd", col(v)); cls(el, "in-fbd"); trans(el); },
+    // ---- وسائط (Fx Media): نقطة تركيز · تحميل كسول · تدرّج حماية · تكبير · مقارنة قبل/بعد ----
+    link_title: (el, v) => { el.dataset.lcTitle = v; if (kind(el) === "linkcard") renderLinkCard(el); }, link_desc: (el, v) => { el.dataset.lcDesc = v; if (kind(el) === "linkcard") renderLinkCard(el); },
+    link_image: (el, v) => { el.dataset.lcImage = v; if (kind(el) === "linkcard") renderLinkCard(el); }, embed: (el, v) => { el.dataset.lcEmbed = truthy(v) ? "1" : ""; if (kind(el) === "linkcard") renderLinkCard(el); },
+    images: (el, v) => { el.dataset.galImages = Array.isArray(v) ? v.join("|") : String(v); if (kind(el) === "gallery") renderGallery(el); }, captions: (el, v) => { el.dataset.galCaptions = Array.isArray(v) ? v.join("|") : String(v); if (kind(el) === "gallery") renderGallery(el); },
+    gallery_min: (el, v) => setS(el, "--gmin", num(v) + "px"), gallery_ratio: (el, v) => setS(el, "--gar", String(v).replace(":", "/")),
+    track: (el, v) => { el.dataset.auTitle = v; if (kind(el) === "audioplayer") renderAudio(el); }, artist: (el, v) => { el.dataset.auArtist = v; if (kind(el) === "audioplayer") renderAudio(el); },
+    cover: (el, v) => { el.dataset.auCover = v; if (kind(el) === "audioplayer") renderAudio(el); },
+    object_position: (el, v) => setS(el, "object-position", v),
+    lazy: (el, v) => { if (truthy(v)) { el.setAttribute("loading", "lazy"); el.setAttribute("decoding", "async"); } else { el.removeAttribute("loading"); } },
+    media_scrim: (el, v) => { const s = String(v), i = s.indexOf("|"), dir = i < 0 ? s : s.slice(0, i), c = col(i < 0 ? "alpha(#000000,65%)" : s.slice(i + 1)), g = {bottom: "to top", top: "to bottom", left: "to right", right: "to left"}[dir];
+      setS(el, "--in-mscrim", dir === "full" || !g ? c : "linear-gradient(" + g + "," + c + ",transparent 70%)"); cls(el, "in-mscrim"); },
+    lightbox: (el, v) => { if (v === false || v === "false" || v === "" || v == null) { delete el.dataset.lightbox; el.style.cursor = ""; return; }
+      el.dataset.lightbox = (v === true || v === "true") ? "default" : String(v); el.style.cursor = "zoom-in"; el.setAttribute("aria-haspopup", "dialog");
+      if (!/^(A|BUTTON|INPUT)$/.test(el.tagName) && !el.hasAttribute("tabindex")) el.tabIndex = 0; lbInstall(); },
+    before: (el, v) => { el.dataset.cmpBefore = v; if (kind(el) === "compare") renderCompare(el); }, after: (el, v) => { el.dataset.cmpAfter = v; if (kind(el) === "compare") renderCompare(el); },
+    split: (el, v) => { el.dataset.cmpSplit = num(v); if (el._cmpSet) el._cmpSet(num(v)); },
+    before_label: (el, v) => { el.dataset.cmpBeforeLabel = v; if (kind(el) === "compare") renderCompare(el); }, after_label: (el, v) => { el.dataset.cmpAfterLabel = v; if (kind(el) === "compare") renderCompare(el); },
+    compare_alt: (el, v) => { el.dataset.cmpAlt = v; if (kind(el) === "compare") renderCompare(el); },
     scrim: (el, v) => el.classList.toggle("in-scrim", truthy(v)), dismissible: (el, v) => { if (truthy(v)) el.setAttribute("data-dismiss", ""); else el.removeAttribute("data-dismiss"); },
     reveal: (el, v) => { if (v === false || v === "false" || v === "none") { el.dataset.reveal = ""; el.style.opacity = ""; return; } if (el.dataset.reveal) return; el.dataset.reveal = v === true || v === "true" ? "slideUp" : String(v); if (!REDUCED() && io) el.style.opacity = "0"; observe(el); },
     scroll_progress: (el, v) => { if (!truthy(v)) return; if (!spEls.includes(el)) spEls.push(el); if (!spOn) { spOn = true; window.addEventListener("scroll", spUpdate, {passive: true}); window.addEventListener("resize", spUpdate); } spUpdate(); },
@@ -361,6 +379,143 @@ const IN = (() => {
       pb.addEventListener("click", () => { t.page--; renderTable(el); }); nb.addEventListener("click", () => { t.page++; renderTable(el); }); nav.append(pb, nb); f.append(info, nav); el.appendChild(f); }
   }
   function initDropdown(el) { if (el._dd) return; el._dd = 1; const pn = mk("div", "in-dd-panel"); Array.from(el.children).forEach(c => { if (c.tagName !== "SUMMARY") pn.appendChild(c); }); el.appendChild(pn); }
+  // ---- Fx Media: Lightbox (تكبير بملء الشاشة مع تنقّل ومجموعات) ----
+  let LB = null;
+  const lbImg = el => el.tagName === "IMG" ? el : el.querySelector("img");
+  const LBSEL = "[data-lightbox], .in-gallery img", lbG = x => x.dataset.lightbox || (x.closest(".in-gallery") ? "gal:" + (x.closest(".in-gallery").id || "") : "default");
+  const lbList = g => Array.from(document.querySelectorAll(LBSEL)).filter(x => lbG(x) === g && lbImg(x) && x.getClientRects().length);
+  function lbClose() { if (!LB) return; const { ov, back, onKey } = LB; document.removeEventListener("keydown", onKey, true); ov.remove(); document.documentElement.classList.remove("in-lb-lock"); LB = null; if (back && back.focus) try { back.focus({ preventScroll: true }); } catch (e) {} }
+  function lbOpen(el) {
+    const g = lbG(el), list = lbList(g); if (!list.length) return; lbClose();
+    let i = Math.max(0, list.indexOf(el)); const rtl = getComputedStyle(el).direction === "rtl";
+    const ov = mk("div", "in-lb"), im = mk("img", "in-lb-img"), cap = mk("div", "in-lb-cap"), cnt = mk("div", "in-lb-count"),
+      x = mk("button", "in-lb-btn in-lb-x", "×"), dl = mk("a", "in-lb-btn in-lb-dl", "⭳"), lf = mk("button", "in-lb-btn in-lb-l", "‹"), rt = mk("button", "in-lb-btn in-lb-r", "›");
+    ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true"); ov.setAttribute("aria-label", "Image viewer");
+    [x, lf, rt].forEach(b => { b.type = "button"; }); x.setAttribute("aria-label", "Close"); lf.setAttribute("aria-label", rtl ? "Next" : "Previous"); rt.setAttribute("aria-label", rtl ? "Previous" : "Next");
+    im.draggable = false; dl.setAttribute("aria-label", "Download"); dl.setAttribute("download", ""); ov.append(im, cap, cnt, x, dl, lf, rt); document.body.appendChild(ov); document.documentElement.classList.add("in-lb-lock");
+    const show = k => { i = (k + list.length) % list.length; const t = lbImg(list[i]); im.classList.remove("is-zoom"); im.style.transformOrigin = ""; im.style.removeProperty("--tx"); im.style.removeProperty("--ty"); im.src = t.currentSrc || t.src; dl.href = im.src; im.alt = t.alt || ""; cap.textContent = t.alt || "";
+      cnt.textContent = list.length > 1 ? (i + 1) + " / " + list.length : ""; lf.hidden = rt.hidden = list.length < 2;
+      [i + 1, i - 1].forEach(j => { const n = lbImg(list[(j + list.length) % list.length]); if (n) { const p = new Image(); p.src = n.currentSrc || n.src; } }); };
+    const step = d => show(i + d), dirNext = rtl ? -1 : 1;
+    const onKey = e => {
+      if (e.key === "Escape") { e.preventDefault(); lbClose(); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); step(dirNext); } else if (e.key === "ArrowLeft") { e.preventDefault(); step(-dirNext); }
+      else if (e.key === "Tab") { const f = [x, dl, lf, rt].filter(b => !b.hidden), k = f.indexOf(document.activeElement); e.preventDefault(); f[(k + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus(); } };
+    document.addEventListener("keydown", onKey, true);
+    x.addEventListener("click", lbClose); lf.addEventListener("click", () => step(-dirNext)); rt.addEventListener("click", () => step(dirNext));
+    ov.addEventListener("click", e => { if (e.target === ov || e.target === cap) lbClose(); });
+    let pan = null, moved = 0;
+    im.addEventListener("pointerdown", e => { if (!im.classList.contains("is-zoom")) return; e.stopPropagation(); pan = { x: e.clientX, y: e.clientY, tx: parseFloat(im.style.getPropertyValue("--tx")) || 0, ty: parseFloat(im.style.getPropertyValue("--ty")) || 0 }; moved = 0; try { im.setPointerCapture(e.pointerId); } catch (x) {} im.classList.add("is-drag"); });
+    im.addEventListener("pointermove", e => { if (!pan) return; const dx = e.clientX - pan.x, dy = e.clientY - pan.y; moved = Math.max(moved, Math.abs(dx) + Math.abs(dy)); im.style.setProperty("--tx", (pan.tx + dx / 2) + "px"); im.style.setProperty("--ty", (pan.ty + dy / 2) + "px"); });
+    const panEnd = () => { pan = null; im.classList.remove("is-drag"); }; im.addEventListener("pointerup", panEnd); im.addEventListener("pointercancel", panEnd);
+    im.addEventListener("click", e => { if (moved > 4) { moved = 0; return; } const r = im.getBoundingClientRect(); if (!im.classList.contains("is-zoom")) im.style.transformOrigin = ((e.clientX - r.left) / r.width * 100) + "% " + ((e.clientY - r.top) / r.height * 100) + "%"; else { im.style.removeProperty("--tx"); im.style.removeProperty("--ty"); } im.classList.toggle("is-zoom"); });
+    let sx = null; ov.addEventListener("pointerdown", e => { sx = e.clientX; }); ov.addEventListener("pointerup", e => { if (sx != null && !im.classList.contains("is-zoom") && Math.abs(e.clientX - sx) > 60 && list.length > 1) step(e.clientX < sx ? dirNext : -dirNext); sx = null; });
+    LB = { ov, back: document.activeElement, onKey }; show(i); x.focus({ preventScroll: true });
+  }
+  function lbInstall() {
+    if (window.__inLb) return; window.__inLb = 1; document.querySelectorAll(".in-gallery img").forEach(i => { if (!i.hasAttribute("tabindex")) i.tabIndex = 0; });
+    document.addEventListener("click", e => { const t = e.target.closest && e.target.closest(LBSEL); if (!t || e.defaultPrevented) return; e.preventDefault(); lbOpen(t); });
+    document.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches(LBSEL) && !LB) { e.preventDefault(); lbOpen(e.target); } });
+  }
+  // ---- Fx Media: مقارنة قبل/بعد (مقبض يُسحب أو يُحرَّك بالأسهم) ----
+  function renderCompare(el) {
+    const d = el.dataset; if (!d.cmpBefore && !d.cmpAfter) return;
+    if (!el._cmp) {
+      el._cmp = 1; el.setAttribute("dir", "ltr");
+      const a = mk("img", "in-cmp-img"), b = mk("img", "in-cmp-img in-cmp-top"), h = mk("div", "in-cmp-handle"), kn = mk("div", "in-cmp-knob", "↔"), lb = mk("span", "in-cmp-lab in-cmp-lab-b"), la = mk("span", "in-cmp-lab in-cmp-lab-a");
+      a.alt = b.alt = ""; a.draggable = b.draggable = false; h.setAttribute("role", "slider"); h.tabIndex = 0; h.setAttribute("aria-valuemin", "0"); h.setAttribute("aria-valuemax", "100"); h.appendChild(kn);
+      el.append(a, b, lb, la, h); el._cmpN = { a, b, h, lb, la };
+      const set = p => { p = Math.max(0, Math.min(100, Number(p) || 0)); el.style.setProperty("--cmp", p + "%"); h.setAttribute("aria-valuenow", Math.round(p)); el._cmpP = p; };
+      el._cmpSet = set; set(d.cmpSplit == null || d.cmpSplit === "" ? 50 : d.cmpSplit);
+      const at = e => { const r = el.getBoundingClientRect(); return r.width ? (e.clientX - r.left) / r.width * 100 : 50; };
+      el.addEventListener("pointerdown", e => { if (e.button) return; try { el.setPointerCapture(e.pointerId); } catch (x) {} el._cmpDrag = 1; set(at(e)); h.focus({ preventScroll: true }); });
+      el.addEventListener("pointermove", e => { if (el._cmpDrag) set(at(e)); });
+      const end = () => { el._cmpDrag = 0; }; el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
+      h.addEventListener("keydown", e => { const s = e.shiftKey ? 10 : 2; let p = el._cmpP;
+        if (e.key === "ArrowLeft" || e.key === "ArrowDown") p -= s; else if (e.key === "ArrowRight" || e.key === "ArrowUp") p += s; else if (e.key === "Home") p = 0; else if (e.key === "End") p = 100; else return; e.preventDefault(); set(p); });
+    }
+    const n = el._cmpN; n.b.src = d.cmpBefore || ""; n.a.src = d.cmpAfter || "";
+    n.lb.textContent = d.cmpBeforeLabel || ""; n.la.textContent = d.cmpAfterLabel || ""; n.lb.hidden = !n.lb.textContent; n.la.hidden = !n.la.textContent;
+    n.h.setAttribute("aria-label", d.cmpAlt || "Before / after comparison");
+  }
+  // ---- Fx Media: بطاقة رابط (LinkCard) — آمنة، تتعرّف على YouTube/Vimeo، تشغيل داخلي اختياري، مشاركة/نسخ ----
+  function lcInfo(raw) {
+    let u; try { u = new URL(String(raw), location.href); } catch (e) { return null; }
+    if (!/^(https?:|mailto:|tel:)$/.test(u.protocol)) return null;
+    const h = u.hostname.replace(/^www\./, ""); let prov = "", id = "";
+    if (/^(m\.)?youtube\.com$/.test(h)) { if (u.pathname === "/watch") id = u.searchParams.get("v") || ""; else { const m = /^\/(shorts|embed|live)\/([\w-]{6,20})/.exec(u.pathname); if (m) id = m[2]; } prov = id ? "YouTube" : ""; }
+    else if (h === "youtu.be") { id = u.pathname.slice(1).split("/")[0]; prov = id ? "YouTube" : ""; }
+    else if (h === "vimeo.com") { const m = /^\/(\d{5,12})/.exec(u.pathname); if (m) { id = m[1]; prov = "Vimeo"; } }
+    if (prov && !/^[\w-]+$/.test(id)) prov = "";
+    const embed = prov === "YouTube" ? "https://www.youtube-nocookie.com/embed/" + id + "?autoplay=1&rel=0" : prov === "Vimeo" ? "https://player.vimeo.com/video/" + id + "?autoplay=1" : "";
+    return { href: u.href, host: u.protocol === "http:" || u.protocol === "https:" ? h : u.protocol.slice(0, -1), prov, embed, web: /^https?:$/.test(u.protocol) };
+  }
+  function renderLinkCard(el) {
+    const d = el.dataset, info = lcInfo(d.lcHref || ""); el.textContent = ""; el._lc = 1;
+    const title = d.lcTitle || (info ? info.host : d.lcHref || ""), body = mk("div", "in-lc-body");
+    const media = d.lcImage ? mk("img", "in-lc-img") : null;
+    if (media) { media.src = d.lcImage; media.alt = ""; media.loading = "lazy"; media.decoding = "async"; }
+    const site = mk("span", "in-lc-site", info ? (info.prov ? info.prov + " · " + info.host : info.host) : ""), t = mk("strong", "in-lc-title", title), ds = mk("span", "in-lc-desc", d.lcDesc || "");
+    body.append(site, t, ds); ds.hidden = !d.lcDesc; site.hidden = !info;
+    let main;
+    if (info) { main = mk("a", "in-lc-main"); main.href = info.href; if (info.web) { main.target = "_blank"; main.rel = "noopener noreferrer"; } }
+    else main = mk("div", "in-lc-main");
+    if (media) { const w = mk("span", "in-lc-media"); w.appendChild(media); if (info && info.prov) w.appendChild(mk("span", "in-lc-play", "▶")); main.appendChild(w); }
+    main.appendChild(body); el.appendChild(main);
+    if (!info) return;
+    if (d.lcEmbed && info.embed && media) {
+      const w = main.querySelector(".in-lc-media");
+      main.addEventListener("click", e => { if (!e.target.closest(".in-lc-media") || el._lcOn) return; e.preventDefault(); el._lcOn = 1;
+        const f = document.createElement("iframe"); f.src = info.embed; f.className = "in-lc-frame"; f.title = title; f.loading = "lazy"; f.referrerPolicy = "strict-origin-when-cross-origin";
+        f.allow = "autoplay; fullscreen; picture-in-picture; encrypted-media"; f.setAttribute("allowfullscreen", ""); f.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation allow-popups");
+        w.textContent = ""; w.appendChild(f); });
+    }
+    const act = mk("button", "in-lc-act", "⤴"); act.type = "button"; act.setAttribute("aria-label", "Share link");
+    act.addEventListener("click", async () => { const ok = () => { act.textContent = "✓"; setTimeout(() => { act.textContent = "⤴"; }, 1400); };
+      try { if (navigator.share) { await navigator.share({ title, url: info.href }); return; } await navigator.clipboard.writeText(info.href); ok(); } catch (e) { if (e && e.name !== "AbortError") { try { await navigator.clipboard.writeText(info.href); ok(); } catch (x) {} } } });
+    el.appendChild(act);
+  }
+  // ---- Fx Media: Gallery (شبكة صور بمعرض مدمج) ----
+  function renderGallery(el) {
+    const d = el.dataset; if (d.galImages == null) return;
+    const urls = d.galImages.split(d.galImages.includes("|") ? "|" : ",").map(x => x.trim()).filter(Boolean), caps = (d.galCaptions || "").split("|"); el.textContent = "";
+    urls.forEach((u, i) => { const im = mk("img", "in-gal-img"); im.src = u; im.alt = (caps[i] || "").trim(); im.loading = "lazy"; im.decoding = "async"; im.tabIndex = 0; el.appendChild(im); });
+    lbInstall();
+  }
+  // ---- Fx Media: AudioPlayer (واجهة مخصّصة: تشغيل · بحث · ±10/30ث · سرعة · وسائط النظام) ----
+  const AU = new Set(), SPEEDS = [1, 1.25, 1.5, 2, 0.75];
+  const fmtT = s => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+  function auOk(raw) { raw = String(raw || ""); if (/^data:audio\//i.test(raw)) return raw; try { const u = new URL(raw, location.href); return /^(https?:|blob:)$/.test(u.protocol) ? u.href : null; } catch (e) { return null; } }
+  function renderAudio(el) {
+    const d = el.dataset; if (!d.auSrc && !el._au) return;
+    if (!el._au) {
+      el._au = 1; el.setAttribute("role", "group");
+      const a = document.createElement("audio"); a.preload = "metadata";
+      const cv = mk("img", "in-au-cover"), meta = mk("div", "in-au-meta"), tt = mk("strong", "in-au-title"), ar = mk("span", "in-au-artist"), er = mk("span", "in-au-err"),
+        top = mk("div", "in-au-top"), bar = mk("div", "in-au-bar"), pl = mk("button", "in-au-btn in-au-play", "▶"), bk = mk("button", "in-au-btn in-au-skip", "-10"), fw = mk("button", "in-au-btn in-au-skip", "+30"),
+        sp = mk("button", "in-au-btn in-au-speed", "1×"), rg = mk("input", "in-au-seek"), tm = mk("span", "in-au-time", "0:00 / 0:00");
+      [pl, bk, fw, sp].forEach(b => { b.type = "button"; }); pl.setAttribute("aria-label", "Play"); bk.setAttribute("aria-label", "Back 10 seconds"); fw.setAttribute("aria-label", "Forward 30 seconds"); sp.setAttribute("aria-label", "Playback speed");
+      rg.type = "range"; rg.min = 0; rg.max = 1000; rg.step = 1; rg.value = 0; rg.setAttribute("aria-label", "Seek"); rg.setAttribute("dir", "ltr"); tm.setAttribute("dir", "ltr"); er.hidden = true; er.textContent = "Audio unavailable"; cv.alt = ""; cv.hidden = true;
+      meta.append(tt, ar); top.append(cv, meta); bar.append(pl, bk, rg, tm, fw, sp); el.append(top, bar, er, a); el._auN = { a, cv, tt, ar, er, pl, rg, tm, sp };
+      const upd = () => { const dur = isFinite(a.duration) ? a.duration : 0; tm.textContent = fmtT(a.currentTime) + " / " + fmtT(dur); if (!el._auDrag) rg.value = dur ? a.currentTime / dur * 1000 : 0; rg.style.setProperty("--pct", (rg.value / 10) + "%"); rg.setAttribute("aria-valuetext", tm.textContent); };
+      const ms = navigator.mediaSession;
+      a.addEventListener("play", () => { AU.forEach(o => { if (o !== a) o.pause(); }); AU.add(a); pl.textContent = "❚❚"; pl.setAttribute("aria-label", "Pause"); el.classList.add("is-playing");
+        if (ms && window.MediaMetadata) { try { ms.metadata = new MediaMetadata({ title: d.auTitle || "", artist: d.auArtist || "", artwork: d.auCover ? [{ src: d.auCover }] : [] }); ms.setActionHandler("play", () => a.play()); ms.setActionHandler("pause", () => a.pause());
+          ms.setActionHandler("seekbackward", () => { a.currentTime = Math.max(0, a.currentTime - 10); }); ms.setActionHandler("seekforward", () => { a.currentTime = Math.min(a.duration || 0, a.currentTime + 30); }); } catch (e) {} } });
+      const stop = () => { pl.textContent = "▶"; pl.setAttribute("aria-label", "Play"); el.classList.remove("is-playing"); };
+      a.addEventListener("pause", stop); a.addEventListener("ended", () => { stop(); upd(); }); ["timeupdate", "loadedmetadata", "durationchange"].forEach(ev => a.addEventListener(ev, upd));
+      a.addEventListener("error", () => { el.classList.add("is-error"); er.hidden = false; });
+      pl.addEventListener("click", () => { if (a.paused) a.play().catch(() => { el.classList.add("is-error"); er.hidden = false; }); else a.pause(); });
+      bk.addEventListener("click", () => { a.currentTime = Math.max(0, a.currentTime - 10); }); fw.addEventListener("click", () => { a.currentTime = Math.min(a.duration || 0, a.currentTime + 30); });
+      sp.addEventListener("click", () => { a.playbackRate = SPEEDS[(SPEEDS.indexOf(a.playbackRate) + 1) % SPEEDS.length]; sp.textContent = a.playbackRate + "×"; });
+      rg.addEventListener("input", () => { el._auDrag = 1; if (isFinite(a.duration)) a.currentTime = rg.value / 1000 * a.duration; upd(); }); rg.addEventListener("change", () => { el._auDrag = 0; });
+      upd();
+    }
+    const n = el._auN, ok = auOk(d.auSrc);
+    if (ok) { if (n.a.getAttribute("src") !== ok) { n.a.src = ok; el.classList.remove("is-error"); n.er.hidden = true; } } else if (d.auSrc) { el.classList.add("is-error"); n.er.hidden = false; }
+    n.tt.textContent = d.auTitle || ""; n.ar.textContent = d.auArtist || ""; n.ar.hidden = !d.auArtist;
+    if (d.auCover) { n.cv.src = d.auCover; n.cv.hidden = false; } else n.cv.hidden = true;
+  }
   function initMarquee(el) { if (el._mq) return; el._mq = 1; const tr = mk("div", "in-marquee-track"); while (el.firstChild) tr.appendChild(el.firstChild); const cl = tr.cloneNode(true); cl.setAttribute("aria-hidden", "true"); el.append(tr, cl); }
   const fmtN = (n, d) => new Intl.NumberFormat(undefined, {minimumFractionDigits: d, maximumFractionDigits: d}).format(n);
   function countTo(el, to) {
@@ -381,6 +536,8 @@ const IN = (() => {
   wrapK("label", "progressring", (el, v) => { el.dataset.rl = v == null ? "" : v; renderRing(el); });
   wrapK("columns", "datatable", (el, v) => { el.dataset.cols = JSON.stringify(typeof v === "string" ? v.split(",").map(x => x.trim()) : (v || [])); renderTable(el); });
   wrapK("rows", "datatable", (el, v) => { el.dataset.rows = JSON.stringify(v || []); renderTable(el); });
+  wrapK("href", "linkcard", (el, v) => { el.dataset.lcHref = v; renderLinkCard(el); });
+  wrapK("src", "audioplayer", (el, v) => { el.dataset.auSrc = v; renderAudio(el); });
   wrapK("filter", "datatable", (el, v) => { el.dataset.q = v == null ? "" : String(v); if (el._t) el._t.page = 0; renderTable(el); });
   wrapK("title", "dropdown", (el, v) => { let sm = el.querySelector(":scope>summary"); if (!sm) { sm = mk("summary", ""); el.prepend(sm); } sm.textContent = v == null ? "" : String(v); });
   const _open = P.open; P.open = (el, v) => { _open(el, v); if (kind(el) === "dialog" && truthy(v)) { if (!el.hasAttribute("tabindex")) el.tabIndex = -1; setTimeout(() => { try { el.focus({preventScroll: true}); } catch (e) {} }, 0); } };
@@ -765,7 +922,7 @@ const IN = (() => {
     SS = S;
     B = sortB(bindings);;
     try { const t = localStorage.getItem("in-theme"); if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t); } catch (e) {}
-    document.querySelectorAll(".in-marquee").forEach(initMarquee);
+    document.querySelectorAll(".in-marquee").forEach(initMarquee); if (document.querySelector(".in-gallery")) lbInstall();
     document.querySelectorAll("details.in-dropdown").forEach(initDropdown);
     let rq = 0; const redo = () => { if (rq) return; rq = requestAnimationFrame(() => { rq = 0; epoch++; run(); }); };
     window.addEventListener("resize", redo); try { window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redo); } catch (e) {}
@@ -787,7 +944,7 @@ const IN = (() => {
     const nb = sortB(bindings);
     nb.forEach(b => { if (/^(bg|background)(_|$)/.test(b[1])) { const e = $(b[0]); if (e) e.dataset.hasBg = "1"; } });
     B = B.concat(nb);
-    if (root && root.querySelectorAll) { root.querySelectorAll(".in-marquee").forEach(initMarquee); root.querySelectorAll("details.in-dropdown").forEach(initDropdown); }
+    if (root && root.querySelectorAll) { root.querySelectorAll(".in-marquee").forEach(initMarquee); if (document.querySelector(".in-gallery")) lbInstall(); root.querySelectorAll("details.in-dropdown").forEach(initDropdown); }
     handlers.forEach(attachHandler);
     runList(nb);
   }
