@@ -539,7 +539,7 @@ object RinSyntaxHighlighter {
     /** يحدّد ملف تعريف اللغة المناسب حسب امتداد الملف (بلا نقطة، بحروف صغيرة). */
     private fun profileFor(extension: String): LangProfile = when (extension.lowercase()) {
         "rin" -> rinProfile
-        "indsin" -> indsinProfile
+        "indsin", "inss" -> indsinProfile // .inss = مكتبة indsin بصيغة الوسوم
         "c", "h", "cpp", "cc", "cxx", "hpp", "hh" -> cppProfile
         "kt", "kts" -> kotlinProfile
         "java" -> javaProfile
@@ -547,7 +547,7 @@ object RinSyntaxHighlighter {
         "js", "mjs", "jsx", "ts", "tsx" -> jsProfile
         "html", "htm", "xml" -> htmlProfile
         "css" -> cssProfile
-        "json" -> jsonProfile
+        "json", "inson" -> jsonProfile // .inson = مكتبة indsin بصيغة JSON
         "sql" -> sqlProfile
         "sh", "bash" -> shellProfile
         "passkit" -> passkitProfile
