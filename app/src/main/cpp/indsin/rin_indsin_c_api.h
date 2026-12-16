@@ -2,6 +2,7 @@
 // existing conventions (malloc'd char* results freed via rin_free_string, extern "C").
 #pragma once
 #include "../rin_c_api.h"
+#include "rin_indsin_plugin.h" // indsin_native_fn (دوال المكتبات الأصلية)
 
 #ifdef __cplusplus
 extern "C" {
@@ -217,6 +218,18 @@ RIN_API char* rin_indsin_space_report_json(void* session, const char* name);    
 RIN_API int   rin_indsin_scroll_to(void* session, const char* name, double x, double y); // ScrollTo + إعادة تخطيط (1 = تم)
 RIN_API void  rin_indsin_set_scroll_window(void* session, double scrollX, double scrollY); // يحدّث fixed/sticky لإزاحة تمرير الصفحة
 RIN_API char* rin_indsin_validate_theme_json(const char* themeName);            // WCAG report for a theme
+
+// ---- مكتبات indsin (.inss/.inson) — docs/indsin_libraries.md ----
+// تُستدعى قبل إنشاء الجلسات. <Use lib="x" /> يُحَل نسبةً إلى base_dir ثم مسارات البحث ثم INDSIN_LIB_PATH.
+RIN_API void  rin_indsin_lib_set_base_dir(const char* dir);
+RIN_API void  rin_indsin_lib_add_path(const char* dir);
+RIN_API void  rin_indsin_lib_allow_native(int on);      // السماح بتحميل مكتبات cpp المشتركة (تنفيذ شيفرة!) — الافتراضي: لا
+// يسجّل دالة أصلية lib.name (ABI في rin_indsin_plugin.h: وسائط/نتيجة JSON). يستعملها مضيف C# (bindings/dotnet) وأي مضيف C. 0 = نجاح.
+RIN_API int   rin_indsin_lib_register_fn(const char* lib, const char* name, indsin_native_fn fn, void* user);
+// {"libs":[{"name","version"}],"natives":["lib.fn",…],"diagnostics":[{"level","lib","message"}]} — free بـ rin_free_string.
+RIN_API char* rin_indsin_lib_state_json(void);
+// معلومات مكتبة بالاسم أو المسار: {"name","version","components":[…],…} أو {"error":"…"} — free بـ rin_free_string.
+RIN_API char* rin_indsin_lib_info_json(const char* nameOrPath);
 
 #ifdef __cplusplus
 }
