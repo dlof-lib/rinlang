@@ -56,6 +56,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "rin_indsin_lib.h" // مكتبات indsin (.inss/.inson): <Use lib="…" /> — docs/indsin_libraries.md
 #include "rin_indsin_fx.h" // Fx: s="p16 r20 bg:primary-10" — انظر docs/indsin_fx.md
 
 namespace indsin {
@@ -2027,6 +2028,7 @@ private:
                     std::string nm = ext.substr(p, e - p); p = e + 1;
                     if (nm.empty()) continue;
                     auto base = ctx.styles.find(nm);
+                    if (base == ctx.styles.end() && nm.find('-') != std::string::npos) { std::string alt = nm; for (auto& ch : alt) if (ch == '-') ch = '_'; base = ctx.styles.find(alt); }
                     if (base == ctx.styles.end()) fail("<Style#" + id + "> extends unknown style '" + nm + "' (declare it first)", startLine);
                     for (auto& a : base->second) put1(a);
                 }
@@ -2150,6 +2152,10 @@ private:
                         std::string nm = cv.substr(p, e - p); p = e + 1;
                         if (nm.empty()) continue;
                         auto st = ctx.styles.find(nm);
+                        if (st == ctx.styles.end() && nm.find('-') != std::string::npos) { // مكتبات css: .acme-chip ⇒ <Style#acme_chip>
+                            std::string alt = nm; for (auto& ch : alt) if (ch == '-') ch = '_';
+                            st = ctx.styles.find(alt);
+                        }
                         if (st == ctx.styles.end()) fail("unknown style '" + nm + "' in class= (declare <Style#" + nm + " … /> first)", startLine);
                         for (auto& a : st->second) {
                             bool replaced = false;
@@ -2689,7 +2695,11 @@ inline bool usesFieldHeadRing(const std::string& src) {
 }
 
 namespace detail {
-inline std::string desugarWith(const std::string& source, Ctx& ctx) {
+inline std::string desugarWith(const std::string& userSource, Ctx& ctx) {
+    // مكتبات indsin: <Use lib="…" /> و<Import src="x.inss|x.inson" /> تُحذَف (الأسطر محفوظة) وتُسبَق وسومها المسطّحة بالمصدر
+    std::string source;
+    try { source = lib::expandUses(userSource); }
+    catch (const lib::LibError& e) { throw TagError{e.message, e.line}; }
     std::string pre;
     if (usesBuiltinComponent(source)) pre += builtinPrelude();
     if (usesCalendar(source)) pre += calendarLibPrelude();
