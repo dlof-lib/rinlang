@@ -133,3 +133,6 @@ chip(a,b)        ← النمط 'chip' يحتاج 1 وسيط/وسائط لا 2
 
 ## ما يتجاهله كل مضيف
 `dark: hover: press: focus:` و`lh ls glow pattern blur glass anim…` سمات ويب/محرّك؛ المحرّك الأصلي يتجاهل ما لا يرسمه بأمان (تُحفَظ كسمات بيانات). `indsin check` يحذّر عند اجتماع `dark:` بلا قيمة أساسية.
+
+## وسائط
+رموز `fit fpos look scrim lightbox lazy kenburns` وعنصر `<Compare>`: انظر [indsin_media_fx.md](indsin_media_fx.md).
