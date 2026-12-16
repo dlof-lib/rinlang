@@ -273,10 +273,25 @@ const IN = (() => {
     // ---- وسائط (Fx Media): نقطة تركيز · تحميل كسول · تدرّج حماية · تكبير · مقارنة قبل/بعد ----
     link_title: (el, v) => { el.dataset.lcTitle = v; if (kind(el) === "linkcard") renderLinkCard(el); }, link_desc: (el, v) => { el.dataset.lcDesc = v; if (kind(el) === "linkcard") renderLinkCard(el); },
     link_image: (el, v) => { el.dataset.lcImage = v; if (kind(el) === "linkcard") renderLinkCard(el); }, embed: (el, v) => { el.dataset.lcEmbed = truthy(v) ? "1" : ""; if (kind(el) === "linkcard") renderLinkCard(el); },
-    images: (el, v) => { el.dataset.galImages = Array.isArray(v) ? v.join("|") : String(v); if (kind(el) === "gallery") renderGallery(el); }, captions: (el, v) => { el.dataset.galCaptions = Array.isArray(v) ? v.join("|") : String(v); if (kind(el) === "gallery") renderGallery(el); },
+    images: (el, v) => { el.dataset.galImages = Array.isArray(v) ? v.join("|") : String(v); if (kind(el) === "gallery") renderGallery(el); else if (kind(el) === "slideshow") renderSlides(el); }, captions: (el, v) => { el.dataset.galCaptions = Array.isArray(v) ? v.join("|") : String(v); if (kind(el) === "gallery") renderGallery(el); else if (kind(el) === "slideshow") renderSlides(el); },
     gallery_min: (el, v) => setS(el, "--gmin", num(v) + "px"), gallery_ratio: (el, v) => setS(el, "--gar", String(v).replace(":", "/")),
     track: (el, v) => { el.dataset.auTitle = v; if (kind(el) === "audioplayer") renderAudio(el); }, artist: (el, v) => { el.dataset.auArtist = v; if (kind(el) === "audioplayer") renderAudio(el); },
     cover: (el, v) => { el.dataset.auCover = v; if (kind(el) === "audioplayer") renderAudio(el); },
+    shimmer: (el, v) => { if (!truthy(v)) { el.classList.remove("in-shim"); return; } const vid = el.tagName === "VIDEO"; if (!vid && el.tagName !== "IMG") return;
+      if (!vid && el.getAttribute("src") && el.complete && el.naturalWidth) return; el.classList.add("in-shim");
+      const ev = vid ? "loadeddata" : "load", done = e => { if (e && e.type === "error" && !el.getAttribute("src")) return; el.classList.remove("in-shim"); el.classList.add("is-in"); el.removeEventListener(ev, done); el.removeEventListener("error", done); }; el.addEventListener(ev, done); el.addEventListener("error", done); },
+    duotone: (el, v) => { const [a, b] = String(v).split("|"); const key = a + "|" + b; DUO.m = DUO.m || {};
+      if (!DUO.m[key]) { const rgb = c => { const t = document.createElement("span"); t.style.color = col(c); document.body.appendChild(t); const m = getComputedStyle(t).color.match(/[\d.]+/g) || [0, 0, 0]; t.remove(); return m.slice(0, 3).map(n => +(+n / 255).toFixed(4)); };
+        const A = rgb(a), B = rgb(b), id = "in-duo-" + (++DUO.n); let host = document.getElementById("in-duo-defs");
+        if (!host) { host = document.createElementNS("http://www.w3.org/2000/svg", "svg"); host.id = "in-duo-defs"; host.setAttribute("aria-hidden", "true"); host.style.cssText = "position:absolute;width:0;height:0;overflow:hidden"; document.body.appendChild(host); }
+        host.insertAdjacentHTML("beforeend", '<filter id="' + id + '" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0 0 0 1 0"/><feComponentTransfer><feFuncR type="table" tableValues="' + A[0] + ' ' + B[0] + '"/><feFuncG type="table" tableValues="' + A[1] + ' ' + B[1] + '"/><feFuncB type="table" tableValues="' + A[2] + ' ' + B[2] + '"/></feComponentTransfer></filter>');
+        DUO.m[key] = id; }
+      el.style.filter = "url(#" + DUO.m[key] + ")"; },
+    parallax: (el, v) => { if (!truthy(v) || matchMedia("(prefers-reduced-motion: reduce)").matches) return; PX.add(el); el.style.scale = "1.18"; pxInstall(); pxTick(); },
+    inview: (el, v) => { if (!truthy(v) || el.tagName !== "VIDEO" || !window.IntersectionObserver) return; el.muted = true; el.loop = true; el.playsInline = true;
+      const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) el.play().catch(() => {}); else el.pause(); }), { threshold: 0.5 }); io.observe(el); },
+    slide_interval: (el, v) => { el.dataset.ssInterval = num(v); if (kind(el) === "slideshow") renderSlides(el); },
+    slide_zoom: (el, v) => { el.classList.toggle("in-ss-zoom", truthy(v)); },
     object_position: (el, v) => setS(el, "object-position", v),
     lazy: (el, v) => { if (truthy(v)) { el.setAttribute("loading", "lazy"); el.setAttribute("decoding", "async"); } else { el.removeAttribute("loading"); } },
     media_scrim: (el, v) => { const s = String(v), i = s.indexOf("|"), dir = i < 0 ? s : s.slice(0, i), c = col(i < 0 ? "alpha(#000000,65%)" : s.slice(i + 1)), g = {bottom: "to top", top: "to bottom", left: "to right", right: "to left"}[dir];
@@ -515,6 +530,32 @@ const IN = (() => {
     if (ok) { if (n.a.getAttribute("src") !== ok) { n.a.src = ok; el.classList.remove("is-error"); n.er.hidden = true; } } else if (d.auSrc) { el.classList.add("is-error"); n.er.hidden = false; }
     n.tt.textContent = d.auTitle || ""; n.ar.textContent = d.auArtist || ""; n.ar.hidden = !d.auArtist;
     if (d.auCover) { n.cv.src = d.auCover; n.cv.hidden = false; } else n.cv.hidden = true;
+  }
+  // ---- Fx Media: duotone / parallax ----
+  const DUO = { n: 0 }, PX = new Set(); let pxOn = 0, pxRaf = 0;
+  function pxTick() { if (pxRaf) return; pxRaf = requestAnimationFrame(() => { pxRaf = 0; const vh = innerHeight;
+    PX.forEach(el => { if (!el.isConnected) { PX.delete(el); return; } const r = el.getBoundingClientRect(); if (r.bottom < -100 || r.top > vh + 100) return; const off = ((r.top + r.height / 2) - vh / 2) * -0.12; el.style.translate = "0 " + off.toFixed(1) + "px"; }); }); }
+  function pxInstall() { if (pxOn) return; pxOn = 1; addEventListener("scroll", pxTick, { passive: true }); addEventListener("resize", pxTick); }
+  // ---- Fx Media: Slideshow (تلاشٍ متقاطع · نقاط · أسهم · سحب · لوحة مفاتيح · إيقاف عند التحويم) ----
+  function renderSlides(el) {
+    const d = el.dataset; if (d.galImages == null) return;
+    const urls = d.galImages.split(d.galImages.includes("|") ? "|" : ",").map(x => x.trim()).filter(Boolean), caps = (d.galCaptions || "").split("|").map(x => x.trim());
+    if (el._ssT) clearInterval(el._ssT); el.textContent = ""; el.classList.add("in-ss"); el.setAttribute("role", "region"); el.setAttribute("aria-roledescription", "carousel"); el.tabIndex = 0;
+    const slides = urls.map((u, k) => { const s = mk("figure", "in-ss-slide"), im = mk("img"); im.src = u; im.alt = caps[k] || ""; im.draggable = false; if (k) im.loading = "lazy"; s.appendChild(im); if (caps[k]) s.appendChild(mk("figcaption", "in-ss-cap", caps[k])); el.appendChild(s); return s; });
+    if (!slides.length) return;
+    const many = slides.length > 1, prev = mk("button", "in-ss-btn in-ss-prev", "‹"), next = mk("button", "in-ss-btn in-ss-next", "›"), dots = mk("div", "in-ss-dots");
+    const db = slides.map((s, k) => { const b = mk("button", "in-ss-dot"); b.type = "button"; b.setAttribute("aria-label", "Slide " + (k + 1)); b.addEventListener("click", () => go(k, true)); dots.appendChild(b); return b; });
+    [prev, next].forEach(b => { b.type = "button"; }); prev.setAttribute("aria-label", "Previous slide"); next.setAttribute("aria-label", "Next slide");
+    let i = 0, paused = false; const rtl = () => getComputedStyle(el).direction === "rtl";
+    const go = (k, user) => { i = (k + slides.length) % slides.length; slides.forEach((s, j) => { s.classList.toggle("is-active", j === i); s.setAttribute("aria-hidden", j === i ? "false" : "true"); }); db.forEach((b, j) => b.setAttribute("aria-current", j === i ? "true" : "false")); if (user) el._ssUser = 1; };
+    prev.addEventListener("click", () => go(i + (rtl() ? 1 : -1), true)); next.addEventListener("click", () => go(i + (rtl() ? -1 : 1), true));
+    if (many) el.append(prev, next, dots); go(0);
+    el.addEventListener("keydown", e => { if (e.key === "ArrowRight") { e.preventDefault(); go(i + (rtl() ? -1 : 1), true); } else if (e.key === "ArrowLeft") { e.preventDefault(); go(i + (rtl() ? 1 : -1), true); } });
+    let sx = null; el.addEventListener("pointerdown", e => { sx = e.clientX; }); el.addEventListener("pointerup", e => { if (sx != null && many && Math.abs(e.clientX - sx) > 50) go(i + ((e.clientX < sx) !== rtl() ? 1 : -1), true); sx = null; });
+    const iv = d.ssInterval === undefined ? 4500 : Number(d.ssInterval), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.setAttribute("aria-live", iv > 0 && !still ? "off" : "polite");
+    if (many && iv > 0 && !still) { ["pointerenter", "focusin"].forEach(ev => el.addEventListener(ev, () => { paused = true; })); ["pointerleave", "focusout"].forEach(ev => el.addEventListener(ev, () => { paused = false; }));
+      el._ssT = setInterval(() => { if (!el.isConnected) { clearInterval(el._ssT); return; } if (!paused && !document.hidden) go(i + 1); }, iv); }
   }
   function initMarquee(el) { if (el._mq) return; el._mq = 1; const tr = mk("div", "in-marquee-track"); while (el.firstChild) tr.appendChild(el.firstChild); const cl = tr.cloneNode(true); cl.setAttribute("aria-hidden", "true"); el.append(tr, cl); }
   const fmtN = (n, d) => new Intl.NumberFormat(undefined, {minimumFractionDigits: d, maximumFractionDigits: d}).format(n);
