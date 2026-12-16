@@ -193,7 +193,21 @@ if(NOT ANDROID)
     add_custom_command(TARGET indsinc POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E create_symlink indsinc $<TARGET_FILE_DIR:indsinc>/nasijc
             COMMENT "nasijc -> indsinc (Nasij alias)")
+
+    # indsinlib: أداة مكتبات indsin (.inss/.inson): new/check/info/css/build — header-only، بلا اعتماد على المفسّر
+    # (docs/indsin_libraries.md). indsinc يقبل أيضاً --lib-path و--allow-native.
+    add_executable(indsinlib ${CMAKE_CURRENT_SOURCE_DIR}/../../../../tools/indsinlib.cpp)
+    target_include_directories(indsinlib PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/indsin)
+    target_link_libraries(indsinlib ${CMAKE_DL_LIBS})
 endif()
+
+# دوال مكتبات indsin الأصلية (cpp) داخل التطبيق/المحرّك — الطريقة الوحيدة المسموحة على أندرويد (لا dlopen لملفات عشوائية):
+#   indsin_add_static_plugin(rinengine path/to/acme_native.cpp)   # ملف يستعمل INDSIN_PLUGIN_STATIC(acme)
+# يُعرِّف ACME_STATIC-نمط التسجيل عبر ماكرو الملف نفسه؛ يكفي إضافة الملف إلى مصادر الهدف.
+function(indsin_add_static_plugin target)
+    target_sources(${target} PRIVATE ${ARGN})
+    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/indsin)
+endfunction()
 
 target_compile_definitions(rinengine PRIVATE RIN_TERMINAL_EMBED=1)
 target_include_directories(rinengine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${RIN_LINUX_TERMINAL_DIR} ${RINSYN_DIR}/include)
