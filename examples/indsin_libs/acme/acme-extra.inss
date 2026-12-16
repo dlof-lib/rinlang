@@ -1,0 +1,16 @@
+<!-- acme-extra.inss — جزء مكتوب بلغة indsin نفسها (.inss) يُحمَّل من acme.inson -->
+<Library#acme_extra version="1.0.0" title="Acme extras" />
+
+<Define#AcmeBadge text="New" tint=danger>
+  <Row#ab>
+    <Card#abc padding=4 radius=10 bg={tint}>
+      <Text#abt size=small color=#ffffff>{text}</Text>
+    </Card>
+  </Row>
+</Define>
+
+<!-- دالة Rin مضمّنة في .inss: تُترجَم أيضاً إلى JS في صفحة الويب (على عكس ملفات .rin المستوردة: أصلية فقط) -->
+<Fun#acme_shout params="s">
+  // تعليق سطري يُحذف عند التسطيح
+  return upper(s) + "!";
+</Fun>
