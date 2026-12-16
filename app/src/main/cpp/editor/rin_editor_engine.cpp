@@ -46,7 +46,7 @@ void EditorEngine::setLanguage(const std::string& extension) {
     if (!ext.empty() && ext[0] == '.') ext.erase(0, 1);
     for (auto& c : ext) c = (char)std::tolower((unsigned char)c);
     language_ = (ext == "passkit") ? EditorLanguage::Passkit : EditorLanguage::Rin;
-    indsinExt_ = (ext == "indsin");
+    indsinExt_ = (ext == "indsin" || ext == "inss"); // .inss = مكتبة indsin (وسوم)
     syn_.reset();   // يُعاد إنشاء مستند RinSyn باللغة الصحيحة عند أول تلوين
     synText_.clear();
 }
