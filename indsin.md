@@ -180,3 +180,8 @@ rin_indsin_preview file.rin --width 390 --png out.png --html out.html --tap 60,1
 ---
 ## Nasij · نسيج — الاسم الجديد (جديد)
 indsin صار يُسمّى أيضاً **Nasij (نسيج)** (الاسمان يعملان)، مع 13 عنصراً جديداً و`<Define>`/`<Slot>`/`<If>`/`<Include>` — راجع [docs/nasij.md](docs/nasij.md).
+
+---
+## المكتبات: `.inss` و`.inson` (جديد)
+`<Use lib="acme" />` يحمّل مكتبة مكوّنات/أنماط/ثيمات/تأثيرات/دوال، ويمكن كتابة أجزائها بـ indsin وrin وcss وcpp وc# وts/js. امتداد `.inss` وسوم
+و`.inson` JSON — راجع [docs/indsin_libraries.md](docs/indsin_libraries.md) والمثال `examples/indsin_libs/` والأداة `tools/indsinlib.cpp`.
