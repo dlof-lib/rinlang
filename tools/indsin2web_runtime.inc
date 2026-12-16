@@ -1120,7 +1120,20 @@ const IN = (() => {
   }
   function retract(ids) { const s = new Set(ids); B = B.filter(b => !s.has(b[0])); }
   function refresh() { epoch++; run(); }
-  return {state, actions, natives, boot, extend, retract, refresh, P, indsin, theme, storage, api, callApi, cget, cset, containers: CT};
+  // ── مكتبات indsin (.inss/.inson بمصادر js/ts): Indsin.defineLibrary("acme", {functions:{…}}) — docs/indsin_libraries.md ──
+  //   التعريفات المتعددة لنفس الاسم تُدمَج (اللاحق يغلب). تُستعمل كـ acme.fn(...) في تعابير indsin.
+  const libs = Object.create(null);
+  const readyHooks = [];
+  function defineLibrary(name, def) {
+    if (typeof name !== "string" || !name) throw new TypeError("defineLibrary: library name must be a non-empty string");
+    const fns = def && typeof def.functions === "object" ? def.functions : def;
+    const lib = libs[name] || (libs[name] = Object.create(null));
+    for (const k of Object.keys(fns || {})) if (typeof fns[k] === "function") lib[k] = fns[k];
+    if (def && typeof def.onReady === "function") readyHooks.push(def.onReady);
+    return lib;
+  }
+  function libsReady() { while (readyHooks.length) { try { readyHooks.shift()(); } catch (e) { console.error("indsin library onReady:", e); } } }
+  return {state, actions, natives, boot, extend, retract, refresh, P, indsin, theme, storage, api, callApi, cget, cset, containers: CT, libs, defineLibrary, libsReady};
 })();
 )JS";
 
