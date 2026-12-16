@@ -146,3 +146,20 @@ ctl
 tx
 p:giant
 ar:nothing
+fit:cover fit:contain fit:down fit:fill fit:none
+fit:covr
+fit:zoom
+look:noir look:vivid+bright110 look:gray50+sepia40+hue-90 look:none
+look:mono+none
+look:nior
+look:bright
+look:hue90+invert100+blur2 md:look:fade
+fpos:top fpos:br fpos:30/20 fpos:center
+fpos:120/20
+fpos:middle
+scrim:bottom scrim:top:black/50 scrim:full:primary/40 scrim:left:#112233
+scrim:middle
+scrim:bottom:nope
+lazy lightbox kenburns
+lightbox:gallery1 lightbox:team-2
+ar:video r:md fit:cover fpos:top look:warm scrim:bottom lazy lightbox
