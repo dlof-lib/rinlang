@@ -34,6 +34,7 @@
 #include "rin_indsin_video.h"
 #include "rin_indsin_effects.h" // Effects Studio: indsin.defineEffect/playEffect…
 #include "../rin_interpreter.h"
+#include "rin_indsin_lib_native.h" // دوال مكتبات indsin الأصلية (cpp/c#): <lib>.<fn>
 #include <algorithm>
 #include <cstring>
 
@@ -133,6 +134,7 @@ inline const char* passwordLabelOf(int sc, bool empty) {
 inline void registerIndsinRinLib(rin::Interpreter& interp) {
     using namespace rinlib;
     using rin::Value;
+    lib::registerLibraryNatives(interp); // <lib>.<fn> من المكتبات المحمَّلة بـ <Use lib=… />
     auto reg = [&](const char* name, std::function<Value(Args&, int)> fn) {
         interp.registerHostNative(std::string("indsin.") + name, std::move(fn));
     };
