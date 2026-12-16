@@ -9,6 +9,7 @@
 // يعمل فعلياً على أي ملف .rin حقيقي، وليس فقط داخل اختبارات الوحدة.
 #include "rin_indsin_pipeline.h"
 #include <iostream>
+#include <vector>
 #include <fstream>
 #include <sstream>
 
@@ -21,6 +22,18 @@ static void dumpFabric(const indsin::StrandPtr& s, int depth) {
 }
 
 int main(int argc, char** argv) {
+    // خيارات مكتبات indsin (docs/indsin_libraries.md): --lib-path DIR · --allow-native — تُنزَع قبل المعاملات الموضعية
+    {
+        std::vector<char*> rest{argv[0]};
+        for (int i = 1; i < argc; i++) {
+            std::string a = argv[i];
+            if (a == "--lib-path" && i + 1 < argc) indsin::lib::addSearchPath(argv[++i]);
+            else if (a == "--allow-native") indsin::lib::setAllowNative(true);
+            else rest.push_back(argv[i]);
+        }
+        argc = (int)rest.size();
+        for (int i = 0; i < argc; i++) argv[i] = rest[i];
+    }
     if (argc < 2) {
         std::cerr << "usage: indsinc <file.rin> [rootWidth=390] [out.ppm]\n";
         return 1;
@@ -29,6 +42,7 @@ int main(int argc, char** argv) {
     if (!in) { std::cerr << "cannot open " << argv[1] << "\n"; return 1; }
     std::ostringstream ss; ss << in.rdbuf();
     std::string source = ss.str();
+    indsin::lib::setBaseDir(indsin::lib::dirOf(argv[1])); // <Use lib="…" /> تُحَل نسبةً لمجلد الملف
 
     int rootWidth = argc >= 3 ? std::atoi(argv[2]) : 390;
     std::string outPath = argc >= 4 ? argv[3] : "indsin_out.ppm";
