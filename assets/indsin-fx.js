@@ -111,12 +111,12 @@ const FX = (function () {
     ["pat", "w", "pattern"], ["patc", "sp", "pattern_color"], ["pats", "u", "pattern_size"], ["cur", "w", "cursor"], ["fit", "sp", "fit"], ["self", "w", "align_self"],
     ["anim", "w", "animate"], ["dur", "u", "duration"], ["delay", "u", "delay"], ["trans", "u", "transition"],
     ["ctl", "sp", "ctl"], ["tx", "n", "translate_x"], ["ty", "n", "translate_y"], ["ts", "sp", "ts"], ["leading", "u", "line_height"], ["tracking", "n", "letter_spacing"],
-    ["look", "sp", "look"], ["fpos", "sp", "fpos"], ["scrim", "sp", "mscrim"], ["lightbox", "w", "lightbox"],
+    ["look", "sp", "look"], ["fpos", "sp", "fpos"], ["scrim", "sp", "mscrim"], ["lightbox", "w", "lightbox"], ["duotone", "sp", "duotone"],
   ].map(([key, kind, target]) => ({ key, kind, target }));
   const BYLEN = KEYS.slice().sort((a, b) => b.key.length - a.key.length);
   const FLAGS = ["b", "i", "u", "strike", "tl", "tc", "tr", "up", "low", "cap", "mono", "serif", "trunc", "row", "col", "wrap", "nowrap", "between", "around", "evenly", "start", "end", "ctr", "hctr", "vctr", "top", "mid", "bottom",
     "bold", "italic", "underline", "uppercase", "lowercase", "capitalize", "center", "hidden", "ellipsis", "relative", "absolute", "rtl", "ltr", "mxauto", "grow", "hide", "show", "pill", "round", "square", "clip", "glass", "full", "wfull", "hfull", "dashed", "dotted", "solid", "abs", "rel", "sticky", "noselect", "pointer", "scroll", "scrollx", "scrolly", "loop",
-    "screen", "wscreen", "hscreen", "wauto", "hauto", "nodeco", "overline", "thin", "light", "medium", "semibold", "heavy", "lazy", "lightbox", "kenburns"];
+    "screen", "wscreen", "hscreen", "wauto", "hauto", "nodeco", "overline", "thin", "light", "medium", "semibold", "heavy", "lazy", "lightbox", "kenburns", "shimmer", "parallax", "inview"];
   const BP = ["sm", "md", "lg", "xl", "dark", "print"], ST = ["hover", "press", "focus"];
 
   const put = (out, k, v) => { for (const p of out) if (p[0] === k) { p[1] = v; return; } out.push([k, v]); };
@@ -131,7 +131,7 @@ const FX = (function () {
       case "nodeco": P("decoration", q("none")); break; case "overline": P("decoration", q("overline")); break;
       case "thin": case "light": case "medium": case "semibold": case "heavy": putWeight(out, SC.weight[t]); break;
       case "rtl": P("dir", q("rtl")); break; case "ltr": P("dir", q("ltr")); break; case "mxauto": P("center", "true"); break;
-      case "lazy": P("lazy", "true"); break; case "lightbox": P("lightbox", "true"); break; case "kenburns": P("animate", q("kenburns")); break;
+      case "lazy": P("lazy", "true"); break; case "shimmer": P("shimmer", "true"); break; case "parallax": P("parallax", "true"); break; case "inview": P("inview", "true"); break; case "lightbox": P("lightbox", "true"); break; case "kenburns": P("animate", q("kenburns")); break;
       case "b": P("bold", "true"); break; case "i": P("italic", "true"); break; case "u": P("underline", "true"); break;
       case "strike": P("decoration", q("line-through")); break;
       case "tl": P("text_align", q("left")); break; case "tc": P("text_align", q("center")); break; case "tr": P("text_align", q("right")); break;
@@ -215,6 +215,11 @@ const FX = (function () {
       const sl = val.indexOf("/");
       if (sl >= 0) { const x = val.slice(0, sl), y = val.slice(sl + 1); if (isNum(x, false) && isNum(y, false) && parseFloat(x) <= 100 && parseFloat(y) <= 100) { put(out, "object_position", q(x + "% " + y + "%")); return; } }
       throw E("نقطة تركيز غير معروفة '" + val + "' (fpos:top · bottom · left · right · tl · tr · bl · br · 30/20 بالنسبة المئوية)");
+    }
+    if (target === "duotone") {
+      const gt = val.indexOf(">");
+      if (gt <= 0 || gt + 1 >= val.length) throw E("duotone يحتاج لونين: duotone:primary>#FFB703");
+      put(out, "duotone", q(colorExpr(val.slice(0, gt)) + "|" + colorExpr(val.slice(gt + 1)))); return;
     }
     if (target === "mscrim") {
       let dir = val, col = ""; const cp = val.indexOf(":"); if (cp >= 0) { dir = val.slice(0, cp); col = val.slice(cp + 1); }
