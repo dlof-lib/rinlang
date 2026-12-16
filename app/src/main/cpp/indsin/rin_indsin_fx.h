@@ -355,7 +355,7 @@ inline const std::vector<KeyDef>& valueKeys() {
         {"ctl", "sp", "ctl"}, {"tx", "n", "translate_x"}, {"ty", "n", "translate_y"}, {"ts", "sp", "ts"},
         {"leading", "u", "line_height"}, {"tracking", "n", "letter_spacing"},
         // وسائط (Fx Media): فلاتر · نقطة تركيز · تدرّج حماية للنص · مجموعة تكبير
-        {"look", "sp", "look"}, {"fpos", "sp", "fpos"}, {"scrim", "sp", "mscrim"}, {"lightbox", "w", "lightbox"},
+        {"look", "sp", "look"}, {"fpos", "sp", "fpos"}, {"scrim", "sp", "mscrim"}, {"lightbox", "w", "lightbox"}, {"duotone", "sp", "duotone"},
     };
     return k;
 }
@@ -366,7 +366,7 @@ inline const std::vector<std::string>& flagNames() {
         "grow", "hide", "show", "pill", "round", "square", "clip", "glass", "full", "wfull", "hfull",
         "bold", "italic", "underline", "uppercase", "lowercase", "capitalize", "center", "hidden", "ellipsis", "relative", "absolute", "rtl", "ltr", "mxauto",
         "dashed", "dotted", "solid", "abs", "rel", "sticky", "noselect", "pointer", "scroll", "scrollx", "scrolly", "loop",
-        "screen", "wscreen", "hscreen", "wauto", "hauto", "nodeco", "overline", "thin", "light", "medium", "semibold", "heavy", "lazy", "lightbox", "kenburns"};
+        "screen", "wscreen", "hscreen", "wauto", "hauto", "nodeco", "overline", "thin", "light", "medium", "semibold", "heavy", "lazy", "lightbox", "kenburns", "shimmer", "parallax", "inview"};
     return f;
 }
 // المتغيّرات المسموحة كبادئة
@@ -400,6 +400,9 @@ inline bool applyFlag(const std::string& tin, Pairs& out) {
     else if (t == "overline") put(out, "decoration", quote("overline"));
     else if (t == "thin" || t == "light" || t == "medium" || t == "semibold" || t == "heavy") putWeight(out, scaleWeight(t));
     else if (t == "lazy") put(out, "lazy", "true");
+    else if (t == "shimmer") put(out, "shimmer", "true");
+    else if (t == "parallax") put(out, "parallax", "true");
+    else if (t == "inview") put(out, "inview", "true");
     else if (t == "lightbox") put(out, "lightbox", "true");
     else if (t == "kenburns") put(out, "animate", quote("kenburns"));
     else if (t == "b") put(out, "bold", "true");
@@ -548,6 +551,13 @@ inline bool applyValue(const KeyDef& kd, const std::string& val, Pairs& out, std
             if (isNum(x, false) && isNum(y, false) && std::atof(x.c_str()) <= 100 && std::atof(y.c_str()) <= 100) { put(out, "object_position", quote(x + "% " + y + "%")); return true; }
         }
         err = "نقطة تركيز غير معروفة '" + val + "' (fpos:top · bottom · left · right · tl · tr · bl · br · 30/20 بالنسبة المئوية)"; return false;
+    }
+    if (target == "duotone") { // تلوين ثنائي: duotone:primary>#FFB703 (ظلال>إضاءات) → duotone="لون1|لون2"
+        size_t gt = val.find('>');
+        if (gt == std::string::npos || gt == 0 || gt + 1 >= val.size()) { err = "duotone يحتاج لونين: duotone:primary>#FFB703"; return false; }
+        std::string a, b;
+        if (!colorExpr(val.substr(0, gt), a, err) || !colorExpr(val.substr(gt + 1), b, err)) return false;
+        put(out, "duotone", quote(a + "|" + b)); return true;
     }
     if (target == "mscrim") { // تدرّج حماية فوق الوسائط لقراءة النص: scrim:bottom · scrim:top:black/50 · scrim:full:primary/40
         std::string dir = val, col; size_t cp = val.find(':');
