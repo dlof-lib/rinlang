@@ -19,7 +19,7 @@ const KINDS = {
   page:['div','container'],hero:['section','hero'],emptystate:['div','empty'],carousel:['div','carousel'],timeline:['ol','timeline'],timelineitem:['li','timelineitem'],
   sheet:['div','sheet'],fab:['button','fab'],meter:['meter','meter'],rating:['div','rating'],steps:['ol','steps'],breadcrumb:['nav','breadcrumb'],pagination:['nav','pagination'],
   alert:['div','banner'],tabpanel:['div','box'],stat:['div','stat'],progressring:['div','progressring'],sparkline:['div','sparkline'],barchart:['div','barchart'],
-  donut:['div','donut'],piano:['img','image',1],datatable:['div','datatable'],dropdown:['details','dropdown'],marquee:['div','marquee'],loop:['div','box'],view:['div','box'],
+  donut:['div','donut'],piano:['img','image',1],datatable:['div','datatable'],dropdown:['details','dropdown'],marquee:['div','marquee'],compare:['div','compare'],linkcard:['div','linkcard'],gallery:['div','gallery'],audioplayer:['div','audioplayer'],loop:['div','box'],view:['div','box'],
   // ---- Nasij (نسيج): عناصر إضافية (assets/nasij-widgets.js) ----
   stepper:['div','stepper'],segmented:['div','segmented'],otp:['div','otp'],calendar:['div','calendar'],countdown:['span','countdown'],clock:['span','clock'],gauge:['div','gauge'],
   copy:['button','copy'],markdown:['div','markdown'],typewriter:['p','typewriter'],toast:['div','toast'],bubble:['div','bubble'],dot:['span','dot'],if:['div','if'],
