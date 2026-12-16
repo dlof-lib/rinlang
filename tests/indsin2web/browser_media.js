@@ -36,6 +36,21 @@ const { chromium } = require('playwright');
   eq(await p.$eval('.in-lb-count', e => e.textContent), '1 / 4', 'lb keyboard open');
   await p.keyboard.press('ArrowLeft'); eq(await p.$eval('.in-lb-count', e => e.textContent), '4 / 4', 'lb wrap');
   await p.click('.in-lb', { position: { x: 5, y: 300 } }); eq(await p.$('.in-lb'), null, 'lb backdrop close');
+  eq(await p.$eval('#i-g1', e => e.classList.contains('in-shim')), false, 'shimmer cleared after load'); eq(await p.$eval('#i-g1', e => e.classList.contains('is-in') || e.complete), true, 'shimmer reveal');
+  // Duotone · Parallax · Slideshow · inview
+  eq(await p.$eval('#i-d1', e => e.style.filter.includes('#in-duo-')), true, 'duotone filter url');
+  eq(await p.$$eval('#in-duo-defs filter', f => f.length), 2, 'two duotone filters');
+  eq(await p.$eval('#in-duo-defs filter feFuncR', f => f.getAttribute('tableValues')), '0.1059 1', 'duotone table R (#1B1B3A>#FFB703 red channel)');
+  eq(await p.$eval('#i-pxi', e => e.style.scale), '1.18', 'parallax scale');
+  await p.$eval('#i-px', e => e.scrollIntoView({ block: 'start' })); await p.mouse.wheel(0, 120); await p.waitForTimeout(250);
+  eq(await p.$eval('#i-pxi', e => /px/.test(e.style.translate)), true, 'parallax translate on scroll');
+  await p.$eval('#i-ss', e => e.scrollIntoView({ block: 'center' }));
+  eq(await p.$$eval('#i-ss .in-ss-slide', l => l.length), 3, 'slideshow slides');
+  eq(await p.$eval('#i-ss .in-ss-dot[aria-current=true]', e => e.getAttribute('aria-label')), 'Slide 1', 'slideshow first');
+  await p.mouse.move(5, 5); await p.waitForFunction(() => document.querySelector('#i-ss .in-ss-dot[aria-current=true]').getAttribute('aria-label') === 'Slide 2', null, { timeout: 7000 });
+  await p.click('#i-ss .in-ss-dot:nth-child(3)'); eq(await p.$eval('#i-ss .in-ss-slide.is-active figcaption', e => e.textContent), 'محيط', 'slideshow dot + caption');
+  await p.focus('#i-ss'); await p.keyboard.press('ArrowRight'); eq(await p.$eval('#i-ss .in-ss-dot[aria-current=true]', e => e.getAttribute('aria-label')), 'Slide 1', 'slideshow wraps with key');
+  eq(await p.$eval('#i-vid', e => e.muted + '|' + e.loop), 'true|true', 'inview video muted+loop');
   // LinkCard
   eq(await p.$eval('#i-lc1 .in-lc-main', e => e.tagName + '|' + e.getAttribute('rel') + '|' + e.target), 'A|noopener noreferrer|_blank', 'linkcard anchor');
   eq(await p.$eval('#i-lc1 .in-lc-site', e => e.textContent), 'YouTube · youtu.be', 'linkcard provider');
