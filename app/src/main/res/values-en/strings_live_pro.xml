@@ -50,4 +50,8 @@
     <string name="live_pro_connections">Connections (API · storage · network)</string>
     <string name="live_pro_nothing_found">Nothing found</string>
     <string name="live_pro_layers">Layer diagram (depth colors)</string>
+    <string name="live_pro_bg_layer">indsin background layer</string>
+    <string name="live_pro_bg_layer_bge">indsin bge</string>
+    <string name="live_pro_boxes_toggle">Expand / collapse all</string>
+    <string name="live_pro_insights">Page insights</string>
 </resources>
