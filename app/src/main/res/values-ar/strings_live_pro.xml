@@ -41,4 +41,13 @@
     <string name="indsin_live_notif_text">الخادم المحلي: %1$s · التبويبات: %2$d</string>
     <string name="indsin_live_notif_stop">إيقاف</string>
     <string name="indsin_live_notif_open">فتح</string>
+    <string name="live_pro_breakpoints">نقاط التوقف (Fx)</string>
+    <string name="live_pro_select_mode">وضع التحديد (لمسة ← الكود)</string>
+    <string name="live_pro_outlines">إظهار حدود العناصر</string>
+    <string name="live_pro_select_on">وضع التحديد: المس عنصراً للانتقال إلى سطره</string>
+    <string name="live_pro_select_off">أُوقف وضع التحديد</string>
+    <string name="live_pro_structure">هيكل الصفحة</string>
+    <string name="live_pro_connections">الاتصالات (API · التخزين · الشبكة)</string>
+    <string name="live_pro_nothing_found">لا شيء لعرضه</string>
+    <string name="live_pro_layers">رسم الطبقات (لون لكل مستوى)</string>
 </resources>
