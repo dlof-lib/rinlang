@@ -50,4 +50,8 @@
     <string name="live_pro_connections">Conexiones (API · almacenamiento · red)</string>
     <string name="live_pro_nothing_found">No se encontró nada</string>
     <string name="live_pro_layers">Diagrama de capas (color por nivel)</string>
+    <string name="live_pro_bg_layer">capa de fondo indsin</string>
+    <string name="live_pro_bg_layer_bge">indsin bge</string>
+    <string name="live_pro_boxes_toggle">Expandir / contraer todo</string>
+    <string name="live_pro_insights">Análisis de la página</string>
 </resources>
