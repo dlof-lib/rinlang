@@ -121,6 +121,9 @@ class IndsinLivePanel(
         errorBanner.setOnLongClickListener { copyToClipboard(lastErrorText); true }
         TooltipCompat.setTooltipText(errorBanner, activity.getString(R.string.live_pro_err_hint))
         fabricView.onInspect = { node -> showInspector(node) }
+        fabricView.showBounds = prefs.getBoolean("live_bounds", false)
+        fabricView.showLayers = prefs.getBoolean("live_layers", false)
+        fabricView.onSelect = { node -> onNodeSelected(node) }
 
         root.findViewById<ImageButton>(R.id.livePanelClose).setOnClickListener { hide() }
         root.findViewById<ImageButton>(R.id.livePanelExpand).setOnClickListener { onExpandRequested?.invoke() }
@@ -470,7 +473,7 @@ class IndsinLivePanel(
     }
 
     private fun updateDeviceLabel() {
-        btnDevice.text = "$deviceWidth"
+        btnDevice.text = "$deviceWidth · ${breakpointName(deviceWidth)}" // نقطة التوقف التي تفعّلها md: lg: … في s="…"
         if (fixedWidth == null) RsIcons.start(btnDevice, R.drawable.rs_ic_swap, 14, 4) else RsIcons.clear(btnDevice)
     }
 
@@ -486,9 +489,13 @@ class IndsinLivePanel(
         LANDSCAPE_WIDTHS.forEachIndexed { i, w ->
             land.add(0, LANDSCAPE_BASE + i, i, activity.getString(R.string.indsin_device_width_format, w))
         }
+        // نقاط توقف Fx (sm: md: lg: xl:) بنفس حدود المحرك (rin_indsin_system.h breakpointFor): اختر عرضاً يفعّلها مباشرة.
+        val bps = menu.addSubMenu(0, BREAKPOINT_BASE - 1, 60, activity.getString(R.string.live_pro_breakpoints))
+        BREAKPOINT_WIDTHS.forEachIndexed { i, (name, w) -> bps.add(0, BREAKPOINT_BASE + i, i, "$name · ${activity.getString(R.string.indsin_device_width_format, w)}") }
         popup.setOnMenuItemClickListener { item ->
             val id = item.itemId
             when {
+                id >= BREAKPOINT_BASE && id < LANDSCAPE_BASE - 1 -> applyDeviceChoice(BREAKPOINT_WIDTHS.getOrNull(id - BREAKPOINT_BASE)?.second)
                 id == -1 -> applyDeviceChoice(null)
                 id >= LANDSCAPE_BASE -> applyDeviceChoice(LANDSCAPE_WIDTHS.getOrNull(id - LANDSCAPE_BASE))
                 else -> applyDeviceChoice(IndsinPreviewActivity.DEVICE_WIDTHS.getOrNull(id))
@@ -507,6 +514,17 @@ class IndsinLivePanel(
         menu.add(0, MORE_COPY_JSON, 1, activity.getString(R.string.live_pro_copy_json))
         menu.add(0, MORE_SAFE, 2, activity.getString(R.string.live_pro_safe_area)).apply {
             isCheckable = true; isChecked = fabricView.showSafeArea
+        }
+        menu.add(0, MORE_TREE, 2, activity.getString(R.string.live_pro_structure))
+        menu.add(0, MORE_CONN, 2, activity.getString(R.string.live_pro_connections))
+        menu.add(0, MORE_LAYERS, 2, activity.getString(R.string.live_pro_layers)).apply {
+            isCheckable = true; isChecked = fabricView.showLayers
+        }
+        menu.add(0, MORE_SELECT, 3, activity.getString(R.string.live_pro_select_mode)).apply {
+            isCheckable = true; isChecked = fabricView.selectMode
+        }
+        menu.add(0, MORE_BOUNDS, 3, activity.getString(R.string.live_pro_outlines)).apply {
+            isCheckable = true; isChecked = fabricView.showBounds
         }
         menu.add(0, MORE_STATS, 3, activity.getString(R.string.live_pro_show_stats)).apply {
             isCheckable = true; isChecked = txtStats.visibility == View.VISIBLE
@@ -530,6 +548,20 @@ class IndsinLivePanel(
                 item.itemId == MORE_SAFE -> {
                     fabricView.showSafeArea = !fabricView.showSafeArea
                     prefs.edit().putBoolean("live_safe_area", fabricView.showSafeArea).apply()
+                }
+                item.itemId == MORE_TREE -> showEntries(activity.getString(R.string.live_pro_structure), IndsinStructure.tree(lastFrameJson))
+                item.itemId == MORE_CONN -> showEntries(activity.getString(R.string.live_pro_connections), IndsinStructure.connections(IndsinPreviewManager.lastSource))
+                item.itemId == MORE_LAYERS -> {
+                    fabricView.showLayers = !fabricView.showLayers
+                    prefs.edit().putBoolean("live_layers", fabricView.showLayers).apply()
+                }
+                item.itemId == MORE_SELECT -> {
+                    fabricView.selectMode = !fabricView.selectMode
+                    Toast.makeText(activity, activity.getString(if (fabricView.selectMode) R.string.live_pro_select_on else R.string.live_pro_select_off), Toast.LENGTH_SHORT).show()
+                }
+                item.itemId == MORE_BOUNDS -> {
+                    fabricView.showBounds = !fabricView.showBounds
+                    prefs.edit().putBoolean("live_bounds", fabricView.showBounds).apply()
                 }
                 item.itemId == MORE_STATS -> {
                     val show = txtStats.visibility != View.VISIBLE
@@ -574,9 +606,12 @@ class IndsinLivePanel(
     /** يعيد كل تفضيلات المعاينة إلى الافتراضي (الجلسة الحالية تُعاد بعرض ملء اللوحة). */
     private fun resetPreviewSettings() {
         prefs.edit().remove("live_zoom").remove("live_grid").remove("live_safe_area")
-            .remove("live_fixed_width").remove("live_bg").remove("live_stats").remove("live_size").apply()
+            .remove("live_fixed_width").remove("live_bg").remove("live_stats").remove("live_size").remove("live_bounds").remove("live_layers").apply()
         fabricView.showGrid = false
         fabricView.showSafeArea = false
+        fabricView.showBounds = false
+        fabricView.showLayers = false
+        fabricView.selectMode = false
         fabricView.zoom = 1f
         txtStats.visibility = View.VISIBLE
         paintToggles(); paintSize()
@@ -664,6 +699,48 @@ class IndsinLivePanel(
         }.start()
     }
 
+    /** قائمة هيكل/اتصالات الصفحة: كل سطر قابل للنقر وينقل المحرر إلى سطره؛ العناوين غير قابلة للنقر. */
+    private fun showEntries(title: String, entries: List<IndsinStructure.Entry>) {
+        if (entries.isEmpty()) {
+            Toast.makeText(activity, activity.getString(R.string.live_pro_nothing_found), Toast.LENGTH_SHORT).show()
+            return
+        }
+        val dp = activity.resources.displayMetrics.density
+        val adapter = object : android.widget.ArrayAdapter<IndsinStructure.Entry>(activity, android.R.layout.simple_list_item_1, entries) {
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
+                val v = super.getView(position, convertView, parent) as TextView
+                val e = getItem(position)!!
+                v.text = (if (e.line > 0) "${e.text}   ·${e.line}" else e.text)
+                v.textSize = 13f
+                v.typeface = if (e.header) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.MONOSPACE
+                v.setPadding(((12 + e.level * 14) * dp).toInt(), (6 * dp).toInt(), (12 * dp).toInt(), (6 * dp).toInt())
+                v.layoutDirection = View.LAYOUT_DIRECTION_LTR
+                v.textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                return v
+            }
+            override fun isEnabled(position: Int) = !getItem(position)!!.header
+        }
+        val list = android.widget.ListView(activity).apply { this.adapter = adapter }
+        val dialog = AlertDialog.Builder(activity).setTitle(title).setView(list)
+            .setNegativeButton(R.string.live_pro_close, null).create()
+        list.setOnItemClickListener { _, _, pos, _ ->
+            val line = entries[pos].line
+            if (line > 0) { onGoToLine?.invoke(line); dialog.dismiss() }
+        }
+        dialog.show()
+    }
+
+    /** وضع التحديد: يعرض نوع العنصر ومقاساته وسطره في شريط الحالة وينقل المحرر إلى سطره (النقر على الشكل ← الكود). */
+    private fun onNodeSelected(node: JSONObject?) {
+        if (node == null) return
+        val line = node.optInt("line", 0)
+        val name = node.optString("name").takeIf { it.isNotBlank() }?.let { "#$it" } ?: ""
+        txtStats.visibility = View.VISIBLE
+        txtStats.text = "${node.optString("kind", "?")}$name · ${node.optDouble("w", 0.0).toInt()}×${node.optDouble("h", 0.0).toInt()} @ ${node.optDouble("x", 0.0).toInt()},${node.optDouble("y", 0.0).toInt()}" +
+            (if (line > 0) " · ${activity.getString(R.string.live_pro_goto_line, line)}" else "")
+        if (line > 0) onGoToLine?.invoke(line)
+    }
+
     /** ضغطة مطوّلة على عنصر: خصائصه مع نسخها أو الانتقال إلى سطره في المحرر. */
     private fun showInspector(node: JSONObject?) {
         if (node == null) return
@@ -696,8 +773,16 @@ class IndsinLivePanel(
         const val MORE_SAFE = 903
         const val MORE_STATS = 904
         const val MORE_RESET = 905
+        const val MORE_LAYERS = 911
+        const val MORE_TREE = 909
+        const val MORE_CONN = 910
+        const val MORE_SELECT = 907
+        const val MORE_BOUNDS = 908
         const val MORE_BROWSER = 906 // < BG_MENU_ID(1000): ما فوقها يُعامل كخيار خلفية
         const val LANDSCAPE_BASE = 2000
+        const val BREAKPOINT_BASE = 1500
+        val BREAKPOINT_WIDTHS = listOf("sm" to 360, "md" to 600, "lg" to 840, "xl" to 1200)
+        fun breakpointName(w: Int) = when { w < 360 -> "xs"; w < 600 -> "sm"; w < 840 -> "md"; w < 1200 -> "lg"; else -> "xl" }
         val LANDSCAPE_WIDTHS = listOf(667, 844, 932)
     }
 }
