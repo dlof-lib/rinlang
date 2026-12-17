@@ -14,6 +14,7 @@
 #include "rin_indsin_video.h"
 #include <fstream>
 #include <sstream>
+#include <cstdio>
 #include <algorithm>
 #include <cstring>
 #include <cmath>
@@ -1757,6 +1758,31 @@ inline void appendTypoJson(std::ostringstream& os, const typo::TextTypography& t
     if (!t.warnings.empty()) { sep(); os << "\"warnings\":["; for (size_t i = 0; i < t.warnings.size(); i++) os << (i ? "," : "") << "\"" << jsonEscape(t.warnings[i]) << "\""; os << "]"; }
     os << "}";
 }
+// Fx → المضيفات التي ترسم من JSON (أندرويد): ألوان السمات النصية (gradient/text_gradient/shadowColor/…) تُحلّ هنا بدور الثيم
+// ودوال اللون (lighten/mix/…) فلا يحتاج المضيف إلى معرفة الثيم. تُكتب كـ "#RRGGBBAA" (نفس ترتيب الألوان الحرفية في المحرك).
+inline std::string colorToHex8(Color c) {
+    char b[10]; std::snprintf(b, sizeof b, "#%02X%02X%02X%02X", c.r, c.g, c.b, c.a); return b;
+}
+inline bool resolveFxColorText(const std::string& text, std::string& out) {
+    Color c; if (!resolveColorExpr(text, c, 0)) return false; out = colorToHex8(c); return true;
+}
+// "c1,c2[,angle]" بألوان محلولة ← "#..,#..[,angle]"
+inline bool resolveFxGradient(const std::string& spec, std::string& out) {
+    std::vector<Color> st; double ang = 180; if (!parseGradientSpec(spec, st, ang)) return false;
+    out.clear(); for (auto& c : st) out += colorToHex8(c) + ",";
+    std::ostringstream a; a << ang; out += a.str(); return true;
+}
+inline void appendResolvedAttrsJson(const Strand& s, std::ostringstream& os) {
+    std::ostringstream r; bool first = true;
+    auto put = [&](const char* k, const std::string& v) { r << (first ? "" : ",") << "\"" << k << "\":\"" << jsonEscape(v) << "\""; first = false; };
+    for (const auto& a : s.attrs) {
+        if (a.value.kind != Value::Kind::STRING || a.value.str.empty()) continue;
+        const std::string& k = a.key; const std::string& v = a.value.str; std::string o;
+        if ((k == "gradient" || k == "text_gradient") && v.find(',') != std::string::npos) { if (resolveFxGradient(v, o)) put(k.c_str(), o); }
+        else if (k == "shadowColor" || k == "borderColor" || k == "outline_color" || k == "pattern_color") { if (resolveFxColorText(v, o)) put(k.c_str(), o); }
+    }
+    if (!first) os << ",\"rattrs\":{" << r.str() << "}";
+}
 inline void fabricToJson(const StrandPtr& s, std::ostringstream& os, std::vector<const Strand*>* anc = nullptr) {
     Color resolvedFill = resolveColor(s); // computed once, reused for both JSON fields below
     os << "{\"kind\":\"" << strandKindName(s->kind) << "\",\"name\":\"" << jsonEscape(s->name) << "\""
@@ -1784,7 +1810,8 @@ inline void fabricToJson(const StrandPtr& s, std::ostringstream& os, std::vector
     // Additive a11y block (§20): role + accessible name + interaction state, computed rather
     // than requiring the .rin source to declare every one of these on every Strand. A client
     // renderer that doesn't know this key yet can ignore it safely -- nothing above changed.
-    os << "},\"a11y\":{\"role\":\"" << jsonEscape(accessibleRole(s->kind)) << "\""
+    os << "}"; appendResolvedAttrsJson(*s, os);
+    os << ",\"a11y\":{\"role\":\"" << jsonEscape(accessibleRole(s->kind)) << "\""
        << ",\"name\":\"" << jsonEscape(accessibleName(*s)) << "\""
        << ",\"state\":\"" << stateName(resolveState(*s)) << "\""
        << ",\"disabled\":" << (resolveState(*s) == StrandState::DISABLED ? "true" : "false")
