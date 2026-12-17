@@ -221,6 +221,26 @@ class IndsinFabricView @JvmOverloads constructor(
     var showSafeArea: Boolean = false
         set(value) { field = value; invalidate() }
 
+    /** يرسم حدود كل عنصر (أداة تخطيط): يكشف الحشو والهوامش والعناصر المتجاوزة بلا فتح المفتّش. */
+    var showBounds: Boolean = false
+        set(value) { field = value; invalidate() }
+
+    /** رسم تخطيطي للهيكل: كل مستوى تداخل بلون، بهندسة المحرك الدقيقة (يحلّ محل رسم المحتوى). */
+    var showLayers: Boolean = false
+        set(value) { field = value; invalidate() }
+    private val layerFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val layerStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.2f }
+    private val layerText = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 8.5f; typeface = android.graphics.Typeface.MONOSPACE }
+    private val layerColors = intArrayOf(0xFF6C5CE7.toInt(), 0xFF00B8D9.toInt(), 0xFF36B37E.toInt(), 0xFFFFAB00.toInt(),
+        0xFFFF5630.toInt(), 0xFFEC407A.toInt(), 0xFF8E24AA.toInt(), 0xFF26A69A.toInt())
+
+    /** وضع التحديد: اللمسة تحدّد العنصر وتبلّغ [onSelect] (للانتقال إلى سطره) بدل تنفيذ onTap في الجلسة. */
+    var selectMode: Boolean = false
+        set(value) { field = value; if (!value) { selectedNode = null; invalidate() } }
+    var onSelect: ((node: JSONObject?) -> Unit)? = null
+    private var selectedNode: JSONObject? = null
+    private val boundsPaint = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 1f; color = Color.argb(110, 255, 64, 129) }
+
     /** The Fabric root node (the object under the top-level `"fabric"` key), or null while empty/erroring. */
     private var fabric: JSONObject? = null
 
@@ -418,6 +438,12 @@ class IndsinFabricView @JvmOverloads constructor(
     private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onSingleTapUp(e: MotionEvent): Boolean {
             val (rx, ry) = viewToRoot(e.x, e.y)
+            if (selectMode) {
+                val pick = fabric?.let { hitTest(it, rx.toFloat(), ry.toFloat()) }
+                selectedNode = pick; inspectedNode = pick
+                onSelect?.invoke(pick); invalidate()
+                return true
+            }
             onTap?.invoke(rx, ry)
             val hit = fabric?.let { hitTest(it, rx.toFloat(), ry.toFloat()) }
             navigateTargetForTap(hit)?.let { onNavigate?.invoke(it) }
@@ -501,6 +527,7 @@ class IndsinFabricView @JvmOverloads constructor(
      * position the Fabric tree gives it, exactly as before this feature existed.
      */
     fun setFabric(node: JSONObject?, rootW: Int, rootH: Int, overlays: org.json.JSONArray? = null, canvasInfo: JSONObject? = null) {
+        node?.let { try { foldResolved(it) } catch (_: Throwable) { } }
         fabric = node
         trackEditRect(node)
         // Design canvas (engine envelope "canvas": {width,height,background,source}): the screen background
@@ -788,7 +815,12 @@ class IndsinFabricView @JvmOverloads constructor(
         }
 
         val root = fabric
-        if (root != null) {
+        if (root != null && showLayers) {
+            fillPaint.shader = null; fillPaint.clearShadowLayer(); fillPaint.color = Color.rgb(16, 17, 24)
+            canvas.drawRect(0f, 0f, rootWidthPx.toFloat(), rootHeightPx.toFloat(), fillPaint)
+            drawLayers(canvas, root, 0)
+            drawLayerLegend(canvas, root)
+        } else if (root != null) {
             drawNode(canvas, root)
         }
 
@@ -797,7 +829,7 @@ class IndsinFabricView @JvmOverloads constructor(
         // Fabric's own tree order happened to put Dialog/Tooltip last (see drawNode's own
         // overlayNames skip below for the other half of this). Each modal entry's scrim is drawn
         // immediately before that entry's own subtree, matching native paintWithOverlay()'s order.
-        if (root != null) {
+        if (root != null && !showLayers) {
             for (entry in overlayEntries) {
                 if (entry.optBoolean("scrim", false)) {
                     entry.optJSONObject("scrimRect")?.let { r ->
@@ -815,6 +847,7 @@ class IndsinFabricView @JvmOverloads constructor(
 
         if (showGrid) drawGrid(canvas)
         if (showSafeArea) drawSafeArea(canvas)
+        if (showBounds) fabric?.let { drawAllBounds(canvas, it) }
         inspectedNode?.let { drawInspectHighlight(canvas, it) }
 
         canvas.restore()
@@ -1283,6 +1316,12 @@ class IndsinFabricView @JvmOverloads constructor(
             if (fillPaint.shader == null) fillPaint.alpha = (Color.alpha(fillPaint.color) * k.coerceIn(0f, 1f)).toInt()
         }
         canvas.drawRoundRect(rect, radius, radius, fillPaint)
+        if (attrTruthy(attrs.optString("glass"))) { // Fx glass: تقريب للزجاج المُعتِم (لا blur خلفي في Canvas) — طبقة بيضاء شفافة + حدّ رفيع
+            fillPaint.clearShadowLayer(); fillPaint.shader = null
+            fillPaint.color = Color.argb(40, 255, 255, 255); canvas.drawRoundRect(rect, radius, radius, fillPaint)
+            strokePaint.color = Color.argb(70, 255, 255, 255); strokePaint.strokeWidth = 1f
+            canvas.drawRoundRect(RectF(rect.left + 0.5f, rect.top + 0.5f, rect.right - 0.5f, rect.bottom - 0.5f), radius, radius, strokePaint)
+        }
 
         // border= / borderColor=: a real stroked edge, inset by half its own width so it's drawn
         // fully inside the box's bounds (matches the border-box inset the native layout already
@@ -2214,14 +2253,16 @@ class IndsinFabricView @JvmOverloads constructor(
     }
 
     private fun drawText(
-        canvas: Canvas, rect: RectF, attrs: JSONObject, text: String,
+        canvas: Canvas, rect: RectF, attrs: JSONObject, textIn: String,
         fallbackColor: Int, centered: Boolean = false, boldHint: Boolean = false, singleLine: Boolean = false
     ) {
+        val text = fxTransformText(textIn, attrs)
         if (text.isEmpty() || rect.width() <= 0f || rect.height() <= 0f) return
         val sizeSp = resolveFontSize(attrs, 14f)
         textPaint.color = parseHexColor(attrs.optString("color").ifBlank { null }, fallbackColor)
         textPaint.textSize = sizeSp
         textPaint.isFakeBoldText = boldHint || resolveBold(attrs)
+        val fxActive = fxApplyTextStyle(rect, attrs, sizeSp)
         // textAlign= / text_align= (left|start|center|right|end) wins over the caller's `centered` hint, like indsin::paintInto().
         val alignMode = when (attrs.optString("textAlign").ifBlank { attrs.optString("text_align") }.trim().lowercase()) {
             "center" -> 1
@@ -2231,7 +2272,7 @@ class IndsinFabricView @JvmOverloads constructor(
         }
         textPaint.isAntiAlias = true
         val savedTypeface = textPaint.typeface
-        textPaint.typeface = resolveTypeface(attrs)
+        textPaint.typeface = fxTypeface(resolveTypeface(attrs), attrs)
 
         val hPad = 4f
         val available = max(4f, rect.width() - hPad * 2f)
@@ -2242,14 +2283,16 @@ class IndsinFabricView @JvmOverloads constructor(
             val startX = when (alignMode) { 1 -> rect.left + (rect.width() - textWidth) / 2f; 2 -> rect.right - hPad - textWidth; else -> rect.left + hPad }
             val baseline = rect.top + rect.height() / 2f - (textPaint.descent() + textPaint.ascent()) / 2f
             canvas.drawText(truncated, 0, truncated.length, startX, baseline, textPaint)
+            if (fxActive) fxOverline(canvas, attrs, startX, baseline, textWidth)
             textPaint.typeface = savedTypeface
+            fxResetTextStyle()
             return
         }
 
         // Real multi-line body text: wrap, then draw one line per row filling the box top-down —
         // the box's height was sized by indsin::measureText for exactly this many lines * lineHeight,
         // so no vertical centering of the whole block is needed (it already fills the box).
-        val lineHeight = textPaint.textSize * 1.4f
+        val lineHeight = textPaint.textSize * (attrs.optString("line_height").toFloatOrNull()?.takeIf { it in 0.5f..4f } ?: 1.4f)
         var maxLines = max(1, (rect.height() / lineHeight).toInt())
         attrs.optString("maxLines").toIntOrNull()?.let { if (it > 0) maxLines = min(maxLines, it) }
 
@@ -2266,9 +2309,96 @@ class IndsinFabricView @JvmOverloads constructor(
             val lineWidth = textPaint.measureText(line)
             val startX = when (alignMode) { 1 -> rect.left + (rect.width() - lineWidth) / 2f; 2 -> rect.right - hPad - lineWidth; else -> rect.left + hPad }
             canvas.drawText(line, startX, baseline, textPaint)
+            if (fxActive) fxOverline(canvas, attrs, startX, baseline, lineWidth)
             baseline += lineHeight
         }
         textPaint.typeface = savedTypeface
+        fxResetTextStyle()
+    }
+
+    // ---- Fx (s="…") في المعاينة الحية: ما تكتبه الرموز ولا يرسمه المسار الأصلي من السمات الخام ----------------------
+    // font_weight/fw · italic/i · letter_spacing/ls · line_height/lh · text_transform/up low cap · decoration/underline/strike/overline ·
+    // text_shadow/ts · text_gradient/tg. الألوان تصل محلولة من المحرك (rattrs) فتعمل أدوار الثيم ودوال اللون كما في الويب.
+
+    private fun fxTransformText(text: String, attrs: JSONObject): String {
+        val mode = attrs.optString("fx_transform").ifBlank { attrs.optString("text_transform") }.trim().lowercase()
+        return when (mode) {
+            "uppercase" -> text.uppercase()
+            "lowercase" -> text.lowercase()
+            "capitalize" -> text.split(' ').joinToString(" ") { w -> w.replaceFirstChar { c -> c.uppercaseChar() } }
+            else -> text
+        }
+    }
+
+    private fun fxTypeface(base: android.graphics.Typeface, attrs: JSONObject): android.graphics.Typeface {
+        val w = (attrs.optString("font_weight").toFloatOrNull() ?: attrs.optString("fx_weight").toFloatOrNull())?.toInt()?.coerceIn(100, 900)
+        val italic = attrs.optString("italic").equals("true", true) || attrs.optString("fx_italic").equals("true", true)
+        if (w == null && !italic) return base
+        val weight = w ?: if (textPaint.isFakeBoldText) 700 else 400
+        textPaint.isFakeBoldText = false // الوزن صار في الخط نفسه: لا تغميق مزدوج
+        return android.graphics.Typeface.create(base, weight, italic)
+    }
+
+    /** يضبط textPaint لخصائص Fx؛ يعيد true إن لزم تنظيف/خط علوي بعد الرسم. */
+    private fun fxApplyTextStyle(rect: RectF, attrs: JSONObject, sizeSp: Float): Boolean {
+        var active = false
+        if (attrs.optString("font_weight").isNotBlank() || attrs.optString("fx_weight").isNotBlank()) textPaint.isFakeBoldText = false
+        attrs.optString("letter_spacing").toFloatOrNull()?.let { textPaint.letterSpacing = it / max(1f, sizeSp); active = true }
+        val deco = attrs.optString("decoration").trim().lowercase()
+        if (deco == "underline" || attrs.optString("underline").equals("true", true)) { textPaint.isUnderlineText = true; active = true }
+        if (deco == "line-through") { textPaint.isStrikeThruText = true; active = true }
+        if (deco == "overline") active = true
+        val ts = attrs.optString("fx_ts").trim().split(' ').filter { it.isNotEmpty() }
+        if (ts.size >= 4) {
+            val dx = ts[0].toFloatOrNull(); val dy = ts[1].toFloatOrNull(); val blur = ts[2].toFloatOrNull()
+            if (dx != null && dy != null && blur != null) { textPaint.setShadowLayer(max(0.01f, blur), dx, dy, parseHexColor(ts[3], Color.argb(90, 0, 0, 0))); active = true }
+        }
+        val tg = attrs.optString("text_gradient").takeIf { it.contains(',') }
+        if (tg != null) {
+            val parts = tg.split(',').map { it.trim() }
+            val ang = parts.lastOrNull()?.toFloatOrNull()
+            val cols = (if (ang != null) parts.dropLast(1) else parts).map { parseHexColor(it, textPaint.color) }.toIntArray()
+            if (cols.size >= 2) { textPaint.shader = gradientShader(rect, cols[0], cols[cols.size - 1], ang ?: 90f, cols); active = true }
+        }
+        return active
+    }
+
+    private fun fxOverline(canvas: Canvas, attrs: JSONObject, x: Float, baseline: Float, width: Float) {
+        if (attrs.optString("decoration").trim().lowercase() != "overline") return
+        val y = baseline + textPaint.ascent()
+        val savedStyle = strokePaint.color
+        strokePaint.color = textPaint.color; strokePaint.strokeWidth = max(1f, textPaint.textSize / 14f)
+        canvas.drawLine(x, y, x + width, y, strokePaint)
+        strokePaint.color = savedStyle
+    }
+
+    private fun fxResetTextStyle() {
+        textPaint.letterSpacing = 0f
+        textPaint.isUnderlineText = false
+        textPaint.isStrikeThruText = false
+        textPaint.clearShadowLayer()
+        textPaint.shader = null
+    }
+
+    // يدمج ما حلّه المحرك (rattrs: ألوان gradient/shadowColor/… بعد دور الثيم) وكتلة typo (وزن/مائل/تحويل/ظلّ نص) في attrs
+    // كي ترسمها دوال الرسم أدناه بلا معرفة بالثيم. آمن للتكرار.
+    private fun foldResolved(node: JSONObject) {
+        val attrs = node.optJSONObject("attrs")
+        if (attrs != null) {
+            node.optJSONObject("rattrs")?.let { r -> r.keys().forEach { k -> attrs.put(k, r.optString(k)) } }
+            node.optJSONObject("typo")?.let { ty ->
+                if (ty.has("weight") && !attrs.has("fx_weight")) attrs.put("fx_weight", ty.optInt("weight").toString())
+                if (ty.optBoolean("italic", false)) attrs.put("fx_italic", "true")
+                ty.optString("transform").takeIf { it.isNotBlank() && it != "none" }?.let { attrs.put("fx_transform", it) }
+                ty.optJSONArray("textShadow")?.optJSONObject(0)?.let { s ->
+                    val rgb = s.optString("color", "#000000").removePrefix("#")
+                    val a = (s.optDouble("alpha", 1.0).coerceIn(0.0, 1.0) * 255).toInt()
+                    if (rgb.length == 6) attrs.put("fx_ts", "${s.optDouble("dx", 0.0)} ${s.optDouble("dy", 0.0)} ${s.optDouble("blur", 0.0)} #$rgb" + String.format(java.util.Locale.US, "%02X", a))
+                }
+            }
+        }
+        val kids = node.optJSONArray("children") ?: return
+        for (i in 0 until kids.length()) kids.optJSONObject(i)?.let(::foldResolved)
     }
 
     // ---- chat message formatting (`format=` on a Text node — see the Kind.TEXT dispatch above)
@@ -3145,6 +3275,59 @@ class IndsinFabricView @JvmOverloads constructor(
     private fun drawSafeArea(canvas: Canvas) {
         val margin = 16f
         canvas.drawRect(margin, margin, rootWidthPx - margin, rootHeightPx - margin, safeAreaPaint)
+    }
+
+    private fun layerDepth(node: JSONObject): Int {
+        val kids = node.optJSONArray("children") ?: return 1
+        var d = 0
+        for (i in 0 until kids.length()) kids.optJSONObject(i)?.let { d = max(d, layerDepth(it)) }
+        return d + 1
+    }
+
+    private fun drawLayers(canvas: Canvas, node: JSONObject, depth: Int) {
+        val w = node.optDouble("w", 0.0).toFloat(); val h = node.optDouble("h", 0.0).toFloat()
+        val kids = node.optJSONArray("children")
+        if (w > 0f && h > 0f && w < 900_000_000f && h < 900_000_000f) {
+            val x = node.optDouble("x", 0.0).toFloat(); val y = node.optDouble("y", 0.0).toFloat()
+            val c = layerColors[depth % layerColors.size]
+            val leaf = kids == null || kids.length() == 0
+            layerFill.color = (c and 0x00FFFFFF) or ((if (leaf) 90 else 38) shl 24)
+            layerStroke.color = (c and 0x00FFFFFF) or (220 shl 24)
+            canvas.drawRect(x, y, x + w, y + h, layerFill)
+            canvas.drawRect(x, y, x + w, y + h, layerStroke)
+            if (w >= 34f && h >= 11f) {
+                val name = node.optString("name").takeIf { it.isNotBlank() && !it.startsWith("column_") }?.let { "#$it" } ?: ""
+                val label = node.optString("sourceTag").ifBlank { node.optString("kind") } + name
+                layerText.color = c
+                canvas.save(); canvas.clipRect(x, y, x + w, y + h)
+                canvas.drawText(label, x + 3f, y + 9f, layerText)
+                if (h >= 22f && w >= 60f) { layerText.color = Color.argb(160, 255, 255, 255); canvas.drawText("${w.toInt()}×${h.toInt()}", x + 3f, y + 18.5f, layerText) }
+                canvas.restore()
+            }
+        }
+        if (kids != null) for (i in 0 until kids.length()) kids.optJSONObject(i)?.let { drawLayers(canvas, it, depth + 1) }
+    }
+
+    /** مفتاح الألوان: مربع لكل مستوى (L0 = الجذر) أعلى يمين الشاشة. */
+    private fun drawLayerLegend(canvas: Canvas, root: JSONObject) {
+        val n = min(layerDepth(root), layerColors.size)
+        val box = 9f; val gap = 3f
+        var x = rootWidthPx - 6f - n * (box + gap)
+        for (i in 0 until n) {
+            layerFill.color = layerColors[i]; canvas.drawRect(x, 4f, x + box, 4f + box, layerFill)
+            layerText.color = Color.WHITE; canvas.drawText("$i", x + 2.2f, 4f + box + 8f, layerText)
+            x += box + gap
+        }
+    }
+
+    private fun drawAllBounds(canvas: Canvas, node: JSONObject) {
+        val w = node.optDouble("w", 0.0).toFloat(); val h = node.optDouble("h", 0.0).toFloat()
+        if (w > 0f && h > 0f && w < 900_000_000f && h < 900_000_000f) {
+            val x = node.optDouble("x", 0.0).toFloat(); val y = node.optDouble("y", 0.0).toFloat()
+            canvas.drawRect(x, y, x + w, y + h, boundsPaint)
+        }
+        val kids = node.optJSONArray("children") ?: return
+        for (i in 0 until kids.length()) kids.optJSONObject(i)?.let { drawAllBounds(canvas, it) }
     }
 
     private fun drawInspectHighlight(canvas: Canvas, node: JSONObject) {
