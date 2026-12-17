@@ -516,6 +516,7 @@ class IndsinLivePanel(
             isCheckable = true; isChecked = fabricView.showSafeArea
         }
         menu.add(0, MORE_TREE, 2, activity.getString(R.string.live_pro_structure))
+        menu.add(0, MORE_INSIGHTS, 2, activity.getString(R.string.live_pro_insights))
         menu.add(0, MORE_CONN, 2, activity.getString(R.string.live_pro_connections))
         menu.add(0, MORE_LAYERS, 2, activity.getString(R.string.live_pro_layers)).apply {
             isCheckable = true; isChecked = fabricView.showLayers
@@ -549,7 +550,8 @@ class IndsinLivePanel(
                     fabricView.showSafeArea = !fabricView.showSafeArea
                     prefs.edit().putBoolean("live_safe_area", fabricView.showSafeArea).apply()
                 }
-                item.itemId == MORE_TREE -> showEntries(activity.getString(R.string.live_pro_structure), IndsinStructure.tree(lastFrameJson))
+                item.itemId == MORE_TREE -> showEntries(activity.getString(R.string.live_pro_structure), IndsinStructure.tree(lastFrameJson, activity.getString(R.string.live_pro_bg_layer), activity.getString(R.string.live_pro_bg_layer_bge)))
+                item.itemId == MORE_INSIGHTS -> showEntries(activity.getString(R.string.live_pro_insights), IndsinInsights.entries(IndsinInsights.analyze(lastFrameJson)))
                 item.itemId == MORE_CONN -> showEntries(activity.getString(R.string.live_pro_connections), IndsinStructure.connections(IndsinPreviewManager.lastSource))
                 item.itemId == MORE_LAYERS -> {
                     fabricView.showLayers = !fabricView.showLayers
@@ -699,35 +701,151 @@ class IndsinLivePanel(
         }.start()
     }
 
-    /** قائمة هيكل/اتصالات الصفحة: كل سطر قابل للنقر وينقل المحرر إلى سطره؛ العناوين غير قابلة للنقر. */
+    private var defaultRowTextColor: Int? = null
+
+    /** عدسة indsin تحت مخطط الصندوق: خريطة الأبناء الحقيقية ثم رقائق المسارات الأربعة (بلا شيء إن لم يوجد ما يُعرض). */
+    private fun addLens(parent: android.widget.LinearLayout, lens: IndsinLens.Info, dp: Float) {
+        if (lens.children.isNotEmpty()) parent.addView(IndsinLensView(activity).also { it.set(lens) })
+        if (lens.chips.isNotEmpty()) parent.addView(IndsinChipsView(activity).also {
+            it.set(lens.chips)
+            it.layoutParams = android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (6 * dp).toInt() }
+        })
+    }
+
+    /** زاوية CSS (180 = من الأعلى للأسفل) ← اتجاه GradientDrawable الأقرب. */
+    private fun cssAngleToOrientation(deg: Double): android.graphics.drawable.GradientDrawable.Orientation {
+        val a = ((deg % 360) + 360) % 360
+        return when {
+            a < 22.5 || a >= 337.5 -> android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP
+            a < 67.5 -> android.graphics.drawable.GradientDrawable.Orientation.BL_TR
+            a < 112.5 -> android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT
+            a < 157.5 -> android.graphics.drawable.GradientDrawable.Orientation.TL_BR
+            a < 202.5 -> android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM
+            a < 247.5 -> android.graphics.drawable.GradientDrawable.Orientation.TR_BL
+            a < 292.5 -> android.graphics.drawable.GradientDrawable.Orientation.RIGHT_LEFT
+            else -> android.graphics.drawable.GradientDrawable.Orientation.BR_TL
+        }
+    }
+
+    /**
+     * قائمة هيكل/اتصالات الصفحة. صفوف الهيكل: ملخّص الصندوق ملوّن (m/b/p) بجانب كل عنصر، والنقر يوسّع/يطوي «طبقات الصندوق»
+     * (margin ← border ← padding ← content) تحت الصف مع الأحجام الفعلية وزر الانتقال إلى السطر؛ الضغطة المطوّلة تنتقل مباشرة.
+     * ما لا صندوق له (الاتصالات/طبقة الخلفية) يبقى: نقرة = انتقال إلى السطر. العناوين غير قابلة للنقر. للفحص فقط، لا أثر في المعاينة.
+     */
     private fun showEntries(title: String, entries: List<IndsinStructure.Entry>) {
         if (entries.isEmpty()) {
             Toast.makeText(activity, activity.getString(R.string.live_pro_nothing_found), Toast.LENGTH_SHORT).show()
             return
         }
         val dp = activity.resources.displayMetrics.density
-        val adapter = object : android.widget.ArrayAdapter<IndsinStructure.Entry>(activity, android.R.layout.simple_list_item_1, entries) {
+        val expanded = HashSet<Int>()
+        lateinit var dialog: AlertDialog
+        fun goTo(line: Int) { if (line > 0) { onGoToLine?.invoke(line); dialog.dismiss() } }
+        fun chipSpan(sb: android.text.SpannableStringBuilder, text: String, color: Int) {
+            val st = sb.length; sb.append(text)
+            sb.setSpan(android.text.style.ForegroundColorSpan(color), st, sb.length, 0)
+            sb.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), st, sb.length, 0)
+        }
+        val cM = 0xFF8E5CF7.toInt(); val cB = 0xFFFFA000.toInt(); val cP = 0xFF1DB9A4.toInt()
+        val adapter = object : android.widget.BaseAdapter() {
+            override fun getCount() = entries.size
+            override fun getItem(position: Int) = entries[position]
+            override fun getItemId(position: Int) = position.toLong()
+            override fun isEnabled(position: Int) = !entries[position].header
             override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
-                val v = super.getView(position, convertView, parent) as TextView
-                val e = getItem(position)!!
-                v.text = (if (e.line > 0) "${e.text}   ·${e.line}" else e.text)
-                v.textSize = 13f
+                val e = entries[position]
+                val root = android.widget.LinearLayout(activity).apply { orientation = android.widget.LinearLayout.VERTICAL }
+                val v = TextView(activity)
+                val sb = android.text.SpannableStringBuilder(if (e.line > 0) "${e.text}   ·${e.line}" else e.text)
+                val bx = e.box
+                if (bx != null) {
+                    sb.append("\n")
+                    chipSpan(sb, if (expanded.contains(position)) "▾ " else "▸ ", 0xFF9AA3B5.toInt())
+                    if (bx.hasMargin) chipSpan(sb, "m ${bx.marginText}  ", cM)
+                    if (bx.border > 0f) chipSpan(sb, "b ${bx.border.toInt()}  ", cB)
+                    if (bx.hasPadding) chipSpan(sb, "p ${bx.paddingText}  ", cP)
+                    if (!bx.hasMargin && bx.border <= 0f && !bx.hasPadding) chipSpan(sb, "— ", 0xFF6B7385.toInt())
+                    if (bx.overflow) chipSpan(sb, "⚠", 0xFFFF6B6B.toInt())
+                    e.insights.minByOrNull { it.severity.rank }?.let { chipSpan(sb, " ${it.severity.icon}${e.insights.size}", it.severity.argb) }
+                }
+                v.text = sb
+                v.textSize = if (e.header) 12f else 13f
                 v.typeface = if (e.header) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.MONOSPACE
                 v.setPadding(((12 + e.level * 14) * dp).toInt(), (6 * dp).toInt(), (12 * dp).toInt(), (6 * dp).toInt())
                 v.layoutDirection = View.LAYOUT_DIRECTION_LTR
                 v.textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-                return v
+                v.setTextColor(if (e.header) 0xFF9AA3B5.toInt() else (defaultRowTextColor ?: v.currentTextColor.also { defaultRowTextColor = it }))
+                // طبقة خلفية indsin: عيّنة بلون/تدرّج الخلفية الفعلي + تظليل مميّز للصف.
+                val sw = e.swatch
+                if (sw != null) {
+                    val box = (18 * dp).toInt()
+                    val d = if (sw.size >= 2) android.graphics.drawable.GradientDrawable(cssAngleToOrientation(e.gradientAngle), sw)
+                            else android.graphics.drawable.GradientDrawable().apply { setColor(sw[0]) }
+                    d.cornerRadius = 4 * dp
+                    d.setStroke((2 * dp).toInt(), e.accent)
+                    d.setBounds(0, 0, box, box)
+                    v.setCompoundDrawables(d, null, null, null)
+                    v.compoundDrawablePadding = (8 * dp).toInt()
+                    v.setBackgroundColor((e.accent and 0x00FFFFFF) or 0x33000000)
+                    v.setTextColor(e.accent)
+                }
+                if (sw == null && e.accent != 0 && !e.header) { v.setTextColor(e.accent); v.setBackgroundColor((e.accent and 0x00FFFFFF) or 0x1F000000) }
+                root.addView(v)
+                if (bx != null && expanded.contains(position)) {
+                    val panel = android.widget.LinearLayout(activity).apply {
+                        orientation = android.widget.LinearLayout.VERTICAL
+                        setPadding(((12 + e.level * 14) * dp).toInt(), 0, (12 * dp).toInt(), (8 * dp).toInt())
+                    }
+                    panel.addView(IndsinBoxModelView(activity).also { it.setBox(bx) })
+                    e.lens?.let { addLens(panel, it, dp) }
+                    for (f in e.insights) panel.addView(TextView(activity).apply {
+                        text = android.text.SpannableStringBuilder().also { sb ->
+                            val st = sb.length; sb.append("${f.severity.icon} ${f.title}")
+                            sb.setSpan(android.text.style.ForegroundColorSpan(f.severity.argb), st, sb.length, 0)
+                            sb.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), st, sb.length, 0)
+                            sb.append("\n${f.why}\n→ ${f.fix}")
+                        }
+                        textSize = 12f; setTextColor(0xFFC9D1E0.toInt()); setPadding((8 * dp).toInt(), (6 * dp).toInt(), (8 * dp).toInt(), (6 * dp).toInt())
+                        layoutDirection = View.LAYOUT_DIRECTION_LTR; textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                        setBackgroundColor((f.severity.argb and 0x00FFFFFF) or 0x1F000000)
+                        layoutParams = android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (6 * dp).toInt() }
+                    })
+                    fun f(x: Float) = if (x == x.toInt().toFloat()) x.toInt().toString() else String.format("%.1f", x)
+                    panel.addView(TextView(activity).apply {
+                        text = "border-box ${f(bx.w)}×${f(bx.h)}   content ${f(bx.contentW)}×${f(bx.contentH)}   outer ${f(bx.outerW)}×${f(bx.outerH)}" +
+                            (if (bx.radius > 0f) "   r ${f(bx.radius)}" else "")
+                        textSize = 11.5f; typeface = android.graphics.Typeface.MONOSPACE; setTextColor(0xFF9AA3B5.toInt())
+                        layoutDirection = View.LAYOUT_DIRECTION_LTR; textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                        setPadding(0, (4 * dp).toInt(), 0, 0)
+                    })
+                    if (e.line > 0) panel.addView(TextView(activity).apply {
+                        text = activity.getString(R.string.live_pro_goto_line, e.line)
+                        textSize = 13f; setTextColor(0xFF8AB4FF.toInt()); setPadding(0, (8 * dp).toInt(), 0, (4 * dp).toInt())
+                        setOnClickListener { goTo(e.line) }
+                    })
+                    root.addView(panel)
+                }
+                return root
             }
-            override fun isEnabled(position: Int) = !getItem(position)!!.header
         }
         val list = android.widget.ListView(activity).apply { this.adapter = adapter }
-        val dialog = AlertDialog.Builder(activity).setTitle(title).setView(list)
-            .setNegativeButton(R.string.live_pro_close, null).create()
+        val hasBoxes = entries.any { it.box != null }
+        val builder = AlertDialog.Builder(activity).setTitle(title).setView(list)
+            .setNegativeButton(R.string.live_pro_close, null)
+        if (hasBoxes) builder.setNeutralButton(activity.getString(R.string.live_pro_boxes_toggle), null)
+        dialog = builder.create()
         list.setOnItemClickListener { _, _, pos, _ ->
-            val line = entries[pos].line
-            if (line > 0) { onGoToLine?.invoke(line); dialog.dismiss() }
+            val e = entries[pos]
+            if (e.box != null) { if (!expanded.remove(pos)) expanded.add(pos); adapter.notifyDataSetChanged() } else goTo(e.line)
         }
+        list.setOnItemLongClickListener { _, _, pos, _ -> if (entries[pos].line > 0) { goTo(entries[pos].line); true } else false }
         dialog.show()
+        // «توسيع/طيّ الكل» دون إغلاق الحوار.
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
+            val boxed = entries.indices.filter { entries[it].box != null }
+            if (expanded.size >= boxed.size) expanded.clear() else expanded.addAll(boxed)
+            adapter.notifyDataSetChanged()
+        }
     }
 
     /** وضع التحديد: يعرض نوع العنصر ومقاساته وسطره في شريط الحالة وينقل المحرر إلى سطره (النقر على الشكل ← الكود). */
@@ -757,9 +875,21 @@ class IndsinLivePanel(
             while (keys.hasNext()) { val k = keys.next(); sb.append('\n').append(k).append(": ").append(attrs.optString(k)) }
         }
         val body = sb.toString()
+        // «طبقات الصندوق» بأسلوب indsin (margin ← border ← padding ← content) فوق جدول الخصائص — للفحص فقط.
+        val pad = (16 * activity.resources.displayMetrics.density).toInt()
+        val content = android.widget.LinearLayout(activity).apply {
+            orientation = android.widget.LinearLayout.VERTICAL; setPadding(pad, pad / 2, pad, 0)
+            addView(IndsinBoxModelView(activity).also { it.setNode(node) })
+            addLens(this, IndsinLens.of(node), activity.resources.displayMetrics.density)
+            addView(TextView(activity).apply {
+                text = body; textSize = 12.5f; typeface = android.graphics.Typeface.MONOSPACE
+                layoutDirection = View.LAYOUT_DIRECTION_LTR; textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                setPadding(0, pad / 2, 0, 0); setTextIsSelectable(true)
+            })
+        }
         val builder = AlertDialog.Builder(activity)
             .setTitle(activity.getString(R.string.live_pro_inspector_title, kind, name, line))
-            .setMessage(body)
+            .setView(android.widget.ScrollView(activity).apply { addView(content) })
             .setPositiveButton(R.string.live_pro_copy) { _, _ -> copyToClipboard(body) }
             .setNegativeButton(R.string.live_pro_close, null)
             .setOnDismissListener { fabricView.clearInspection() }
@@ -775,6 +905,7 @@ class IndsinLivePanel(
         const val MORE_RESET = 905
         const val MORE_LAYERS = 911
         const val MORE_TREE = 909
+        const val MORE_INSIGHTS = 913
         const val MORE_CONN = 910
         const val MORE_SELECT = 907
         const val MORE_BOUNDS = 908
