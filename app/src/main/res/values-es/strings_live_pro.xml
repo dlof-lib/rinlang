@@ -41,4 +41,13 @@
     <string name="indsin_live_notif_text">Servidor local: %1$s · pestañas: %2$d</string>
     <string name="indsin_live_notif_stop">Detener</string>
     <string name="indsin_live_notif_open">Abrir</string>
+    <string name="live_pro_breakpoints">Puntos de corte (Fx)</string>
+    <string name="live_pro_select_mode">Modo selección (toque → código)</string>
+    <string name="live_pro_outlines">Mostrar contornos de elementos</string>
+    <string name="live_pro_select_on">Modo selección: toca un elemento para ir a su línea</string>
+    <string name="live_pro_select_off">Modo selección desactivado</string>
+    <string name="live_pro_structure">Estructura de la página</string>
+    <string name="live_pro_connections">Conexiones (API · almacenamiento · red)</string>
+    <string name="live_pro_nothing_found">No se encontró nada</string>
+    <string name="live_pro_layers">Diagrama de capas (color por nivel)</string>
 </resources>
