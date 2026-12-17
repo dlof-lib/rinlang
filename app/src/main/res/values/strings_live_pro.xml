@@ -41,4 +41,13 @@
     <string name="indsin_live_notif_text">Local server: %1$s · tabs: %2$d</string>
     <string name="indsin_live_notif_stop">Stop</string>
     <string name="indsin_live_notif_open">Open</string>
+    <string name="live_pro_breakpoints">Breakpoints (Fx)</string>
+    <string name="live_pro_select_mode">Select mode (tap → code)</string>
+    <string name="live_pro_outlines">Show element outlines</string>
+    <string name="live_pro_select_on">Select mode on: tap an element to jump to its line</string>
+    <string name="live_pro_select_off">Select mode off</string>
+    <string name="live_pro_structure">Page structure</string>
+    <string name="live_pro_connections">Connections (API · storage · network)</string>
+    <string name="live_pro_nothing_found">Nothing found</string>
+    <string name="live_pro_layers">Layer diagram (depth colors)</string>
 </resources>
