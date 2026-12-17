@@ -11,15 +11,64 @@ import org.json.JSONObject
 object IndsinStructure {
 
     /** سطر في القائمة: [header] عنوان قسم (غير قابل للنقر)، و[line] ≤ 0 = بلا انتقال. */
-    data class Entry(val text: String, val line: Int = 0, val level: Int = 0, val header: Boolean = false)
+    data class Entry(
+        val text: String, val line: Int = 0, val level: Int = 0, val header: Boolean = false,
+        /** طبقة خلفية indsin: ألوان الخلفية الفعلية (لون واحد أو تدرّج) تُرسم كعيّنة، و[accent] لون التمييز للصف. غير ظاهرة في المعاينة. */
+        val swatch: IntArray? = null, val accent: Int = 0, val gradientAngle: Double = 180.0,
+        /** صندوق العنصر (margin/border/padding/content) لمخطط الطبقات الموسَّع؛ null للأقسام والاتصالات. */
+        val box: IndsinBoxModel.Box? = null,
+        /** عدسة indsin: خريطة الأبناء الحقيقية + رقائق (layout/style/behavior/data). */
+        val lens: IndsinLens.Info? = null,
+        /** ما فهمه المحلّل من هذا العنصر (مشكلات + السبب + الحل). */
+        val insights: List<IndsinInsights.Finding> = emptyList(),
+    )
+
+    /** لونا تمييز الطبقة في الهيكل فقط: بنفسجي = الافتراضية، كهرماني = bge (خلفية حدّدها المستخدم). */
+    const val ACCENT_DEFAULT = 0xFF8E5CF7.toInt()
+    const val ACCENT_BGE = 0xFFFFA000.toInt()
+
+    /** اسما الطبقة (تُمرَّران محلّيّتين من الواجهة؛ الافتراضيان للاختبار المستقل). */
+    const val LAYER_NAME = "indsin background layer"
+    const val LAYER_NAME_BGE = "indsin bge"
+
+    /**
+     * «طبقة خلفية indsin»: طبقة وهمية في قاع الهيكل تمثّل خلفية الصفحة (canvas) — تظهر في الهيكل فقط
+     * ولا تُرسم في المعاينة ولا تؤثّر في أبعاد العناصر.
+     *  • لم يضف المستخدم خلفية (source = theme | host) ← «indsin background layer» بلون الثيم/المضيف الافتراضي.
+     *  • أضاف المستخدم `bg`/`canvas` على الشاشة (source = screen) ← تصبح «indsin bge» بلونه (أو تدرّجه) وتنقل إلى سطر وسم الشاشة.
+     */
+    fun backgroundLayer(frameJson: String, name: String = LAYER_NAME, nameBge: String = LAYER_NAME_BGE): Entry? {
+        val top = try { JSONObject(frameJson) } catch (_: Throwable) { return null }
+        val cv = top.optJSONObject("canvas") ?: return null
+        val bgHex = cv.optString("background")
+        fun parse(h: String): Int? = if (h.length == 7 && h[0] == '#') h.substring(1).toIntOrNull(16)?.let { 0xFF000000.toInt() or it } else null
+        val first = parse(bgHex) ?: return null
+        val stopsArr = cv.optJSONArray("stops")
+        val stops = (0 until (stopsArr?.length() ?: 0)).mapNotNull { parse(stopsArr!!.optString(it)) }
+        val colors = if (stops.size >= 2) stops.toIntArray() else intArrayOf(first)
+        val user = cv.optString("source") == "screen"
+        val hex = if (stops.size >= 2) stops.joinToString("→") { String.format("#%06X", it and 0xFFFFFF) } else bgHex.uppercase()
+        val line = if (user) top.optJSONObject("fabric")?.optInt("line", 0) ?: 0 else 0
+        return Entry(
+            text = (if (user) nameBge else name) + "  " + hex,
+            line = line, level = 0, header = false,
+            swatch = colors, accent = if (user) ACCENT_BGE else ACCENT_DEFAULT, gradientAngle = cv.optDouble("angle", 180.0),
+        )
+    }
 
     private const val MAX_NODES = 400
 
     // ------------------------------------------------------------------ شجرة العناصر
 
-    fun tree(frameJson: String): List<Entry> {
+    fun tree(frameJson: String, layerName: String = LAYER_NAME, layerNameBge: String = LAYER_NAME_BGE): List<Entry> {
         val root = try { JSONObject(frameJson).optJSONObject("fabric") } catch (_: Throwable) { null } ?: return emptyList()
         val out = ArrayList<Entry>()
+        backgroundLayer(frameJson, layerName, layerNameBge)?.let { out.add(it) }
+        val summaryAt = out.size
+        out.add(Entry("", header = true)) // يُستبدل بملخص الصفحة بعد المشي
+        val found = IndsinInsights.byNode(IndsinInsights.analyze(frameJson))
+        var visit = 0
+        var maxDepth = 0; var withPad = 0; var withMargin = 0; var overflow = 0; var count = 0
         fun walk(n: JSONObject, level: Int) {
             if (out.size >= MAX_NODES) return
             val kind = n.optString("sourceTag").ifBlank { n.optString("kind", "?") }
@@ -31,11 +80,22 @@ object IndsinStructure {
             label.append("  ").append(n.optDouble("w", 0.0).toInt()).append('×').append(n.optDouble("h", 0.0).toInt())
             if (hint.isNotEmpty()) label.append("  “").append(hint).append('”')
             if (a?.has("onTap") == true) label.append("  ⚡")
-            out.add(Entry(label.toString(), n.optInt("line", 0), level))
+            val bx = IndsinBoxModel.of(n)
+            val mine = found[visit++].orEmpty()
+            count++; if (level > maxDepth) maxDepth = level
+            if (bx.hasPadding) withPad++
+            if (bx.hasMargin) withMargin++
+            if (bx.overflow) overflow++
+            out.add(Entry(label.toString(), n.optInt("line", 0), level, box = bx, lens = IndsinLens.of(n), insights = mine))
             val kids = n.optJSONArray("children") ?: return
             for (i in 0 until kids.length()) kids.optJSONObject(i)?.let { walk(it, level + 1) }
         }
         walk(root, 0)
+        out[summaryAt] = Entry(
+            "Σ $count  ·  depth ${maxDepth + 1}  ·  padding $withPad  ·  margin $withMargin" + (if (overflow > 0) "  ·  ⚠ overflow $overflow" else "") +
+                found.values.sumOf { it.size }.let { if (it > 0) "  ·  ⚠ $it" else "  ·  ✓" },
+            0, 0, true,
+        )
         if (out.size >= MAX_NODES) out.add(Entry("… (+)", 0, 0))
         return out
     }
