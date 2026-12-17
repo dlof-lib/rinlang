@@ -50,4 +50,8 @@
     <string name="live_pro_connections">الاتصالات (API · التخزين · الشبكة)</string>
     <string name="live_pro_nothing_found">لا شيء لعرضه</string>
     <string name="live_pro_layers">رسم الطبقات (لون لكل مستوى)</string>
+    <string name="live_pro_bg_layer">طبقة خلفية indsin</string>
+    <string name="live_pro_bg_layer_bge">indsin bge</string>
+    <string name="live_pro_boxes_toggle">توسيع / طيّ الكل</string>
+    <string name="live_pro_insights">فهم الصفحة (مشكلات واقتراحات)</string>
 </resources>
